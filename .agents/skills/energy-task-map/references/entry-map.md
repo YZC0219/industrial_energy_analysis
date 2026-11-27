@@ -5,6 +5,7 @@
 | 用户用语/症状 | 优先读的代码入口 | 查口径或运行边界时再读 |
 |---|---|---|
 | 清洗、缺失能源品种、插补、批次窗口 | `src/clean_data.py`、`src/generate_data.py` | `docs/数据清洗质量说明.md` |
+| 声明式 SQL 清洗、DuckDB、Spark SQL、Flink 行级清洗 | `sql/declarative/energy_clean_duckdb.sql` | `sql/declarative/README.md` |
 | 重复装载、历史修正、日期维表、增量水位线 | `src/import_mysql.py`、`sql/create_table.sql` | `docs/问题发现与工程复盘.md` |
 | 能耗、费用、碳排、单耗、基线、CUSUM 的数字不对 | `sql/analysis.sql`、`governance/metrics.yaml`、`governance/catalog.py` | `docs/指标字典.md` |
 | 月环比、七日均值、帕累托、残差、节能情景 | `governance/analysis_formulas.yaml`、`governance/analysis_formulas.py`、`src/analysis_formulas.js`、`src/analysis_scenarios.js` | `docs/残差_CUSUM与节能情景统一.md` |

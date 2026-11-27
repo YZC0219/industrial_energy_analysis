@@ -34,6 +34,8 @@ flowchart LR
 | MySQL 星型模型、Airflow 调度 | 2σ、产量基线、CUSUM、滚动预测 | 查询快照、回归测试、前端聚合核验 |
 | Hive / Spark / DataX 可选旁路 | 季节基线、树模型与深度模型对照 | 语义目录、诊断反馈、持久化告警 |
 
+同一套清洗还可以用声明式 SQL 跑：DuckDB 在本机直接读原始 CSV，Spark SQL 与 Flink 的对照脚本在 [sql/declarative](sql/declarative/README.md)。夜间调度仍走 `src/clean_data.py`。
+
 ## 能看到什么
 
 固定随机种子 `20240918` 下，基础模拟数据得到以下结果：
