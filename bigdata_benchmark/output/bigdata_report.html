@@ -1,48 +1,1265 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
-<title>能迹 · 1GB 真实能耗数据 PySpark 压测与分析报告</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>能迹 EnergyTrace · 1.057 GB 工业能耗大数据实测看板</title>
 <style>
-  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 24px auto; max-width: 1080px; color: #1f2937; background: #f8fafc; }
-  h1, h2 { color: #0f172a; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 18px 0; }
-  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
-  .card .label { font-size: 12px; color: #64748b; }
-  .card .val { font-size: 24px; font-weight: 700; color: #0284c7; margin-top: 4px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; margin-top: 12px; }
-  th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: right; font-size: 14px; }
+  :root {
+    --bg: #07090d;
+    --bg-elev: #0d1118;
+    --bg-card: rgba(17, 22, 31, 0.78);
+    --bg-card-hover: rgba(24, 31, 44, 0.92);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --teal: #10b981;
+    --teal-soft: rgba(16, 185, 129, 0.14);
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, 0.14);
+    --rose: #f43f5e;
+    --rose-soft: rgba(244, 63, 94, 0.16);
+    --grid-line: rgba(148, 163, 184, 0.1);
+    --shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.7);
+    --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html[data-theme="light"] {
+    --bg: #f6f7f9;
+    --bg-elev: #ffffff;
+    --bg-card: rgba(255, 255, 255, 0.92);
+    --bg-card-hover: #ffffff;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-dim: #64748b;
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --teal: #059669;
+    --teal-soft: rgba(5, 150, 105, 0.12);
+    --sky: #0284c7;
+    --sky-soft: rgba(2, 132, 199, 0.12);
+    --rose: #e11d48;
+    --rose-soft: rgba(225, 29, 72, 0.12);
+    --grid-line: rgba(15, 23, 42, 0.07);
+    --shadow: 0 18px 40px -22px rgba(15, 23, 42, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Architectural telemetry background */
+  .bg-grid {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      radial-gradient(900px 480px at 14% -5%, rgba(245, 158, 11, 0.12), transparent 60%),
+      radial-gradient(760px 420px at 88% 8%, rgba(16, 185, 129, 0.10), transparent 60%),
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: auto, auto, 56px 56px, 56px 56px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.25) 65%, transparent 100%);
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 28px 28px 80px;
+  }
+
+  /* Top Navigation Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 18px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg-card);
+    backdrop-filter: blur(14px);
+    position: sticky;
+    top: 16px;
+    z-index: 40;
+    box-shadow: var(--shadow);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, var(--amber), var(--teal));
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-weight: 800;
+    font-size: 13px;
+    color: #07090d;
+    letter-spacing: -0.04em;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+  .brand-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .nav-links a {
+    text-decoration: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    transition: color 0.2s, background 0.2s;
+  }
+  .nav-links a:hover {
+    color: var(--text);
+    background: var(--border);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    background: var(--teal-soft);
+    color: var(--teal);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+  .pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--teal);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+    animation: pulse 2.2s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+    70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+
+  .theme-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    transition: all 0.2s var(--ease);
+  }
+  .theme-btn:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--border);
+    transform: translateY(-1px);
+  }
+
+  /* Hero Section */
+  .hero {
+    margin-top: 38px;
+    display: grid;
+    grid-template-columns: 1.35fr 0.65fr;
+    gap: 28px;
+    align-items: end;
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 22px;
+    height: 1px;
+    background: var(--amber);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(30px, 4.2vw, 48px);
+    line-height: 1.12;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+  }
+  .hero-accent {
+    background: linear-gradient(110deg, var(--amber) 0%, #fbbf24 45%, var(--teal) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero-desc {
+    margin: 16px 0 0;
+    max-width: 660px;
+    color: var(--text-muted);
+    font-size: 15px;
+    line-height: 1.7;
+  }
+
+  .hero-meta {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    display: grid;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .meta-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .meta-k { color: var(--text-dim); font-family: var(--font-mono); font-size: 11.5px; }
+  .meta-v { font-family: var(--font-mono); font-weight: 600; color: var(--text); text-align: right; }
+
+  /* KPI Strip */
+  .kpi-grid {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+  }
+  .kpi {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 20px 18px;
+    transition: transform 0.3s var(--ease), border-color 0.3s var(--ease), background 0.3s var(--ease);
+    overflow: hidden;
+  }
+  .kpi::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent, var(--amber)), transparent);
+    opacity: 0.65;
+  }
+  .kpi:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-strong);
+    background: var(--bg-card-hover);
+  }
+  .kpi-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .kpi-tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--border);
+    color: var(--text-dim);
+  }
+  .kpi-val {
+    margin-top: 12px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(24px, 2.3vw, 31px);
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    color: var(--text);
+  }
+  .kpi-val .unit {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    margin-left: 4px;
+  }
+  .kpi-sub {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  /* Sections & Panels */
+  .section {
+    margin-top: 32px;
+    scroll-margin-top: 86px;
+  }
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 24px 26px;
+    box-shadow: var(--shadow);
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .panel-kicker {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .panel-title {
+    margin: 4px 0 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .panel-desc {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  /* Segmented Control */
+  .seg {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+  }
+  .seg button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.22s var(--ease);
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--amber);
+    color: #07090d;
+    box-shadow: 0 4px 14px -4px rgba(245, 158, 11, 0.6);
+  }
+
+  /* Chart Canvas Wrapper */
+  .chart-box {
+    position: relative;
+    width: 100%;
+    height: 340px;
+    user-select: none;
+  }
+  .chart-box svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .leg-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+  .leg-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+
+  /* Floating Glass Tooltip */
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -108%);
+    transition: opacity 0.14s ease;
+    background: rgba(10, 14, 22, 0.94);
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 12px;
+    min-width: 185px;
+    box-shadow: 0 18px 38px -10px rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(10px);
+    z-index: 20;
+  }
+  .tooltip.show { opacity: 1; }
+  .tt-title {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 12px;
+    margin-bottom: 6px;
+    color: #fbbf24;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .tt-badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(244, 63, 94, 0.25);
+    color: #fda4af;
+  }
+  .tt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    margin-top: 3px;
+  }
+  .tt-row span:first-child { color: #94a3b8; }
+
+  /* Two-Column Bento */
+  .bento-2 {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 20px;
+  }
+
+  /* Pipeline Waterfall */
+  .wf-list {
+    display: grid;
+    gap: 14px;
+    margin-top: 10px;
+  }
+  .wf-item {
+    display: grid;
+    gap: 6px;
+  }
+  .wf-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .wf-top .name { font-weight: 600; }
+  .wf-top .sec { font-family: var(--font-mono); color: var(--text-muted); }
+  .wf-track {
+    height: 11px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .wf-bar {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 1s var(--ease);
+  }
+
+  /* Compression & DQ Ring */
+  .comp-block {
+    display: grid;
+    gap: 18px;
+  }
+  .comp-card {
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+  }
+  .comp-bars {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .comp-row {
+    display: grid;
+    grid-template-columns: 115px 1fr 78px;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+  }
+  .comp-track {
+    height: 12px;
+    background: var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .comp-fill {
+    height: 100%;
+    border-radius: 6px;
+  }
+
+  .dq-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .dq-stat {
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+  }
+  .dq-stat .k { font-size: 11px; color: var(--text-dim); }
+  .dq-stat .v {
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  /* Data Table */
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: 6px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 13px 14px;
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+    font-size: 13.5px;
+  }
   th:first-child, td:first-child { text-align: left; }
-  th { background: #f1f5f9; color: #334155; }
-  .note { background: #ecfeff; border-left: 4px solid #06b6d4; padding: 12px 16px; border-radius: 6px; margin: 16px 0; }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    color: var(--text-dim);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  th:hover { color: var(--text); }
+  tbody tr {
+    transition: background 0.18s ease;
+  }
+  tbody tr:hover {
+    background: var(--border);
+  }
+  .fac-name {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--text);
+  }
+  .share-bar-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: flex-end;
+  }
+  .mini-bar {
+    width: 78px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .mini-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--amber), var(--teal));
+  }
+  .anom-pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--rose-soft);
+    color: var(--rose);
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 44px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+  }
+
+  /* Staggered reveal */
+  .reveal {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: rise 0.65s var(--ease) forwards;
+    animation-delay: var(--d, 0ms);
+  }
+  @keyframes rise {
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; animation: none; }
+    .pulse-dot { animation: none; }
+  }
+
+  @media (max-width: 1080px) {
+    .hero { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+    .bento-2 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 680px) {
+    .wrap { padding: 16px 14px 56px; }
+    .nav-links { display: none; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .chart-box { height: 270px; }
+  }
 </style>
 </head>
 <body>
-  <h1>能迹（EnergyTrace）· 1GB 真实能耗数据 PySpark 运行报告</h1>
-  <div class="note">
-    数据源：Open Power System Data (OPSD) 官方开放数据集（1 分钟级工业/公共/建筑智能电表 + 15/60 分钟级欧洲电网负荷与风光发电），总计 <b>1081.88 MB (1.057 GB)</b>。<br/>
-    运行环境：Windows 本地 PySpark 3.5.1（<code>local[8]</code>，Driver 8 GB），总耗时 <b>56.78 秒</b>，综合吞吐 <b>19.05 MB/s</b>。
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="wrap">
+
+  <!-- Top Bar -->
+  <header class="topbar reveal" style="--d:0ms">
+    <div class="brand">
+      <div class="brand-mark">ET</div>
+      <div>
+        <div class="brand-title">能迹 EnergyTrace · 大数据实测看板</div>
+        <div class="brand-sub">OPSD 1.057 GB · PySpark 3.5.1 Local Telemetry</div>
+      </div>
+    </div>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#sec-industrial">工业负荷波形</a>
+      <a href="#sec-grid">电网风光趋势</a>
+      <a href="#sec-perf">管道性能与压缩</a>
+      <a href="#sec-table">设施汇总表</a>
+    </nav>
+    <div class="topbar-right">
+      <span class="status-pill"><span class="pulse-dot"></span>VERIFIED · 56.78s</span>
+      <button class="theme-btn" id="themeToggle" title="切换深浅色主题" aria-label="切换主题">☀</button>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero reveal" style="--d:70ms">
+    <div>
+      <div class="eyebrow">Real-World Industrial Energy Benchmark</div>
+      <h1>1.057 GB 真实能耗数据<br/><span class="hero-accent">56.78 秒端到端全量计算</span></h1>
+      <p class="hero-desc">
+        基于 Open Power System Data（CC BY 4.0）官方开放数据集，在 Windows 本机单机 PySpark 环境下完成
+        <strong>5,537 万条</strong> 1 分钟级工业智能电表观测展平、窗口差分清洗、Parquet 分区落盘与 2σ 异常检测，
+        并同步完成 70 个月欧洲电网负荷与风光占比聚合。
+      </p>
+    </div>
+    <aside class="hero-meta" aria-label="运行环境摘要">
+      <div class="meta-row"><span class="meta-k">ENGINE</span><span class="meta-v">PySpark 3.5.1 (local[8])</span></div>
+      <div class="meta-row"><span class="meta-k">MEMORY</span><span class="meta-v">Driver 8G · Local NVMe D:</span></div>
+      <div class="meta-row"><span class="meta-k">DATASETS</span><span class="meta-v">3 CSVs · 2,559,138 Raw Rows</span></div>
+      <div class="meta-row"><span class="meta-k">PROVENANCE</span><span class="meta-v">robots.txt OK · SHA-256 Verified</span></div>
+    </aside>
+  </section>
+
+  <!-- KPI Strip -->
+  <section class="kpi-grid reveal" style="--d:140ms" aria-label="核心性能指标">
+    <div class="kpi" style="--accent: var(--amber)">
+      <div class="kpi-label"><span>原始真实数据量</span><span class="kpi-tag">ODS</span></div>
+      <div class="kpi-val"><span class="countup" data-val="1.057" data-dec="3">0</span><span class="unit">GB</span></div>
+      <div class="kpi-sub">1,081.88 MB · 3 组多分辨率 CSV</div>
+    </div>
+    <div class="kpi" style="--accent: var(--teal)">
+      <div class="kpi-label"><span>端到端总耗时</span><span class="kpi-tag">ETL</span></div>
+      <div class="kpi-val"><span class="countup" data-val="56.78" data-dec="2">0</span><span class="unit">s</span></div>
+      <div class="kpi-sub">读 + 洗 + 窗口差分 + Parquet + 聚合</div>
+    </div>
+    <div class="kpi" style="--accent: var(--sky)">
+      <div class="kpi-label"><span>端到端吞吐量</span><span class="kpi-tag">IO</span></div>
+      <div class="kpi-val"><span class="countup" data-val="19.05" data-dec="2">0</span><span class="unit">MB/s</span></div>
+      <div class="kpi-sub">8 线程并行，零 OOM / 零失败</div>
+    </div>
+    <div class="kpi" style="--accent: var(--amber)">
+      <div class="kpi-label"><span>1 分钟级展平观测</span><span class="kpi-tag">DWD</span></div>
+      <div class="kpi-val"><span class="countup" data-val="55.37" data-dec="2">0</span><span class="unit">M</span></div>
+      <div class="kpi-sub">有效增量 1,986.7 万条 · 尖峰 3 次</div>
+    </div>
+    <div class="kpi" style="--accent: var(--teal)">
+      <div class="kpi-label"><span>Parquet 列式压缩</span><span class="kpi-tag">STORE</span></div>
+      <div class="kpi-val"><span class="countup" data-val="8.43" data-dec="2">0</span><span class="unit">×</span></div>
+      <div class="kpi-sub">850.70 MB → 100.89 MB（按月分区）</div>
+    </div>
+  </section>
+
+  <!-- Interactive Chart 1: Industrial Daily Load & 2-Sigma Anomalies -->
+  <section class="section reveal" id="sec-industrial" style="--d:210ms">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">01 / INDUSTRIAL 1-MIN TELEMETRY → DAILY AGGREGATION</div>
+          <h2 class="panel-title">工业设施日用电负荷波形与 2σ 异常检测</h2>
+          <p class="panel-desc">由 850.7 MB 的 1 分钟级真实智能电表聚合生成；切换设施查看日负荷趋势、±2σ 基线带与异常日落点，鼠标悬停可精确读数。</p>
+        </div>
+        <div class="seg" id="facSwitcher" role="tablist" aria-label="选择工业设施">
+          <button class="active" data-fac="DE_KN_industrial3" role="tab" aria-selected="true">DE_KN_industrial3</button>
+          <button data-fac="DE_KN_industrial1" role="tab" aria-selected="false">DE_KN_industrial1</button>
+          <button data-fac="DE_KN_industrial2" role="tab" aria-selected="false">DE_KN_industrial2</button>
+        </div>
+      </div>
+      <div class="chart-box" id="indChartBox">
+        <svg id="indSvg" role="img" aria-label="工业设施日用电折线图与异常点"></svg>
+        <div class="tooltip" id="indTooltip"></div>
+      </div>
+      <div class="chart-legend">
+        <span class="leg-item"><span class="leg-swatch" style="background:var(--amber)"></span>日累计用电量 (kWh)</span>
+        <span class="leg-item"><span class="leg-swatch" style="background:rgba(245,158,11,0.22);border:1px dashed var(--amber)"></span>均值 ± 2σ 正常波动带</span>
+        <span class="leg-item"><span class="leg-dot" style="background:var(--rose);box-shadow:0 0 8px var(--rose)"></span>2σ 异常日 (|Z| ≥ 2.0)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Chart 2: Grid Load & Renewables (70 Months) -->
+  <section class="section reveal" id="sec-grid" style="--d:280ms">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">02 / EUROPEAN GRID · 70 MONTHS MACRO LOAD & RENEWABLES</div>
+          <h2 class="panel-title">德国电网月均负荷与风光新能源占比趋势（2015–2020）</h2>
+          <p class="panel-desc">来自 124.3 MB（60 分钟级）与 106.9 MB（15 分钟级）电网时序数据；柱体为光伏+风电月均出力，折线为全网月均负荷与风光占比。</p>
+        </div>
+        <div class="seg" id="gridMetricSeg">
+          <button class="active" data-mode="combo">负荷 + 风光出力</button>
+          <button data-mode="share">风光占比 %</button>
+        </div>
+      </div>
+      <div class="chart-box" id="gridChartBox">
+        <svg id="gridSvg" role="img" aria-label="德国电网月均负荷与新能源出力图"></svg>
+        <div class="tooltip" id="gridTooltip"></div>
+      </div>
+      <div class="chart-legend" id="gridLegend">
+        <span class="leg-item"><span class="leg-swatch" style="background:var(--sky)"></span>月均电网负荷 (GW)</span>
+        <span class="leg-item"><span class="leg-swatch" style="background:var(--teal)"></span>风电月均出力 (GW)</span>
+        <span class="leg-item"><span class="leg-swatch" style="background:var(--amber)"></span>光伏月均出力 (GW)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bento 2: Pipeline Waterfall + Compression & Data Quality -->
+  <section class="section bento-2 reveal" id="sec-perf" style="--d:350ms">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">03 / PYSPARK STAGE WATERFALL</div>
+          <h2 class="panel-title">各计算阶段耗时分布（总计 56.78 s）</h2>
+          <p class="panel-desc">宽表 24 路电表展平（5,537 万行）+ 窗口差分 + 分区 Parquet 写入占主要计算开销。</p>
+        </div>
+      </div>
+      <div class="wf-list" id="wfList"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">04 / STORAGE & DATA QUALITY AUDIT</div>
+          <h2 class="panel-title">列式压缩比与数据质量留痕</h2>
+          <p class="panel-desc">1 分钟级宽表清洗与 Parquet 分区存储实测对比。</p>
+        </div>
+      </div>
+      <div class="comp-block">
+        <div class="comp-card">
+          <div style="font-size:12px;color:var(--text-muted);display:flex;justify-content:space-between;">
+            <span>存储体积缩减</span>
+            <strong style="color:var(--teal);font-family:var(--font-mono);">节省 88.1% 磁盘空间</strong>
+          </div>
+          <div class="comp-bars">
+            <div class="comp-row">
+              <span>原始 CSV</span>
+              <div class="comp-track"><div class="comp-fill" style="width:100%;background:var(--amber)"></div></div>
+              <span style="text-align:right">850.7 MB</span>
+            </div>
+            <div class="comp-row">
+              <span>DWD Parquet</span>
+              <div class="comp-track"><div class="comp-fill" style="width:11.86%;background:var(--teal)"></div></div>
+              <span style="text-align:right">100.9 MB</span>
+            </div>
+          </div>
+        </div>
+        <div class="dq-grid">
+          <div class="dq-stat">
+            <div class="k">有效 1min 增量</div>
+            <div class="v" style="color:var(--teal)">19.87M</div>
+          </div>
+          <div class="dq-stat">
+            <div class="k">原始稀疏空值</div>
+            <div class="v" style="color:var(--text-muted)">35.50M</div>
+          </div>
+          <div class="dq-stat">
+            <div class="k">极端尖峰拦截</div>
+            <div class="v" style="color:var(--rose)">3 次</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Facility Summary Table -->
+  <section class="section reveal" id="sec-table" style="--d:420ms">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">05 / ADS INDUSTRIAL FACILITY LEDGER</div>
+          <h2 class="panel-title">真实工业设施能耗汇总明细</h2>
+          <p class="panel-desc">点击任意设施行可联动上方波形图；点击表头可按指标排序。</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="facTable">
+          <thead>
+            <tr>
+              <th data-col="facility">设施编号</th>
+              <th data-col="active_days">有效天数</th>
+              <th data-col="total_kwh">累计用电 (kWh)</th>
+              <th data-col="avg_daily_kwh">日均用电 (kWh)</th>
+              <th data-col="max_daily_kwh">峰值日用电 (kWh)</th>
+              <th data-col="anomaly_days_2sigma">2σ 异常天数</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>EnergyTrace · bigdata_benchmark/output/bigdata_report.html</span>
+    <span>Source: Open Power System Data (CC BY 4.0) · PySpark 3.5.1</span>
+  </footer>
+</div>
+
+<script>
+const PAYLOAD = {"report":{"run_at_utc":"2026-12-17T00:17:29.410762+00:00","platform":"Windows-11-10.0.26300-SP0","spark_version":"3.5.1","spark_master":"local[8]","driver_memory":"8g","total_input_mb":1081.88,"total_input_gb":1.057,"total_pipeline_seconds":56.78,"throughput_mb_per_sec":19.05,"household_1min":{"file":"household_data_1min_singleindex.csv","csv_size_mb":850.7,"raw_rows":2307133,"raw_columns":71,"selected_meters":24,"unpivoted_cells":55371192,"null_cells":35504339,"negative_cells":0,"dq_breakdown":{"OK":19866826,"EXTREME_SPIKE":3,"FIRST_ROW":24},"parquet_size_mb":100.89,"compression_ratio":8.43,"load_seconds":4.39,"dwd_parquet_seconds":37.86,"ads_agg_seconds":9.76,"facility_summary":[{"facility":"DE_KN_industrial3","active_days":600,"total_kwh":1725768.16,"avg_daily_kwh":2876.28,"max_daily_kwh":5455.85,"anomaly_days_2sigma":9},{"facility":"DE_KN_industrial1","active_days":722,"total_kwh":530491.32,"avg_daily_kwh":734.75,"max_daily_kwh":2253.0,"anomaly_days_2sigma":23},{"facility":"DE_KN_industrial2","active_days":593,"total_kwh":40685.86,"avg_daily_kwh":68.61,"max_daily_kwh":150.42,"anomaly_days_2sigma":3}]},"grid_60min":{"file":"time_series_60min_singleindex.csv","resolution":"60min","csv_size_mb":124.3,"raw_rows":50401,"raw_columns":300,"months_with_de_load":70,"elapsed_seconds":1.04,"sample_latest_months":[{"year_month":"2020-05","records":744,"avg_load_mw":48761.8,"peak_load_mw":65835.0,"avg_solar_mw":8316.6,"avg_wind_mw":10201.4},{"year_month":"2020-06","records":720,"avg_load_mw":49519.2,"peak_load_mw":65841.0,"avg_solar_mw":7944.4,"avg_wind_mw":8853.2},{"year_month":"2020-07","records":744,"avg_load_mw":51151.9,"peak_load_mw":67084.0,"avg_solar_mw":8445.5,"avg_wind_mw":9493.0},{"year_month":"2020-08","records":744,"avg_load_mw":50778.5,"peak_load_mw":68656.0,"avg_solar_mw":7323.2,"avg_wind_mw":9116.4},{"year_month":"2020-09","records":720,"avg_load_mw":52600.9,"peak_load_mw":68303.0,"avg_solar_mw":6436.8,"avg_wind_mw":8761.0},{"year_month":"2020-10","records":8,"avg_load_mw":54990.9,"peak_load_mw":63459.0,"avg_solar_mw":101.0,"avg_wind_mw":9937.1}]},"grid_15min":{"file":"time_series_15min_singleindex.csv","resolution":"15min","csv_size_mb":106.88,"raw_rows":201604,"raw_columns":61,"months_with_de_load":70,"elapsed_seconds":0.86,"sample_latest_months":[{"year_month":"2020-05","records":2976,"avg_load_mw":48761.8,"peak_load_mw":66288.4,"avg_solar_mw":8316.7,"avg_wind_mw":10201.4},{"year_month":"2020-06","records":2880,"avg_load_mw":49519.2,"peak_load_mw":66236.2,"avg_solar_mw":7944.4,"avg_wind_mw":8853.1},{"year_month":"2020-07","records":2976,"avg_load_mw":51152.0,"peak_load_mw":67484.4,"avg_solar_mw":8445.5,"avg_wind_mw":9492.9},{"year_month":"2020-08","records":2976,"avg_load_mw":50778.5,"peak_load_mw":69078.6,"avg_solar_mw":7323.2,"avg_wind_mw":9116.4},{"year_month":"2020-09","records":2880,"avg_load_mw":52600.9,"peak_load_mw":68951.1,"avg_solar_mw":6436.8,"avg_wind_mw":8761.0},{"year_month":"2020-10","records":32,"avg_load_mw":55298.3,"peak_load_mw":63835.8,"avg_solar_mw":111.5,"avg_wind_mw":9845.0}]}},"fac_series":{"DE_KN_industrial1":[{"d":"2015-10-23","kwh":0.444,"pk":0.01,"z":-1.834,"a":0},{"d":"2015-10-24","kwh":17.35,"pk":0.073,"z":-1.792,"a":0},{"d":"2015-10-25","kwh":15.31,"pk":0.073,"z":-1.797,"a":0},{"d":"2015-10-26","kwh":7.344,"pk":0.037,"z":-1.817,"a":0},{"d":"2015-10-27","kwh":7.986,"pk":0.033,"z":-1.815,"a":0},{"d":"2015-10-28","kwh":12.97,"pk":0.082,"z":-1.803,"a":0},{"d":"2015-10-29","kwh":5.09,"pk":0.03,"z":-1.822,"a":0},{"d":"2015-10-30","kwh":4.65,"pk":0.023,"z":-1.823,"a":0},{"d":"2015-10-31","kwh":4.13,"pk":0.013,"z":-1.825,"a":0},{"d":"2015-11-01","kwh":11.39,"pk":0.057,"z":-1.807,"a":0},{"d":"2015-11-02","kwh":6.961,"pk":0.04,"z":-1.818,"a":0},{"d":"2015-11-03","kwh":3.5,"pk":0.02,"z":-1.826,"a":0},{"d":"2015-11-04","kwh":11.881,"pk":0.06,"z":-1.805,"a":0},{"d":"2015-11-05","kwh":12.26,"pk":0.048,"z":-1.804,"a":0},{"d":"2015-11-06","kwh":15.355,"pk":0.074,"z":-1.797,"a":0},{"d":"2015-11-07","kwh":7.343,"pk":0.037,"z":-1.817,"a":0},{"d":"2015-11-08","kwh":7.987,"pk":0.032,"z":-1.815,"a":0},{"d":"2015-11-09","kwh":12.97,"pk":0.081,"z":-1.803,"a":0},{"d":"2015-11-10","kwh":5.09,"pk":0.03,"z":-1.822,"a":0},{"d":"2015-11-11","kwh":4.65,"pk":0.022,"z":-1.823,"a":0},{"d":"2015-11-12","kwh":4.13,"pk":0.013,"z":-1.825,"a":0},{"d":"2015-11-13","kwh":11.39,"pk":0.058,"z":-1.807,"a":0},{"d":"2015-11-14","kwh":6.962,"pk":0.04,"z":-1.818,"a":0},{"d":"2015-11-15","kwh":3.5,"pk":0.02,"z":-1.826,"a":0},{"d":"2015-11-16","kwh":11.88,"pk":0.06,"z":-1.805,"a":0},{"d":"2015-11-17","kwh":9.14,"pk":0.063,"z":-1.812,"a":0},{"d":"2015-11-18","kwh":16.95,"pk":0.058,"z":-1.793,"a":0},{"d":"2015-11-19","kwh":17.399,"pk":0.065,"z":-1.792,"a":0},{"d":"2015-11-20","kwh":1.681,"pk":0.01,"z":-1.831,"a":0},{"d":"2015-11-21","kwh":8.46,"pk":0.063,"z":-1.814,"a":0},{"d":"2015-11-22","kwh":7.14,"pk":0.063,"z":-1.817,"a":0},{"d":"2015-11-23","kwh":12.51,"pk":0.073,"z":-1.804,"a":0},{"d":"2015-11-24","kwh":13.559,"pk":0.053,"z":-1.801,"a":0},{"d":"2015-11-25","kwh":3.101,"pk":0.017,"z":-1.827,"a":0},{"d":"2015-11-26","kwh":5.17,"pk":0.028,"z":-1.822,"a":0},{"d":"2015-11-27","kwh":4.81,"pk":0.03,"z":-1.823,"a":0},{"d":"2015-11-28","kwh":162.586,"pk":1.0,"z":-1.429,"a":0},{"d":"2015-11-29","kwh":348.625,"pk":1.0,"z":-0.964,"a":0},{"d":"2015-11-30","kwh":644.63,"pk":1.625,"z":-0.225,"a":0},{"d":"2015-12-01","kwh":659.015,"pk":1.5,"z":-0.189,"a":0},{"d":"2015-12-02","kwh":659.45,"pk":1.75,"z":-0.188,"a":0},{"d":"2015-12-03","kwh":658.4,"pk":1.252,"z":-0.191,"a":0},{"d":"2015-12-04","kwh":587.555,"pk":1.25,"z":-0.368,"a":0},{"d":"2015-12-05","kwh":481.46,"pk":1.125,"z":-0.633,"a":0},{"d":"2015-12-06","kwh":379.771,"pk":1.375,"z":-0.887,"a":0},{"d":"2015-12-07","kwh":646.004,"pk":1.5,"z":-0.222,"a":0},{"d":"2015-12-08","kwh":600.56,"pk":1.5,"z":-0.335,"a":0},{"d":"2015-12-09","kwh":605.6,"pk":1.5,"z":-0.323,"a":0},{"d":"2015-12-10","kwh":637.545,"pk":1.375,"z":-0.243,"a":0},{"d":"2015-12-11","kwh":607.937,"pk":1.625,"z":-0.317,"a":0},{"d":"2015-12-12","kwh":456.216,"pk":1.127,"z":-0.696,"a":0},{"d":"2015-12-13","kwh":375.007,"pk":1.375,"z":-0.898,"a":0},{"d":"2015-12-14","kwh":570.885,"pk":1.375,"z":-0.409,"a":0},{"d":"2015-12-15","kwh":582.56,"pk":1.375,"z":-0.38,"a":0},{"d":"2015-12-16","kwh":580.975,"pk":1.375,"z":-0.384,"a":0},{"d":"2015-12-17","kwh":680.545,"pk":1.625,"z":-0.135,"a":0},{"d":"2015-12-18","kwh":653.435,"pk":1.375,"z":-0.203,"a":0},{"d":"2015-12-19","kwh":486.335,"pk":1.25,"z":-0.62,"a":0},{"d":"2015-12-20","kwh":423.89,"pk":1.25,"z":-0.776,"a":0},{"d":"2015-12-21","kwh":633.885,"pk":1.375,"z":-0.252,"a":0},{"d":"2015-12-22","kwh":677.185,"pk":1.252,"z":-0.144,"a":0},{"d":"2015-12-23","kwh":671.975,"pk":1.625,"z":-0.157,"a":0},{"d":"2015-12-24","kwh":498.545,"pk":1.25,"z":-0.59,"a":0},{"d":"2015-12-25","kwh":199.31,"pk":0.875,"z":-1.337,"a":0},{"d":"2015-12-26","kwh":232.841,"pk":1.0,"z":-1.253,"a":0},{"d":"2015-12-27","kwh":429.709,"pk":1.375,"z":-0.762,"a":0},{"d":"2015-12-28","kwh":582.51,"pk":1.25,"z":-0.38,"a":0},{"d":"2015-12-29","kwh":588.06,"pk":1.5,"z":-0.366,"a":0},{"d":"2015-12-30","kwh":545.6,"pk":1.5,"z":-0.472,"a":0},{"d":"2015-12-31","kwh":435.67,"pk":1.0,"z":-0.747,"a":0},{"d":"2016-01-01","kwh":302.81,"pk":1.0,"z":-1.079,"a":0},{"d":"2016-01-02","kwh":430.21,"pk":1.0,"z":-0.761,"a":0},{"d":"2016-01-03","kwh":349.39,"pk":1.25,"z":-0.962,"a":0},{"d":"2016-01-04","kwh":596.115,"pk":1.375,"z":-0.346,"a":0},{"d":"2016-01-05","kwh":675.175,"pk":1.252,"z":-0.149,"a":0},{"d":"2016-01-06","kwh":672.725,"pk":1.625,"z":-0.155,"a":0},{"d":"2016-01-07","kwh":496.595,"pk":1.25,"z":-0.595,"a":0},{"d":"2016-01-08","kwh":196.73,"pk":0.875,"z":-1.344,"a":0},{"d":"2016-01-09","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-01-10","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-01-11","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-01-12","kwh":585.78,"pk":1.5,"z":-0.372,"a":0},{"d":"2016-01-13","kwh":546.76,"pk":1.5,"z":-0.469,"a":0},{"d":"2016-01-14","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-01-15","kwh":310.935,"pk":1.0,"z":-1.058,"a":0},{"d":"2016-01-16","kwh":430.21,"pk":1.0,"z":-0.761,"a":0},{"d":"2016-01-17","kwh":349.39,"pk":1.25,"z":-0.962,"a":0},{"d":"2016-01-18","kwh":596.115,"pk":1.375,"z":-0.346,"a":0},{"d":"2016-01-19","kwh":675.175,"pk":1.252,"z":-0.149,"a":0},{"d":"2016-01-20","kwh":672.725,"pk":1.625,"z":-0.155,"a":0},{"d":"2016-01-21","kwh":496.595,"pk":1.25,"z":-0.595,"a":0},{"d":"2016-01-22","kwh":196.73,"pk":0.875,"z":-1.344,"a":0},{"d":"2016-01-23","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-01-24","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-01-25","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-01-26","kwh":585.78,"pk":1.5,"z":-0.372,"a":0},{"d":"2016-01-27","kwh":546.76,"pk":1.5,"z":-0.469,"a":0},{"d":"2016-01-28","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-01-29","kwh":205.73,"pk":1.0,"z":-1.321,"a":0},{"d":"2016-01-30","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-01-31","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-02-01","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-02-02","kwh":585.78,"pk":1.5,"z":-0.372,"a":0},{"d":"2016-02-03","kwh":546.76,"pk":1.5,"z":-0.469,"a":0},{"d":"2016-02-04","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-02-05","kwh":205.73,"pk":1.0,"z":-1.321,"a":0},{"d":"2016-02-06","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-02-07","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-02-08","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-02-09","kwh":585.78,"pk":1.5,"z":-0.372,"a":0},{"d":"2016-02-10","kwh":546.76,"pk":1.5,"z":-0.469,"a":0},{"d":"2016-02-11","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-02-12","kwh":205.73,"pk":1.0,"z":-1.321,"a":0},{"d":"2016-02-13","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-02-14","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-02-15","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-02-16","kwh":586.158,"pk":1.5,"z":-0.371,"a":0},{"d":"2016-02-17","kwh":547.827,"pk":1.5,"z":-0.467,"a":0},{"d":"2016-02-18","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-02-19","kwh":219.353,"pk":1.25,"z":-1.287,"a":0},{"d":"2016-02-20","kwh":225.91,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-02-21","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-02-22","kwh":581.876,"pk":1.25,"z":-0.382,"a":0},{"d":"2016-02-23","kwh":585.412,"pk":1.25,"z":-0.373,"a":0},{"d":"2016-02-24","kwh":562.226,"pk":1.5,"z":-0.431,"a":0},{"d":"2016-02-25","kwh":496.133,"pk":1.246,"z":-0.596,"a":0},{"d":"2016-02-26","kwh":205.73,"pk":1.0,"z":-1.321,"a":0},{"d":"2016-02-27","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-02-28","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-02-29","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-03-01","kwh":586.158,"pk":1.5,"z":-0.371,"a":0},{"d":"2016-03-02","kwh":547.828,"pk":1.5,"z":-0.467,"a":0},{"d":"2016-03-03","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-03-04","kwh":219.352,"pk":1.25,"z":-1.287,"a":0},{"d":"2016-03-05","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-03-06","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-03-07","kwh":581.875,"pk":1.25,"z":-0.382,"a":0},{"d":"2016-03-08","kwh":585.412,"pk":1.25,"z":-0.373,"a":0},{"d":"2016-03-09","kwh":562.227,"pk":1.5,"z":-0.431,"a":0},{"d":"2016-03-10","kwh":497.758,"pk":1.246,"z":-0.592,"a":0},{"d":"2016-03-11","kwh":205.73,"pk":1.0,"z":-1.321,"a":0},{"d":"2016-03-12","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-03-13","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-03-14","kwh":573.59,"pk":1.25,"z":-0.402,"a":0},{"d":"2016-03-15","kwh":586.157,"pk":1.5,"z":-0.371,"a":0},{"d":"2016-03-16","kwh":547.828,"pk":1.5,"z":-0.467,"a":0},{"d":"2016-03-17","kwh":458.23,"pk":1.0,"z":-0.691,"a":0},{"d":"2016-03-18","kwh":219.352,"pk":1.25,"z":-1.287,"a":0},{"d":"2016-03-19","kwh":225.911,"pk":1.0,"z":-1.271,"a":0},{"d":"2016-03-20","kwh":424.104,"pk":1.375,"z":-0.776,"a":0},{"d":"2016-03-21","kwh":581.875,"pk":1.25,"z":-0.382,"a":0},{"d":"2016-03-22","kwh":585.412,"pk":1.25,"z":-0.373,"a":0},{"d":"2016-03-23","kwh":556.143,"pk":1.125,"z":-0.446,"a":0},{"d":"2016-03-24","kwh":516.747,"pk":1.247,"z":-0.544,"a":0},{"d":"2016-03-25","kwh":216.488,"pk":1.0,"z":-1.294,"a":0},{"d":"2016-03-26","kwh":278.209,"pk":1.0,"z":-1.14,"a":0},{"d":"2016-03-27","kwh":434.883,"pk":1.375,"z":-0.749,"a":0},{"d":"2016-03-28","kwh":607.91,"pk":1.25,"z":-0.317,"a":0},{"d":"2016-03-29","kwh":625.33,"pk":1.5,"z":-0.273,"a":0},{"d":"2016-03-30","kwh":558.368,"pk":1.5,"z":-0.441,"a":0},{"d":"2016-03-31","kwh":497.332,"pk":1.0,"z":-0.593,"a":0},{"d":"2016-04-01","kwh":238.737,"pk":1.25,"z":-1.239,"a":0},{"d":"2016-04-02","kwh":261.896,"pk":1.0,"z":-1.181,"a":0},{"d":"2016-04-03","kwh":465.337,"pk":1.375,"z":-0.673,"a":0},{"d":"2016-04-04","kwh":628.66,"pk":1.25,"z":-0.265,"a":0},{"d":"2016-04-05","kwh":616.542,"pk":1.25,"z":-0.295,"a":0},{"d":"2016-04-06","kwh":577.206,"pk":1.125,"z":-0.393,"a":0},{"d":"2016-04-07","kwh":464.698,"pk":1.0,"z":-0.674,"a":0},{"d":"2016-04-08","kwh":227.435,"pk":1.25,"z":-1.267,"a":0},{"d":"2016-04-09","kwh":232.527,"pk":1.0,"z":-1.254,"a":0},{"d":"2016-04-10","kwh":481.913,"pk":1.375,"z":-0.631,"a":0},{"d":"2016-04-11","kwh":635.32,"pk":1.25,"z":-0.248,"a":0},{"d":"2016-04-12","kwh":626.751,"pk":1.25,"z":-0.27,"a":0},{"d":"2016-04-13","kwh":569.054,"pk":1.125,"z":-0.414,"a":0},{"d":"2016-04-14","kwh":487.256,"pk":1.0,"z":-0.618,"a":0},{"d":"2016-04-15","kwh":234.274,"pk":1.25,"z":-1.25,"a":0},{"d":"2016-04-16","kwh":254.312,"pk":1.0,"z":-1.2,"a":0},{"d":"2016-04-17","kwh":436.994,"pk":1.375,"z":-0.744,"a":0},{"d":"2016-04-18","kwh":580.349,"pk":1.25,"z":-0.386,"a":0},{"d":"2016-04-19","kwh":627.926,"pk":1.25,"z":-0.267,"a":0},{"d":"2016-04-20","kwh":612.28,"pk":1.125,"z":-0.306,"a":0},{"d":"2016-04-21","kwh":508.18,"pk":1.0,"z":-0.566,"a":0},{"d":"2016-04-22","kwh":273.53,"pk":1.25,"z":-1.152,"a":0},{"d":"2016-04-23","kwh":244.996,"pk":1.0,"z":-1.223,"a":0},{"d":"2016-04-24","kwh":460.488,"pk":1.375,"z":-0.685,"a":0},{"d":"2016-04-25","kwh":606.596,"pk":1.25,"z":-0.32,"a":0},{"d":"2016-04-26","kwh":594.734,"pk":1.25,"z":-0.35,"a":0},{"d":"2016-04-27","kwh":603.325,"pk":1.125,"z":-0.328,"a":0},{"d":"2016-04-28","kwh":493.08,"pk":1.0,"z":-0.604,"a":0},{"d":"2016-04-29","kwh":280.916,"pk":1.25,"z":-1.133,"a":0},{"d":"2016-04-30","kwh":281.675,"pk":1.0,"z":-1.132,"a":0},{"d":"2016-05-01","kwh":460.512,"pk":1.375,"z":-0.685,"a":0},{"d":"2016-05-02","kwh":606.595,"pk":1.25,"z":-0.32,"a":0},{"d":"2016-05-03","kwh":600.77,"pk":1.25,"z":-0.335,"a":0},{"d":"2016-05-04","kwh":602.433,"pk":1.125,"z":-0.33,"a":0},{"d":"2016-05-05","kwh":517.392,"pk":1.0,"z":-0.543,"a":0},{"d":"2016-05-06","kwh":282.85,"pk":1.25,"z":-1.129,"a":0},{"d":"2016-05-07","kwh":290.736,"pk":1.0,"z":-1.109,"a":0},{"d":"2016-05-08","kwh":487.284,"pk":1.375,"z":-0.618,"a":0},{"d":"2016-05-09","kwh":598.207,"pk":1.25,"z":-0.341,"a":0},{"d":"2016-05-10","kwh":611.76,"pk":1.25,"z":-0.307,"a":0},{"d":"2016-05-11","kwh":575.39,"pk":1.125,"z":-0.398,"a":0},{"d":"2016-05-12","kwh":459.036,"pk":1.0,"z":-0.689,"a":0},{"d":"2016-05-13","kwh":223.964,"pk":1.25,"z":-1.276,"a":0},{"d":"2016-05-14","kwh":247.629,"pk":1.0,"z":-1.217,"a":0},{"d":"2016-05-15","kwh":470.366,"pk":1.375,"z":-0.66,"a":0},{"d":"2016-05-16","kwh":603.156,"pk":1.25,"z":-0.329,"a":0},{"d":"2016-05-17","kwh":607.735,"pk":1.25,"z":-0.317,"a":0},{"d":"2016-05-18","kwh":604.95,"pk":1.125,"z":-0.324,"a":0},{"d":"2016-05-19","kwh":474.584,"pk":1.0,"z":-0.65,"a":0},{"d":"2016-05-20","kwh":247.525,"pk":1.25,"z":-1.217,"a":0},{"d":"2016-05-21","kwh":285.656,"pk":1.0,"z":-1.122,"a":0},{"d":"2016-05-22","kwh":479.317,"pk":1.375,"z":-0.638,"a":0},{"d":"2016-05-23","kwh":584.36,"pk":1.25,"z":-0.376,"a":0},{"d":"2016-05-24","kwh":591.335,"pk":1.25,"z":-0.358,"a":0},{"d":"2016-05-25","kwh":574.117,"pk":1.125,"z":-0.401,"a":0},{"d":"2016-05-26","kwh":509.336,"pk":1.0,"z":-0.563,"a":0},{"d":"2016-05-27","kwh":244.157,"pk":1.25,"z":-1.225,"a":0},{"d":"2016-05-28","kwh":264.188,"pk":1.0,"z":-1.175,"a":0},{"d":"2016-05-29","kwh":444.852,"pk":1.375,"z":-0.724,"a":0},{"d":"2016-05-30","kwh":605.982,"pk":1.25,"z":-0.322,"a":0},{"d":"2016-05-31","kwh":619.891,"pk":1.25,"z":-0.287,"a":0},{"d":"2016-06-01","kwh":591.972,"pk":1.125,"z":-0.357,"a":0},{"d":"2016-06-02","kwh":481.658,"pk":1.0,"z":-0.632,"a":0},{"d":"2016-06-03","kwh":264.53,"pk":1.25,"z":-1.174,"a":0},{"d":"2016-06-04","kwh":266.835,"pk":1.0,"z":-1.169,"a":0},{"d":"2016-06-05","kwh":456.037,"pk":1.375,"z":-0.696,"a":0},{"d":"2016-06-06","kwh":628.792,"pk":1.25,"z":-0.265,"a":0},{"d":"2016-06-07","kwh":626.853,"pk":1.25,"z":-0.269,"a":0},{"d":"2016-06-08","kwh":567.03,"pk":1.125,"z":-0.419,"a":0},{"d":"2016-06-09","kwh":488.025,"pk":1.0,"z":-0.616,"a":0},{"d":"2016-06-10","kwh":279.56,"pk":1.25,"z":-1.137,"a":0},{"d":"2016-06-11","kwh":257.454,"pk":1.0,"z":-1.192,"a":0},{"d":"2016-06-12","kwh":459.164,"pk":1.375,"z":-0.688,"a":0},{"d":"2016-06-13","kwh":599.007,"pk":1.25,"z":-0.339,"a":0},{"d":"2016-06-14","kwh":602.875,"pk":1.25,"z":-0.329,"a":0},{"d":"2016-06-15","kwh":584.587,"pk":1.125,"z":-0.375,"a":0},{"d":"2016-06-16","kwh":468.656,"pk":1.0,"z":-0.665,"a":0},{"d":"2016-06-17","kwh":267.674,"pk":1.25,"z":-1.166,"a":0},{"d":"2016-06-18","kwh":280.659,"pk":1.0,"z":-1.134,"a":0},{"d":"2016-06-19","kwh":453.306,"pk":1.375,"z":-0.703,"a":0},{"d":"2016-06-20","kwh":630.506,"pk":1.25,"z":-0.26,"a":0},{"d":"2016-06-21","kwh":600.695,"pk":1.25,"z":-0.335,"a":0},{"d":"2016-06-22","kwh":605.474,"pk":1.125,"z":-0.323,"a":0},{"d":"2016-06-23","kwh":510.933,"pk":1.0,"z":-0.559,"a":0},{"d":"2016-06-24","kwh":259.415,"pk":1.25,"z":-1.187,"a":0},{"d":"2016-06-25","kwh":243.276,"pk":1.0,"z":-1.227,"a":0},{"d":"2016-06-26","kwh":436.216,"pk":1.375,"z":-0.746,"a":0},{"d":"2016-06-27","kwh":616.053,"pk":1.25,"z":-0.296,"a":0},{"d":"2016-06-28","kwh":634.463,"pk":1.25,"z":-0.25,"a":0},{"d":"2016-06-29","kwh":590.834,"pk":1.125,"z":-0.359,"a":0},{"d":"2016-06-30","kwh":491.686,"pk":1.0,"z":-0.607,"a":0},{"d":"2016-07-01","kwh":275.674,"pk":1.25,"z":-1.147,"a":0},{"d":"2016-07-02","kwh":238.987,"pk":1.0,"z":-1.238,"a":0},{"d":"2016-07-03","kwh":472.751,"pk":1.375,"z":-0.654,"a":0},{"d":"2016-07-04","kwh":626.582,"pk":1.25,"z":-0.27,"a":0},{"d":"2016-07-05","kwh":630.418,"pk":1.25,"z":-0.261,"a":0},{"d":"2016-07-06","kwh":602.957,"pk":1.125,"z":-0.329,"a":0},{"d":"2016-07-07","kwh":511.182,"pk":1.0,"z":-0.558,"a":0},{"d":"2016-07-08","kwh":270.254,"pk":1.25,"z":-1.16,"a":0},{"d":"2016-07-09","kwh":273.538,"pk":1.0,"z":-1.152,"a":0},{"d":"2016-07-10","kwh":479.739,"pk":1.375,"z":-0.637,"a":0},{"d":"2016-07-11","kwh":607.552,"pk":1.25,"z":-0.318,"a":0},{"d":"2016-07-12","kwh":585.082,"pk":1.25,"z":-0.374,"a":0},{"d":"2016-07-13","kwh":988.058,"pk":2.906,"z":0.633,"a":0},{"d":"2016-07-14","kwh":1743.403,"pk":2.375,"z":2.519,"a":1},{"d":"2016-07-15","kwh":1771.384,"pk":2.695,"z":2.589,"a":1},{"d":"2016-07-16","kwh":1363.914,"pk":2.32,"z":1.571,"a":0},{"d":"2016-07-17","kwh":1244.437,"pk":2.758,"z":1.273,"a":0},{"d":"2016-07-18","kwh":2020.283,"pk":2.687,"z":3.21,"a":1},{"d":"2016-07-19","kwh":2139.641,"pk":2.711,"z":3.509,"a":1},{"d":"2016-07-20","kwh":2126.599,"pk":3.141,"z":3.476,"a":1},{"d":"2016-07-21","kwh":2072.954,"pk":2.836,"z":3.342,"a":1},{"d":"2016-07-22","kwh":2107.562,"pk":2.859,"z":3.428,"a":1},{"d":"2016-07-23","kwh":1635.45,"pk":2.429,"z":2.249,"a":1},{"d":"2016-07-24","kwh":1395.445,"pk":2.703,"z":1.65,"a":0},{"d":"2016-07-25","kwh":2178.574,"pk":3.078,"z":3.606,"a":1},{"d":"2016-07-26","kwh":2118.112,"pk":2.672,"z":3.455,"a":1},{"d":"2016-07-27","kwh":1990.549,"pk":2.664,"z":3.136,"a":1},{"d":"2016-07-28","kwh":2059.208,"pk":2.945,"z":3.308,"a":1},{"d":"2016-07-29","kwh":2253.002,"pk":2.859,"z":3.792,"a":1},{"d":"2016-07-30","kwh":1834.997,"pk":3.414,"z":2.748,"a":1},{"d":"2016-07-31","kwh":1308.957,"pk":2.734,"z":1.434,"a":0},{"d":"2016-08-01","kwh":1908.697,"pk":2.524,"z":2.932,"a":1},{"d":"2016-08-02","kwh":1905.405,"pk":2.766,"z":2.924,"a":1},{"d":"2016-08-03","kwh":1899.511,"pk":2.664,"z":2.909,"a":1},{"d":"2016-08-04","kwh":2063.692,"pk":2.945,"z":3.319,"a":1},{"d":"2016-08-05","kwh":2052.534,"pk":2.859,"z":3.291,"a":1},{"d":"2016-08-06","kwh":508.899,"pk":0.727,"z":-0.564,"a":0},{"d":"2016-08-07","kwh":455.181,"pk":0.844,"z":-0.698,"a":0},{"d":"2016-08-08","kwh":667.086,"pk":0.89,"z":-0.169,"a":0},{"d":"2016-08-09","kwh":585.976,"pk":0.774,"z":-0.372,"a":0},{"d":"2016-08-10","kwh":566.714,"pk":0.829,"z":-0.42,"a":0},{"d":"2016-08-11","kwh":627.273,"pk":0.875,"z":-0.268,"a":0},{"d":"2016-08-12","kwh":609.476,"pk":0.844,"z":-0.313,"a":0},{"d":"2016-08-13","kwh":512.875,"pk":0.743,"z":-0.554,"a":0},{"d":"2016-08-14","kwh":463.114,"pk":0.969,"z":-0.678,"a":0},{"d":"2016-08-15","kwh":661.978,"pk":0.954,"z":-0.182,"a":0},{"d":"2016-08-16","kwh":758.88,"pk":1.633,"z":0.06,"a":0},{"d":"2016-08-17","kwh":1278.038,"pk":1.766,"z":1.357,"a":0},{"d":"2016-08-18","kwh":1251.977,"pk":1.836,"z":1.292,"a":0},{"d":"2016-08-19","kwh":1270.725,"pk":1.789,"z":1.339,"a":0},{"d":"2016-08-20","kwh":978.643,"pk":1.727,"z":0.609,"a":0},{"d":"2016-08-21","kwh":813.091,"pk":1.641,"z":0.196,"a":0},{"d":"2016-08-22","kwh":1113.566,"pk":1.625,"z":0.946,"a":0},{"d":"2016-08-23","kwh":1137.908,"pk":1.719,"z":1.007,"a":0},{"d":"2016-08-24","kwh":1204.108,"pk":1.844,"z":1.172,"a":0},{"d":"2016-08-25","kwh":1337.196,"pk":1.968,"z":1.505,"a":0},{"d":"2016-08-26","kwh":1356.315,"pk":1.789,"z":1.552,"a":0},{"d":"2016-08-27","kwh":1199.076,"pk":1.805,"z":1.16,"a":0},{"d":"2016-08-28","kwh":918.532,"pk":1.914,"z":0.459,"a":0},{"d":"2016-08-29","kwh":1275.403,"pk":1.782,"z":1.35,"a":0},{"d":"2016-08-30","kwh":1204.006,"pk":1.953,"z":1.172,"a":0},{"d":"2016-08-31","kwh":1216.007,"pk":1.734,"z":1.202,"a":0},{"d":"2016-09-01","kwh":1321.367,"pk":2.054,"z":1.465,"a":0},{"d":"2016-09-02","kwh":1298.777,"pk":1.79,"z":1.409,"a":0},{"d":"2016-09-03","kwh":1021.247,"pk":1.609,"z":0.715,"a":0},{"d":"2016-09-04","kwh":751.745,"pk":1.602,"z":0.042,"a":0},{"d":"2016-09-05","kwh":1129.443,"pk":1.625,"z":0.986,"a":0},{"d":"2016-09-06","kwh":1134.175,"pk":1.516,"z":0.998,"a":0},{"d":"2016-09-07","kwh":1130.92,"pk":1.672,"z":0.989,"a":0},{"d":"2016-09-08","kwh":1272.69,"pk":1.742,"z":1.343,"a":0},{"d":"2016-09-09","kwh":1378.51,"pk":1.773,"z":1.608,"a":0},{"d":"2016-09-10","kwh":1050.982,"pk":1.766,"z":0.79,"a":0},{"d":"2016-09-11","kwh":843.778,"pk":1.461,"z":0.272,"a":0},{"d":"2016-09-12","kwh":1217.879,"pk":1.898,"z":1.207,"a":0},{"d":"2016-09-13","kwh":1253.708,"pk":1.75,"z":1.296,"a":0},{"d":"2016-09-14","kwh":1245.953,"pk":1.836,"z":1.277,"a":0},{"d":"2016-09-15","kwh":1247.262,"pk":1.704,"z":1.28,"a":0},{"d":"2016-09-16","kwh":1250.535,"pk":1.571,"z":1.288,"a":0},{"d":"2016-09-17","kwh":884.442,"pk":1.617,"z":0.374,"a":0},{"d":"2016-09-18","kwh":677.721,"pk":1.461,"z":-0.142,"a":0},{"d":"2016-09-19","kwh":1054.832,"pk":1.468,"z":0.799,"a":0},{"d":"2016-09-20","kwh":1023.311,"pk":1.539,"z":0.721,"a":0},{"d":"2016-09-21","kwh":991.299,"pk":1.445,"z":0.641,"a":0},{"d":"2016-09-22","kwh":1104.777,"pk":1.648,"z":0.924,"a":0},{"d":"2016-09-23","kwh":1064.929,"pk":1.523,"z":0.825,"a":0},{"d":"2016-09-24","kwh":841.139,"pk":1.415,"z":0.266,"a":0},{"d":"2016-09-25","kwh":710.261,"pk":1.695,"z":-0.061,"a":0},{"d":"2016-09-26","kwh":1041.655,"pk":1.61,"z":0.766,"a":0},{"d":"2016-09-27","kwh":1026.92,"pk":1.555,"z":0.73,"a":0},{"d":"2016-09-28","kwh":1092.105,"pk":1.664,"z":0.892,"a":0},{"d":"2016-09-29","kwh":1047.058,"pk":1.625,"z":0.78,"a":0},{"d":"2016-09-30","kwh":1120.021,"pk":1.711,"z":0.962,"a":0},{"d":"2016-10-01","kwh":877.703,"pk":1.664,"z":0.357,"a":0},{"d":"2016-10-02","kwh":400.883,"pk":1.109,"z":-0.834,"a":0},{"d":"2016-10-03","kwh":669.479,"pk":1.539,"z":-0.163,"a":0},{"d":"2016-10-04","kwh":953.089,"pk":1.297,"z":0.545,"a":0},{"d":"2016-10-05","kwh":907.4,"pk":1.523,"z":0.431,"a":0},{"d":"2016-10-06","kwh":817.407,"pk":1.336,"z":0.206,"a":0},{"d":"2016-10-07","kwh":855.979,"pk":1.375,"z":0.303,"a":0},{"d":"2016-10-08","kwh":716.271,"pk":1.343,"z":-0.046,"a":0},{"d":"2016-10-09","kwh":575.109,"pk":1.312,"z":-0.399,"a":0},{"d":"2016-10-10","kwh":839.037,"pk":1.18,"z":0.26,"a":0},{"d":"2016-10-11","kwh":789.269,"pk":1.367,"z":0.136,"a":0},{"d":"2016-10-12","kwh":819.644,"pk":1.445,"z":0.212,"a":0},{"d":"2016-10-13","kwh":826.63,"pk":1.281,"z":0.229,"a":0},{"d":"2016-10-14","kwh":815.87,"pk":1.391,"z":0.203,"a":0},{"d":"2016-10-15","kwh":666.228,"pk":1.18,"z":-0.171,"a":0},{"d":"2016-10-16","kwh":559.331,"pk":1.32,"z":-0.438,"a":0},{"d":"2016-10-17","kwh":840.621,"pk":1.36,"z":0.264,"a":0},{"d":"2016-10-18","kwh":889.319,"pk":1.313,"z":0.386,"a":0},{"d":"2016-10-19","kwh":893.44,"pk":1.492,"z":0.396,"a":0},{"d":"2016-10-20","kwh":905.179,"pk":1.36,"z":0.426,"a":0},{"d":"2016-10-21","kwh":824.299,"pk":1.398,"z":0.224,"a":0},{"d":"2016-10-22","kwh":612.623,"pk":1.117,"z":-0.305,"a":0},{"d":"2016-10-23","kwh":545.582,"pk":1.351,"z":-0.472,"a":0},{"d":"2016-10-24","kwh":825.185,"pk":1.477,"z":0.226,"a":0},{"d":"2016-10-25","kwh":864.096,"pk":1.454,"z":0.323,"a":0},{"d":"2016-10-26","kwh":868.565,"pk":1.445,"z":0.334,"a":0},{"d":"2016-10-27","kwh":861.375,"pk":1.203,"z":0.316,"a":0},{"d":"2016-10-28","kwh":881.178,"pk":1.313,"z":0.366,"a":0},{"d":"2016-10-29","kwh":615.411,"pk":1.172,"z":-0.298,"a":0},{"d":"2016-10-30","kwh":554.673,"pk":1.555,"z":-0.45,"a":0},{"d":"2016-10-31","kwh":652.572,"pk":1.211,"z":-0.205,"a":0},{"d":"2016-11-01","kwh":541.256,"pk":1.437,"z":-0.483,"a":0},{"d":"2016-11-02","kwh":780.018,"pk":1.336,"z":0.113,"a":0},{"d":"2016-11-03","kwh":778.761,"pk":1.469,"z":0.11,"a":0},{"d":"2016-11-04","kwh":732.736,"pk":1.281,"z":-0.005,"a":0},{"d":"2016-11-05","kwh":624.466,"pk":1.196,"z":-0.275,"a":0},{"d":"2016-11-06","kwh":502.157,"pk":1.118,"z":-0.581,"a":0},{"d":"2016-11-07","kwh":725.327,"pk":1.203,"z":-0.024,"a":0},{"d":"2016-11-08","kwh":757.868,"pk":1.274,"z":0.058,"a":0},{"d":"2016-11-09","kwh":764.796,"pk":1.406,"z":0.075,"a":0},{"d":"2016-11-10","kwh":759.81,"pk":1.266,"z":0.063,"a":0},{"d":"2016-11-11","kwh":785.012,"pk":1.289,"z":0.126,"a":0},{"d":"2016-11-12","kwh":578.497,"pk":0.985,"z":-0.39,"a":0},{"d":"2016-11-13","kwh":512.164,"pk":1.227,"z":-0.556,"a":0},{"d":"2016-11-14","kwh":711.537,"pk":1.086,"z":-0.058,"a":0},{"d":"2016-11-15","kwh":748.561,"pk":1.133,"z":0.034,"a":0},{"d":"2016-11-16","kwh":761.121,"pk":1.484,"z":0.066,"a":0},{"d":"2016-11-17","kwh":836.108,"pk":1.515,"z":0.253,"a":0},{"d":"2016-11-18","kwh":877.593,"pk":1.484,"z":0.357,"a":0},{"d":"2016-11-19","kwh":635.44,"pk":1.188,"z":-0.248,"a":0},{"d":"2016-11-20","kwh":503.29,"pk":1.25,"z":-0.578,"a":0},{"d":"2016-11-21","kwh":729.995,"pk":1.172,"z":-0.012,"a":0},{"d":"2016-11-22","kwh":795.952,"pk":1.204,"z":0.153,"a":0},{"d":"2016-11-23","kwh":789.828,"pk":1.25,"z":0.138,"a":0},{"d":"2016-11-24","kwh":836.218,"pk":1.187,"z":0.253,"a":0},{"d":"2016-11-25","kwh":772.733,"pk":1.14,"z":0.095,"a":0},{"d":"2016-11-26","kwh":546.833,"pk":1.093,"z":-0.469,"a":0},{"d":"2016-11-27","kwh":500.288,"pk":1.172,"z":-0.586,"a":0},{"d":"2016-11-28","kwh":734.261,"pk":1.11,"z":-0.001,"a":0},{"d":"2016-11-29","kwh":659.427,"pk":0.969,"z":-0.188,"a":0},{"d":"2016-11-30","kwh":677.091,"pk":1.032,"z":-0.144,"a":0},{"d":"2016-12-01","kwh":707.051,"pk":1.203,"z":-0.069,"a":0},{"d":"2016-12-02","kwh":672.658,"pk":0.953,"z":-0.155,"a":0},{"d":"2016-12-03","kwh":524.621,"pk":0.938,"z":-0.525,"a":0},{"d":"2016-12-04","kwh":440.721,"pk":1.141,"z":-0.734,"a":0},{"d":"2016-12-05","kwh":668.304,"pk":1.157,"z":-0.166,"a":0},{"d":"2016-12-06","kwh":699.017,"pk":1.235,"z":-0.089,"a":0},{"d":"2016-12-07","kwh":667.58,"pk":1.187,"z":-0.168,"a":0},{"d":"2016-12-08","kwh":696.538,"pk":1.125,"z":-0.095,"a":0},{"d":"2016-12-09","kwh":683.238,"pk":1.078,"z":-0.129,"a":0},{"d":"2016-12-10","kwh":538.842,"pk":1.078,"z":-0.489,"a":0},{"d":"2016-12-11","kwh":407.652,"pk":0.938,"z":-0.817,"a":0},{"d":"2016-12-12","kwh":682.713,"pk":1.172,"z":-0.13,"a":0},{"d":"2016-12-13","kwh":668.558,"pk":1.375,"z":-0.165,"a":0},{"d":"2016-12-14","kwh":666.994,"pk":1.063,"z":-0.169,"a":0},{"d":"2016-12-15","kwh":700.672,"pk":1.313,"z":-0.085,"a":0},{"d":"2016-12-16","kwh":687.321,"pk":1.219,"z":-0.118,"a":0},{"d":"2016-12-17","kwh":502.005,"pk":1.0,"z":-0.581,"a":0},{"d":"2016-12-18","kwh":453.726,"pk":1.031,"z":-0.702,"a":0},{"d":"2016-12-19","kwh":682.449,"pk":1.297,"z":-0.131,"a":0},{"d":"2016-12-20","kwh":685.579,"pk":0.984,"z":-0.123,"a":0},{"d":"2016-12-21","kwh":681.167,"pk":1.094,"z":-0.134,"a":0},{"d":"2016-12-22","kwh":668.452,"pk":1.047,"z":-0.166,"a":0},{"d":"2016-12-23","kwh":681.447,"pk":1.141,"z":-0.133,"a":0},{"d":"2016-12-24","kwh":497.476,"pk":1.078,"z":-0.593,"a":0},{"d":"2016-12-25","kwh":208.458,"pk":0.703,"z":-1.314,"a":0},{"d":"2016-12-26","kwh":400.199,"pk":1.031,"z":-0.836,"a":0},{"d":"2016-12-27","kwh":641.257,"pk":1.375,"z":-0.233,"a":0},{"d":"2016-12-28","kwh":629.315,"pk":0.984,"z":-0.263,"a":0},{"d":"2016-12-29","kwh":639.883,"pk":1.0,"z":-0.237,"a":0},{"d":"2016-12-30","kwh":644.445,"pk":1.063,"z":-0.226,"a":0},{"d":"2016-12-31","kwh":477.063,"pk":0.922,"z":-0.644,"a":0},{"d":"2017-01-01","kwh":324.475,"pk":0.875,"z":-1.025,"a":0},{"d":"2017-01-02","kwh":616.67,"pk":1.203,"z":-0.295,"a":0},{"d":"2017-01-03","kwh":624.005,"pk":0.953,"z":-0.277,"a":0},{"d":"2017-01-04","kwh":633.235,"pk":1.281,"z":-0.254,"a":0},{"d":"2017-01-05","kwh":544.84,"pk":1.032,"z":-0.474,"a":0},{"d":"2017-01-06","kwh":437.21,"pk":1.047,"z":-0.743,"a":0},{"d":"2017-01-07","kwh":494.996,"pk":0.954,"z":-0.599,"a":0},{"d":"2017-01-08","kwh":389.297,"pk":0.921,"z":-0.863,"a":0},{"d":"2017-01-09","kwh":623.765,"pk":0.969,"z":-0.277,"a":0},{"d":"2017-01-10","kwh":599.166,"pk":1.0,"z":-0.339,"a":0},{"d":"2017-01-11","kwh":589.21,"pk":1.0,"z":-0.363,"a":0},{"d":"2017-01-12","kwh":602.855,"pk":1.0,"z":-0.329,"a":0},{"d":"2017-01-13","kwh":615.079,"pk":1.078,"z":-0.299,"a":0},{"d":"2017-01-14","kwh":446.047,"pk":0.954,"z":-0.721,"a":0},{"d":"2017-01-15","kwh":370.841,"pk":0.985,"z":-0.909,"a":0},{"d":"2017-01-16","kwh":611.021,"pk":1.062,"z":-0.309,"a":0},{"d":"2017-01-17","kwh":631.947,"pk":1.125,"z":-0.257,"a":0},{"d":"2017-01-18","kwh":613.93,"pk":0.922,"z":-0.302,"a":0},{"d":"2017-01-19","kwh":642.145,"pk":0.984,"z":-0.231,"a":0},{"d":"2017-01-20","kwh":639.162,"pk":0.922,"z":-0.239,"a":0},{"d":"2017-01-21","kwh":513.495,"pk":0.969,"z":-0.553,"a":0},{"d":"2017-01-22","kwh":376.574,"pk":1.172,"z":-0.895,"a":0},{"d":"2017-01-23","kwh":623.351,"pk":0.89,"z":-0.278,"a":0},{"d":"2017-01-24","kwh":592.452,"pk":0.844,"z":-0.355,"a":0},{"d":"2017-01-25","kwh":594.114,"pk":0.969,"z":-0.351,"a":0},{"d":"2017-01-26","kwh":592.196,"pk":1.0,"z":-0.356,"a":0},{"d":"2017-01-27","kwh":618.739,"pk":0.906,"z":-0.29,"a":0},{"d":"2017-01-28","kwh":474.137,"pk":0.922,"z":-0.651,"a":0},{"d":"2017-01-29","kwh":378.397,"pk":0.843,"z":-0.89,"a":0},{"d":"2017-01-30","kwh":616.158,"pk":0.922,"z":-0.296,"a":0},{"d":"2017-01-31","kwh":604.191,"pk":1.172,"z":-0.326,"a":0},{"d":"2017-02-01","kwh":705.433,"pk":1.141,"z":-0.073,"a":0},{"d":"2017-02-02","kwh":694.443,"pk":1.094,"z":-0.101,"a":0},{"d":"2017-02-03","kwh":661.51,"pk":1.078,"z":-0.183,"a":0},{"d":"2017-02-04","kwh":529.259,"pk":0.922,"z":-0.513,"a":0},{"d":"2017-02-05","kwh":405.002,"pk":0.985,"z":-0.824,"a":0},{"d":"2017-02-06","kwh":661.197,"pk":1.125,"z":-0.184,"a":0},{"d":"2017-02-07","kwh":636.71,"pk":1.031,"z":-0.245,"a":0},{"d":"2017-02-08","kwh":642.381,"pk":1.125,"z":-0.231,"a":0},{"d":"2017-02-09","kwh":656.469,"pk":1.031,"z":-0.196,"a":0},{"d":"2017-02-10","kwh":637.784,"pk":1.047,"z":-0.242,"a":0},{"d":"2017-02-11","kwh":467.781,"pk":0.859,"z":-0.667,"a":0},{"d":"2017-02-12","kwh":411.476,"pk":1.203,"z":-0.807,"a":0},{"d":"2017-02-13","kwh":617.592,"pk":1.281,"z":-0.293,"a":0},{"d":"2017-02-14","kwh":685.728,"pk":1.062,"z":-0.122,"a":0},{"d":"2017-02-15","kwh":665.168,"pk":0.875,"z":-0.174,"a":0},{"d":"2017-02-16","kwh":649.621,"pk":1.0,"z":-0.213,"a":0},{"d":"2017-02-17","kwh":662.014,"pk":1.047,"z":-0.182,"a":0},{"d":"2017-02-18","kwh":500.916,"pk":1.141,"z":-0.584,"a":0},{"d":"2017-02-19","kwh":435.892,"pk":1.031,"z":-0.746,"a":0},{"d":"2017-02-20","kwh":648.289,"pk":1.109,"z":-0.216,"a":0},{"d":"2017-02-21","kwh":677.13,"pk":1.328,"z":-0.144,"a":0},{"d":"2017-02-22","kwh":697.314,"pk":1.266,"z":-0.093,"a":0},{"d":"2017-02-23","kwh":717.082,"pk":1.266,"z":-0.044,"a":0},{"d":"2017-02-24","kwh":718.175,"pk":1.235,"z":-0.041,"a":0},{"d":"2017-02-25","kwh":508.944,"pk":1.046,"z":-0.564,"a":0},{"d":"2017-02-26","kwh":416.792,"pk":1.094,"z":-0.794,"a":0},{"d":"2017-02-27","kwh":621.562,"pk":1.125,"z":-0.283,"a":0},{"d":"2017-02-28","kwh":663.194,"pk":1.297,"z":-0.179,"a":0},{"d":"2017-03-01","kwh":661.231,"pk":1.344,"z":-0.184,"a":0},{"d":"2017-03-02","kwh":743.002,"pk":1.328,"z":0.021,"a":0},{"d":"2017-03-03","kwh":691.902,"pk":1.156,"z":-0.107,"a":0},{"d":"2017-03-04","kwh":536.501,"pk":0.984,"z":-0.495,"a":0},{"d":"2017-03-05","kwh":503.153,"pk":1.156,"z":-0.578,"a":0},{"d":"2017-03-06","kwh":698.799,"pk":1.109,"z":-0.09,"a":0},{"d":"2017-03-07","kwh":729.275,"pk":1.219,"z":-0.014,"a":0},{"d":"2017-03-08","kwh":730.373,"pk":1.25,"z":-0.011,"a":0},{"d":"2017-03-09","kwh":736.053,"pk":1.25,"z":0.003,"a":0},{"d":"2017-03-10","kwh":820.419,"pk":1.359,"z":0.214,"a":0},{"d":"2017-03-11","kwh":583.795,"pk":1.328,"z":-0.377,"a":0},{"d":"2017-03-12","kwh":516.597,"pk":1.204,"z":-0.545,"a":0},{"d":"2017-03-13","kwh":721.347,"pk":1.109,"z":-0.033,"a":0},{"d":"2017-03-14","kwh":805.318,"pk":1.125,"z":0.176,"a":0},{"d":"2017-03-15","kwh":805.94,"pk":1.625,"z":0.178,"a":0},{"d":"2017-03-16","kwh":795.885,"pk":1.188,"z":0.153,"a":0},{"d":"2017-03-17","kwh":795.16,"pk":1.234,"z":0.151,"a":0},{"d":"2017-03-18","kwh":565.033,"pk":1.156,"z":-0.424,"a":0},{"d":"2017-03-19","kwh":511.385,"pk":1.281,"z":-0.558,"a":0},{"d":"2017-03-20","kwh":816.698,"pk":1.235,"z":0.205,"a":0},{"d":"2017-03-21","kwh":810.767,"pk":1.265,"z":0.19,"a":0},{"d":"2017-03-22","kwh":772.795,"pk":1.266,"z":0.095,"a":0},{"d":"2017-03-23","kwh":836.019,"pk":1.375,"z":0.253,"a":0},{"d":"2017-03-24","kwh":849.262,"pk":1.156,"z":0.286,"a":0},{"d":"2017-03-25","kwh":618.755,"pk":0.969,"z":-0.29,"a":0},{"d":"2017-03-26","kwh":607.781,"pk":1.532,"z":-0.317,"a":0},{"d":"2017-03-27","kwh":872.927,"pk":1.297,"z":0.345,"a":0},{"d":"2017-03-28","kwh":882.794,"pk":1.344,"z":0.37,"a":0},{"d":"2017-03-29","kwh":865.234,"pk":1.312,"z":0.326,"a":0},{"d":"2017-03-30","kwh":937.134,"pk":1.782,"z":0.505,"a":0},{"d":"2017-03-31","kwh":939.717,"pk":1.562,"z":0.512,"a":0},{"d":"2017-04-01","kwh":768.861,"pk":1.235,"z":0.085,"a":0},{"d":"2017-04-02","kwh":624.342,"pk":1.235,"z":-0.276,"a":0},{"d":"2017-04-03","kwh":859.982,"pk":1.25,"z":0.313,"a":0},{"d":"2017-04-04","kwh":894.943,"pk":1.172,"z":0.4,"a":0},{"d":"2017-04-05","kwh":916.021,"pk":1.453,"z":0.453,"a":0},{"d":"2017-04-06","kwh":913.96,"pk":1.266,"z":0.448,"a":0},{"d":"2017-04-07","kwh":849.413,"pk":1.25,"z":0.286,"a":0},{"d":"2017-04-08","kwh":720.105,"pk":1.11,"z":-0.037,"a":0},{"d":"2017-04-09","kwh":708.098,"pk":1.657,"z":-0.067,"a":0},{"d":"2017-04-10","kwh":999.311,"pk":1.484,"z":0.661,"a":0},{"d":"2017-04-11","kwh":956.077,"pk":1.282,"z":0.553,"a":0},{"d":"2017-04-12","kwh":1036.066,"pk":1.688,"z":0.753,"a":0},{"d":"2017-04-13","kwh":959.433,"pk":1.672,"z":0.561,"a":0},{"d":"2017-04-14","kwh":745.607,"pk":1.609,"z":0.027,"a":0},{"d":"2017-04-15","kwh":763.183,"pk":1.329,"z":0.071,"a":0},{"d":"2017-04-16","kwh":356.483,"pk":0.922,"z":-0.945,"a":0},{"d":"2017-04-17","kwh":580.802,"pk":1.125,"z":-0.384,"a":0},{"d":"2017-04-18","kwh":790.915,"pk":1.172,"z":0.14,"a":0},{"d":"2017-04-19","kwh":747.336,"pk":1.047,"z":0.031,"a":0},{"d":"2017-04-20","kwh":749.576,"pk":1.312,"z":0.037,"a":0},{"d":"2017-04-21","kwh":775.015,"pk":1.266,"z":0.101,"a":0},{"d":"2017-04-22","kwh":652.591,"pk":1.109,"z":-0.205,"a":0},{"d":"2017-04-23","kwh":574.662,"pk":1.281,"z":-0.4,"a":0},{"d":"2017-04-24","kwh":862.423,"pk":1.235,"z":0.319,"a":0},{"d":"2017-04-25","kwh":827.002,"pk":1.187,"z":0.23,"a":0},{"d":"2017-04-26","kwh":758.835,"pk":1.219,"z":0.06,"a":0},{"d":"2017-04-27","kwh":786.432,"pk":1.187,"z":0.129,"a":0},{"d":"2017-04-28","kwh":748.108,"pk":1.11,"z":0.033,"a":0},{"d":"2017-04-29","kwh":641.261,"pk":1.328,"z":-0.233,"a":0},{"d":"2017-04-30","kwh":326.343,"pk":0.906,"z":-1.02,"a":0},{"d":"2017-05-01","kwh":521.696,"pk":1.219,"z":-0.532,"a":0},{"d":"2017-05-02","kwh":877.003,"pk":1.468,"z":0.355,"a":0},{"d":"2017-05-03","kwh":894.734,"pk":1.531,"z":0.4,"a":0},{"d":"2017-05-04","kwh":887.85,"pk":1.469,"z":0.382,"a":0},{"d":"2017-05-05","kwh":885.141,"pk":1.25,"z":0.376,"a":0},{"d":"2017-05-06","kwh":718.765,"pk":1.422,"z":-0.04,"a":0},{"d":"2017-05-07","kwh":533.377,"pk":1.391,"z":-0.503,"a":0},{"d":"2017-05-08","kwh":817.591,"pk":1.25,"z":0.207,"a":0},{"d":"2017-05-09","kwh":849.35,"pk":1.359,"z":0.286,"a":0},{"d":"2017-05-10","kwh":891.438,"pk":1.313,"z":0.391,"a":0},{"d":"2017-05-11","kwh":1010.453,"pk":1.453,"z":0.689,"a":0},{"d":"2017-05-12","kwh":1033.26,"pk":1.344,"z":0.745,"a":0},{"d":"2017-05-13","kwh":833.513,"pk":1.375,"z":0.247,"a":0},{"d":"2017-05-14","kwh":679.637,"pk":1.407,"z":-0.138,"a":0},{"d":"2017-05-15","kwh":971.097,"pk":1.406,"z":0.59,"a":0},{"d":"2017-05-16","kwh":1039.258,"pk":1.563,"z":0.76,"a":0},{"d":"2017-05-17","kwh":1083.468,"pk":1.594,"z":0.871,"a":0},{"d":"2017-05-18","kwh":1139.22,"pk":1.672,"z":1.01,"a":0},{"d":"2017-05-19","kwh":1103.106,"pk":1.469,"z":0.92,"a":0},{"d":"2017-05-20","kwh":796.697,"pk":1.313,"z":0.155,"a":0},{"d":"2017-05-21","kwh":686.051,"pk":1.375,"z":-0.122,"a":0},{"d":"2017-05-22","kwh":1023.321,"pk":1.547,"z":0.721,"a":0},{"d":"2017-05-23","kwh":1201.381,"pk":2.047,"z":1.165,"a":0},{"d":"2017-05-24","kwh":1082.303,"pk":1.469,"z":0.868,"a":0},{"d":"2017-05-25","kwh":844.402,"pk":1.282,"z":0.274,"a":0},{"d":"2017-05-26","kwh":1185.605,"pk":1.671,"z":1.126,"a":0},{"d":"2017-05-27","kwh":1085.193,"pk":1.641,"z":0.875,"a":0},{"d":"2017-05-28","kwh":906.236,"pk":1.891,"z":0.428,"a":0},{"d":"2017-05-29","kwh":1361.137,"pk":1.672,"z":1.564,"a":0},{"d":"2017-05-30","kwh":1321.733,"pk":1.704,"z":1.466,"a":0},{"d":"2017-05-31","kwh":1268.586,"pk":1.609,"z":1.333,"a":0},{"d":"2017-06-01","kwh":1385.03,"pk":1.688,"z":1.624,"a":0},{"d":"2017-06-02","kwh":1436.089,"pk":1.907,"z":1.752,"a":0},{"d":"2017-06-03","kwh":1137.813,"pk":1.687,"z":1.007,"a":0},{"d":"2017-06-04","kwh":493.69,"pk":1.047,"z":-0.602,"a":0},{"d":"2017-06-05","kwh":734.507,"pk":1.438,"z":-0.001,"a":0},{"d":"2017-06-06","kwh":1089.892,"pk":1.516,"z":0.887,"a":0},{"d":"2017-06-07","kwh":1072.686,"pk":1.594,"z":0.844,"a":0},{"d":"2017-06-08","kwh":1113.003,"pk":1.954,"z":0.945,"a":0},{"d":"2017-06-09","kwh":1155.915,"pk":1.718,"z":1.052,"a":0},{"d":"2017-06-10","kwh":1053.84,"pk":1.891,"z":0.797,"a":0},{"d":"2017-06-11","kwh":846.571,"pk":1.593,"z":0.279,"a":0},{"d":"2017-06-12","kwh":1270.063,"pk":1.828,"z":1.337,"a":0},{"d":"2017-06-13","kwh":1428.427,"pk":1.938,"z":1.732,"a":0},{"d":"2017-06-14","kwh":1304.311,"pk":2.016,"z":1.422,"a":0},{"d":"2017-06-15","kwh":1150.809,"pk":2.141,"z":1.039,"a":0},{"d":"2017-06-16","kwh":1477.493,"pk":1.954,"z":1.855,"a":0},{"d":"2017-06-17","kwh":1155.502,"pk":1.719,"z":1.051,"a":0},{"d":"2017-06-18","kwh":926.36,"pk":1.797,"z":0.479,"a":0},{"d":"2017-06-19","kwh":1341.789,"pk":1.688,"z":1.516,"a":0},{"d":"2017-06-20","kwh":1494.291,"pk":1.828,"z":1.897,"a":0},{"d":"2017-06-21","kwh":1536.725,"pk":1.922,"z":2.003,"a":1},{"d":"2017-06-22","kwh":1718.869,"pk":2.078,"z":2.458,"a":1},{"d":"2017-06-23","kwh":1787.551,"pk":1.891,"z":2.629,"a":1},{"d":"2017-06-24","kwh":1334.101,"pk":1.828,"z":1.497,"a":0},{"d":"2017-06-25","kwh":939.402,"pk":1.609,"z":0.511,"a":0},{"d":"2017-06-26","kwh":1431.442,"pk":1.688,"z":1.74,"a":0},{"d":"2017-06-27","kwh":1319.64,"pk":1.562,"z":1.461,"a":0},{"d":"2017-06-28","kwh":1334.865,"pk":1.641,"z":1.499,"a":0},{"d":"2017-06-29","kwh":1272.832,"pk":1.61,"z":1.344,"a":0},{"d":"2017-06-30","kwh":1283.726,"pk":1.641,"z":1.371,"a":0},{"d":"2017-07-01","kwh":1066.837,"pk":1.406,"z":0.829,"a":0},{"d":"2017-07-02","kwh":859.188,"pk":1.578,"z":0.311,"a":0},{"d":"2017-07-03","kwh":1182.813,"pk":1.547,"z":1.119,"a":0},{"d":"2017-07-04","kwh":1227.216,"pk":1.594,"z":1.23,"a":0},{"d":"2017-07-05","kwh":1303.423,"pk":1.688,"z":1.42,"a":0},{"d":"2017-07-06","kwh":1437.413,"pk":1.656,"z":1.755,"a":0},{"d":"2017-07-07","kwh":1502.354,"pk":1.64,"z":1.917,"a":0},{"d":"2017-07-08","kwh":1214.382,"pk":1.516,"z":1.198,"a":0},{"d":"2017-07-09","kwh":924.604,"pk":1.422,"z":0.474,"a":0},{"d":"2017-07-10","kwh":1278.66,"pk":1.704,"z":1.358,"a":0},{"d":"2017-07-11","kwh":1261.195,"pk":1.438,"z":1.315,"a":0},{"d":"2017-07-12","kwh":1319.694,"pk":1.672,"z":1.461,"a":0},{"d":"2017-07-13","kwh":1346.85,"pk":1.578,"z":1.529,"a":0},{"d":"2017-07-14","kwh":1339.619,"pk":1.5,"z":1.511,"a":0},{"d":"2017-07-15","kwh":1099.339,"pk":1.562,"z":0.911,"a":0},{"d":"2017-07-16","kwh":909.448,"pk":1.578,"z":0.436,"a":0},{"d":"2017-07-17","kwh":1305.822,"pk":1.547,"z":1.426,"a":0},{"d":"2017-07-18","kwh":1387.416,"pk":1.609,"z":1.63,"a":0},{"d":"2017-07-19","kwh":1360.075,"pk":1.609,"z":1.562,"a":0},{"d":"2017-07-20","kwh":1406.059,"pk":1.516,"z":1.677,"a":0},{"d":"2017-07-21","kwh":1395.452,"pk":1.563,"z":1.65,"a":0},{"d":"2017-07-22","kwh":1193.122,"pk":1.609,"z":1.145,"a":0},{"d":"2017-07-23","kwh":903.011,"pk":1.469,"z":0.42,"a":0},{"d":"2017-07-24","kwh":1168.011,"pk":1.469,"z":1.082,"a":0},{"d":"2017-07-25","kwh":1167.654,"pk":1.468,"z":1.081,"a":0},{"d":"2017-07-26","kwh":1095.487,"pk":1.515,"z":0.901,"a":0},{"d":"2017-07-27","kwh":1162.055,"pk":1.5,"z":1.067,"a":0},{"d":"2017-07-28","kwh":1259.392,"pk":1.454,"z":1.31,"a":0},{"d":"2017-07-29","kwh":1094.944,"pk":1.593,"z":0.9,"a":0},{"d":"2017-07-30","kwh":866.686,"pk":1.532,"z":0.329,"a":0},{"d":"2017-07-31","kwh":1260.224,"pk":1.453,"z":1.312,"a":0},{"d":"2017-08-01","kwh":1330.958,"pk":1.547,"z":1.489,"a":0},{"d":"2017-08-02","kwh":1325.002,"pk":1.61,"z":1.474,"a":0},{"d":"2017-08-03","kwh":1494.404,"pk":1.86,"z":1.897,"a":0},{"d":"2017-08-04","kwh":1564.98,"pk":1.719,"z":2.073,"a":1},{"d":"2017-08-05","kwh":1195.558,"pk":1.563,"z":1.151,"a":0},{"d":"2017-08-06","kwh":849.2,"pk":1.438,"z":0.286,"a":0},{"d":"2017-08-07","kwh":1252.143,"pk":1.578,"z":1.292,"a":0},{"d":"2017-08-08","kwh":1203.764,"pk":1.5,"z":1.171,"a":0},{"d":"2017-08-09","kwh":1165.881,"pk":1.437,"z":1.077,"a":0},{"d":"2017-08-10","kwh":1137.383,"pk":1.594,"z":1.006,"a":0},{"d":"2017-08-11","kwh":1087.631,"pk":1.453,"z":0.881,"a":0},{"d":"2017-08-12","kwh":927.917,"pk":1.406,"z":0.482,"a":0},{"d":"2017-08-13","kwh":791.694,"pk":1.454,"z":0.142,"a":0},{"d":"2017-08-14","kwh":1202.249,"pk":1.547,"z":1.168,"a":0},{"d":"2017-08-15","kwh":1201.932,"pk":1.578,"z":1.167,"a":0},{"d":"2017-08-16","kwh":1243.991,"pk":1.578,"z":1.272,"a":0},{"d":"2017-08-17","kwh":1280.837,"pk":1.609,"z":1.364,"a":0},{"d":"2017-08-18","kwh":1388.25,"pk":1.563,"z":1.632,"a":0},{"d":"2017-08-19","kwh":1005.736,"pk":1.532,"z":0.677,"a":0},{"d":"2017-08-20","kwh":831.217,"pk":1.265,"z":0.241,"a":0},{"d":"2017-08-21","kwh":1110.696,"pk":1.547,"z":0.939,"a":0},{"d":"2017-08-22","kwh":1133.577,"pk":1.469,"z":0.996,"a":0},{"d":"2017-08-23","kwh":1209.957,"pk":1.578,"z":1.187,"a":0},{"d":"2017-08-24","kwh":1262.725,"pk":1.563,"z":1.319,"a":0},{"d":"2017-08-25","kwh":1248.438,"pk":1.734,"z":1.283,"a":0},{"d":"2017-08-26","kwh":1081.078,"pk":1.469,"z":0.865,"a":0},{"d":"2017-08-27","kwh":868.193,"pk":1.61,"z":0.333,"a":0},{"d":"2017-08-28","kwh":1308.642,"pk":1.656,"z":1.433,"a":0},{"d":"2017-08-29","kwh":1268.315,"pk":1.485,"z":1.333,"a":0},{"d":"2017-08-30","kwh":1303.975,"pk":1.688,"z":1.422,"a":0},{"d":"2017-08-31","kwh":1278.306,"pk":1.485,"z":1.357,"a":0},{"d":"2017-09-01","kwh":1142.702,"pk":1.562,"z":1.019,"a":0},{"d":"2017-09-02","kwh":846.527,"pk":1.203,"z":0.279,"a":0},{"d":"2017-09-03","kwh":777.754,"pk":1.407,"z":0.107,"a":0},{"d":"2017-09-04","kwh":1050.93,"pk":1.547,"z":0.79,"a":0},{"d":"2017-09-05","kwh":1081.556,"pk":1.406,"z":0.866,"a":0},{"d":"2017-09-06","kwh":1169.535,"pk":1.313,"z":1.086,"a":0},{"d":"2017-09-07","kwh":1140.226,"pk":1.547,"z":1.013,"a":0},{"d":"2017-09-08","kwh":1121.537,"pk":1.75,"z":0.966,"a":0},{"d":"2017-09-09","kwh":821.647,"pk":1.515,"z":0.217,"a":0},{"d":"2017-09-10","kwh":738.498,"pk":1.204,"z":0.009,"a":0},{"d":"2017-09-11","kwh":1034.389,"pk":1.312,"z":0.748,"a":0},{"d":"2017-09-12","kwh":1035.183,"pk":1.281,"z":0.75,"a":0},{"d":"2017-09-13","kwh":999.352,"pk":1.391,"z":0.661,"a":0},{"d":"2017-09-14","kwh":1087.283,"pk":1.344,"z":0.88,"a":0},{"d":"2017-09-15","kwh":986.49,"pk":1.406,"z":0.629,"a":0},{"d":"2017-09-16","kwh":799.594,"pk":1.203,"z":0.162,"a":0},{"d":"2017-09-17","kwh":669.143,"pk":1.235,"z":-0.164,"a":0},{"d":"2017-09-18","kwh":973.344,"pk":1.25,"z":0.596,"a":0},{"d":"2017-09-19","kwh":983.823,"pk":1.36,"z":0.622,"a":0},{"d":"2017-09-20","kwh":961.446,"pk":1.344,"z":0.566,"a":0},{"d":"2017-09-21","kwh":995.341,"pk":1.36,"z":0.651,"a":0},{"d":"2017-09-22","kwh":1024.583,"pk":1.375,"z":0.724,"a":0},{"d":"2017-09-23","kwh":773.594,"pk":1.282,"z":0.097,"a":0},{"d":"2017-09-24","kwh":698.994,"pk":1.359,"z":-0.089,"a":0},{"d":"2017-09-25","kwh":988.97,"pk":1.312,"z":0.635,"a":0},{"d":"2017-09-26","kwh":983.523,"pk":1.218,"z":0.621,"a":0},{"d":"2017-09-27","kwh":1035.24,"pk":1.469,"z":0.75,"a":0},{"d":"2017-09-28","kwh":1008.369,"pk":1.563,"z":0.683,"a":0},{"d":"2017-09-29","kwh":1079.04,"pk":1.594,"z":0.86,"a":0},{"d":"2017-09-30","kwh":904.724,"pk":1.375,"z":0.424,"a":0},{"d":"2017-10-01","kwh":711.825,"pk":1.407,"z":-0.057,"a":0},{"d":"2017-10-02","kwh":860.436,"pk":1.156,"z":0.314,"a":0},{"d":"2017-10-03","kwh":709.533,"pk":1.281,"z":-0.063,"a":0},{"d":"2017-10-04","kwh":963.481,"pk":1.281,"z":0.571,"a":0},{"d":"2017-10-05","kwh":1004.942,"pk":1.313,"z":0.675,"a":0},{"d":"2017-10-06","kwh":969.181,"pk":1.406,"z":0.585,"a":0},{"d":"2017-10-07","kwh":761.256,"pk":1.344,"z":0.066,"a":0},{"d":"2017-10-08","kwh":627.781,"pk":1.093,"z":-0.267,"a":0},{"d":"2017-10-09","kwh":968.977,"pk":1.25,"z":0.585,"a":0},{"d":"2017-10-10","kwh":915.717,"pk":1.125,"z":0.452,"a":0},{"d":"2017-10-11","kwh":931.333,"pk":1.406,"z":0.491,"a":0},{"d":"2017-10-12","kwh":945.166,"pk":1.281,"z":0.525,"a":0},{"d":"2017-10-13","kwh":241.141,"pk":1.25,"z":-1.233,"a":0}],"DE_KN_industrial2":[{"d":"2015-10-23","kwh":0.359,"pk":0.02,"z":-1.767,"a":0},{"d":"2015-10-24","kwh":43.828,"pk":0.285,"z":-0.642,"a":0},{"d":"2015-10-25","kwh":43.83,"pk":0.258,"z":-0.642,"a":0},{"d":"2015-10-26","kwh":21.099,"pk":0.255,"z":-1.23,"a":0},{"d":"2015-10-27","kwh":19.853,"pk":0.145,"z":-1.263,"a":0},{"d":"2015-10-28","kwh":38.451,"pk":0.307,"z":-0.781,"a":0},{"d":"2015-10-29","kwh":11.109,"pk":0.095,"z":-1.489,"a":0},{"d":"2015-10-30","kwh":12.279,"pk":0.085,"z":-1.459,"a":0},{"d":"2015-10-31","kwh":9.631,"pk":0.045,"z":-1.527,"a":0},{"d":"2015-11-01","kwh":26.857,"pk":0.175,"z":-1.081,"a":0},{"d":"2015-11-02","kwh":19.653,"pk":0.223,"z":-1.268,"a":0},{"d":"2015-11-03","kwh":9.24,"pk":0.072,"z":-1.537,"a":0},{"d":"2015-11-04","kwh":38.369,"pk":0.27,"z":-0.783,"a":0},{"d":"2015-11-05","kwh":36.17,"pk":0.24,"z":-0.84,"a":0},{"d":"2015-11-06","kwh":37.012,"pk":0.287,"z":-0.818,"a":0},{"d":"2015-11-07","kwh":46.791,"pk":0.24,"z":-0.565,"a":0},{"d":"2015-11-08","kwh":50.128,"pk":0.25,"z":-0.479,"a":0},{"d":"2015-11-09","kwh":37.831,"pk":0.308,"z":-0.797,"a":0},{"d":"2015-11-10","kwh":52.66,"pk":0.241,"z":-0.413,"a":0},{"d":"2015-11-11","kwh":37.16,"pk":0.254,"z":-0.814,"a":0},{"d":"2015-11-12","kwh":7.25,"pk":0.041,"z":-1.589,"a":0},{"d":"2015-11-13","kwh":39.439,"pk":0.213,"z":-0.755,"a":0},{"d":"2015-11-14","kwh":29.84,"pk":0.233,"z":-1.004,"a":0},{"d":"2015-11-15","kwh":22.811,"pk":0.197,"z":-1.186,"a":0},{"d":"2015-11-16","kwh":38.58,"pk":0.212,"z":-0.778,"a":0},{"d":"2015-11-17","kwh":16.97,"pk":0.242,"z":-1.337,"a":0},{"d":"2015-11-18","kwh":48.389,"pk":0.268,"z":-0.524,"a":0},{"d":"2015-11-19","kwh":43.291,"pk":0.269,"z":-0.656,"a":0},{"d":"2015-11-20","kwh":4.92,"pk":0.038,"z":-1.649,"a":0},{"d":"2015-11-21","kwh":18.359,"pk":0.245,"z":-1.301,"a":0},{"d":"2015-11-22","kwh":16.1,"pk":0.23,"z":-1.36,"a":0},{"d":"2015-11-23","kwh":28.6,"pk":0.265,"z":-1.036,"a":0},{"d":"2015-11-24","kwh":38.121,"pk":0.273,"z":-0.79,"a":0},{"d":"2015-11-25","kwh":8.08,"pk":0.065,"z":-1.567,"a":0},{"d":"2015-11-26","kwh":11.75,"pk":0.097,"z":-1.472,"a":0},{"d":"2015-11-27","kwh":12.17,"pk":0.123,"z":-1.461,"a":0},{"d":"2015-11-28","kwh":8.08,"pk":0.103,"z":-1.567,"a":0},{"d":"2015-11-29","kwh":7.23,"pk":0.088,"z":-1.589,"a":0},{"d":"2015-11-30","kwh":15.729,"pk":0.235,"z":-1.369,"a":0},{"d":"2015-12-01","kwh":8.65,"pk":0.187,"z":-1.553,"a":0},{"d":"2015-12-02","kwh":25.231,"pk":0.178,"z":-1.123,"a":0},{"d":"2015-12-03","kwh":4.369,"pk":0.028,"z":-1.664,"a":0},{"d":"2015-12-04","kwh":10.91,"pk":0.143,"z":-1.494,"a":0},{"d":"2015-12-05","kwh":6.381,"pk":0.043,"z":-1.611,"a":0},{"d":"2015-12-06","kwh":29.039,"pk":0.24,"z":-1.025,"a":0},{"d":"2015-12-07","kwh":10.441,"pk":0.073,"z":-1.506,"a":0},{"d":"2015-12-08","kwh":6.69,"pk":0.045,"z":-1.603,"a":0},{"d":"2015-12-09","kwh":10.629,"pk":0.223,"z":-1.501,"a":0},{"d":"2015-12-10","kwh":3.31,"pk":0.025,"z":-1.691,"a":0},{"d":"2015-12-11","kwh":30.451,"pk":0.203,"z":-0.988,"a":0},{"d":"2015-12-12","kwh":35.1,"pk":0.215,"z":-0.868,"a":0},{"d":"2015-12-13","kwh":27.91,"pk":0.218,"z":-1.054,"a":0},{"d":"2015-12-14","kwh":5.58,"pk":0.038,"z":-1.632,"a":0},{"d":"2015-12-15","kwh":10.27,"pk":0.089,"z":-1.511,"a":0},{"d":"2015-12-16","kwh":5.539,"pk":0.076,"z":-1.633,"a":0},{"d":"2015-12-17","kwh":38.67,"pk":0.203,"z":-0.775,"a":0},{"d":"2015-12-18","kwh":13.092,"pk":0.178,"z":-1.438,"a":0},{"d":"2015-12-19","kwh":9.699,"pk":0.08,"z":-1.525,"a":0},{"d":"2015-12-20","kwh":7.029,"pk":0.045,"z":-1.595,"a":0},{"d":"2015-12-21","kwh":5.531,"pk":0.055,"z":-1.633,"a":0},{"d":"2015-12-22","kwh":34.719,"pk":0.229,"z":-0.878,"a":0},{"d":"2015-12-23","kwh":29.82,"pk":0.219,"z":-1.004,"a":0},{"d":"2015-12-24","kwh":24.961,"pk":0.213,"z":-1.13,"a":0},{"d":"2015-12-25","kwh":37.539,"pk":0.214,"z":-0.805,"a":0},{"d":"2015-12-26","kwh":19.94,"pk":0.181,"z":-1.26,"a":0},{"d":"2015-12-27","kwh":14.221,"pk":0.139,"z":-1.408,"a":0},{"d":"2015-12-28","kwh":7.429,"pk":0.04,"z":-1.584,"a":0},{"d":"2015-12-29","kwh":8.58,"pk":0.063,"z":-1.554,"a":0},{"d":"2015-12-30","kwh":9.02,"pk":0.148,"z":-1.543,"a":0},{"d":"2015-12-31","kwh":2.691,"pk":0.02,"z":-1.707,"a":0},{"d":"2016-01-01","kwh":4.379,"pk":0.033,"z":-1.663,"a":0},{"d":"2016-01-02","kwh":5.291,"pk":0.045,"z":-1.64,"a":0},{"d":"2016-01-03","kwh":21.209,"pk":0.238,"z":-1.227,"a":0},{"d":"2016-01-04","kwh":17.631,"pk":0.232,"z":-1.32,"a":0},{"d":"2016-01-05","kwh":24.869,"pk":0.257,"z":-1.133,"a":0},{"d":"2016-01-06","kwh":8.871,"pk":0.128,"z":-1.547,"a":0},{"d":"2016-01-07","kwh":8.699,"pk":0.152,"z":-1.551,"a":0},{"d":"2016-01-08","kwh":6.03,"pk":0.057,"z":-1.62,"a":0},{"d":"2016-01-09","kwh":4.592,"pk":0.036,"z":-1.658,"a":0},{"d":"2016-01-10","kwh":4.279,"pk":0.126,"z":-1.666,"a":0},{"d":"2016-01-11","kwh":8.73,"pk":0.117,"z":-1.551,"a":0},{"d":"2016-01-12","kwh":23.69,"pk":0.258,"z":-1.163,"a":0},{"d":"2016-01-13","kwh":8.099,"pk":0.078,"z":-1.567,"a":0},{"d":"2016-01-14","kwh":17.51,"pk":0.222,"z":-1.323,"a":0},{"d":"2016-01-15","kwh":14.66,"pk":0.215,"z":-1.397,"a":0},{"d":"2016-01-16","kwh":0.58,"pk":0.013,"z":-1.762,"a":0},{"d":"2016-01-17","kwh":0.84,"pk":0.018,"z":-1.755,"a":0},{"d":"2016-01-18","kwh":1.91,"pk":0.015,"z":-1.727,"a":0},{"d":"2016-01-19","kwh":0.18,"pk":0.005,"z":-1.772,"a":0},{"d":"2016-01-20","kwh":0.07,"pk":0.003,"z":-1.775,"a":0},{"d":"2016-01-21","kwh":1.631,"pk":0.011,"z":-1.734,"a":0},{"d":"2016-01-22","kwh":2.379,"pk":0.018,"z":-1.715,"a":0},{"d":"2016-01-23","kwh":16.463,"pk":0.172,"z":-1.35,"a":0},{"d":"2016-01-24","kwh":15.057,"pk":0.137,"z":-1.387,"a":0},{"d":"2016-01-25","kwh":42.424,"pk":0.247,"z":-0.678,"a":0},{"d":"2016-01-26","kwh":43.289,"pk":0.255,"z":-0.656,"a":0},{"d":"2016-01-27","kwh":25.337,"pk":0.252,"z":-1.121,"a":0},{"d":"2016-01-28","kwh":8.971,"pk":0.06,"z":-1.544,"a":0},{"d":"2016-01-29","kwh":28.267,"pk":0.272,"z":-1.045,"a":0},{"d":"2016-01-30","kwh":29.634,"pk":0.253,"z":-1.009,"a":0},{"d":"2016-01-31","kwh":4.279,"pk":0.035,"z":-1.666,"a":0},{"d":"2016-02-01","kwh":31.672,"pk":0.3,"z":-0.957,"a":0},{"d":"2016-02-02","kwh":27.238,"pk":0.225,"z":-1.071,"a":0},{"d":"2016-02-03","kwh":10.369,"pk":0.145,"z":-1.508,"a":0},{"d":"2016-02-04","kwh":11.871,"pk":0.135,"z":-1.469,"a":0},{"d":"2016-02-05","kwh":19.567,"pk":0.152,"z":-1.27,"a":0},{"d":"2016-02-06","kwh":23.768,"pk":0.145,"z":-1.161,"a":0},{"d":"2016-02-07","kwh":22.155,"pk":0.205,"z":-1.203,"a":0},{"d":"2016-02-08","kwh":28.874,"pk":0.225,"z":-1.029,"a":0},{"d":"2016-02-09","kwh":4.765,"pk":0.045,"z":-1.653,"a":0},{"d":"2016-02-10","kwh":22.563,"pk":0.335,"z":-1.192,"a":0},{"d":"2016-02-11","kwh":49.377,"pk":0.325,"z":-0.498,"a":0},{"d":"2016-02-12","kwh":45.56,"pk":0.278,"z":-0.597,"a":0},{"d":"2016-02-13","kwh":25.041,"pk":0.29,"z":-1.128,"a":0},{"d":"2016-02-14","kwh":14.823,"pk":0.22,"z":-1.393,"a":0},{"d":"2016-02-15","kwh":18.656,"pk":0.22,"z":-1.294,"a":0},{"d":"2016-02-16","kwh":5.893,"pk":0.048,"z":-1.624,"a":0},{"d":"2016-02-17","kwh":7.847,"pk":0.05,"z":-1.573,"a":0},{"d":"2016-02-18","kwh":48.49,"pk":0.275,"z":-0.521,"a":0},{"d":"2016-02-19","kwh":16.325,"pk":0.173,"z":-1.354,"a":0},{"d":"2016-02-20","kwh":7.903,"pk":0.043,"z":-1.572,"a":0},{"d":"2016-02-21","kwh":37.268,"pk":0.344,"z":-0.812,"a":0},{"d":"2016-02-22","kwh":71.734,"pk":0.295,"z":0.081,"a":0},{"d":"2016-02-23","kwh":74.501,"pk":0.23,"z":0.153,"a":0},{"d":"2016-02-24","kwh":86.655,"pk":0.362,"z":0.467,"a":0},{"d":"2016-02-25","kwh":75.03,"pk":0.205,"z":0.166,"a":0},{"d":"2016-02-26","kwh":91.349,"pk":0.26,"z":0.589,"a":0},{"d":"2016-02-27","kwh":99.074,"pk":0.331,"z":0.789,"a":0},{"d":"2016-02-28","kwh":61.656,"pk":0.232,"z":-0.18,"a":0},{"d":"2016-02-29","kwh":72.638,"pk":0.219,"z":0.104,"a":0},{"d":"2016-03-01","kwh":73.352,"pk":0.237,"z":0.123,"a":0},{"d":"2016-03-02","kwh":77.413,"pk":0.24,"z":0.228,"a":0},{"d":"2016-03-03","kwh":76.91,"pk":0.304,"z":0.215,"a":0},{"d":"2016-03-04","kwh":82.364,"pk":0.167,"z":0.356,"a":0},{"d":"2016-03-05","kwh":48.064,"pk":0.197,"z":-0.532,"a":0},{"d":"2016-03-06","kwh":72.204,"pk":0.337,"z":0.093,"a":0},{"d":"2016-03-07","kwh":89.219,"pk":0.383,"z":0.534,"a":0},{"d":"2016-03-08","kwh":74.255,"pk":0.321,"z":0.146,"a":0},{"d":"2016-03-09","kwh":120.459,"pk":0.365,"z":1.343,"a":0},{"d":"2016-03-10","kwh":115.983,"pk":0.339,"z":1.227,"a":0},{"d":"2016-03-11","kwh":75.527,"pk":0.322,"z":0.179,"a":0},{"d":"2016-03-12","kwh":49.223,"pk":0.125,"z":-0.502,"a":0},{"d":"2016-03-13","kwh":73.052,"pk":0.333,"z":0.115,"a":0},{"d":"2016-03-14","kwh":63.457,"pk":0.277,"z":-0.133,"a":0},{"d":"2016-03-15","kwh":70.913,"pk":0.288,"z":0.06,"a":0},{"d":"2016-03-16","kwh":119.571,"pk":0.367,"z":1.32,"a":0},{"d":"2016-03-17","kwh":115.212,"pk":0.34,"z":1.207,"a":0},{"d":"2016-03-18","kwh":118.846,"pk":0.343,"z":1.301,"a":0},{"d":"2016-03-19","kwh":116.13,"pk":0.342,"z":1.231,"a":0},{"d":"2016-03-20","kwh":80.419,"pk":0.362,"z":0.306,"a":0},{"d":"2016-03-21","kwh":73.574,"pk":0.283,"z":0.129,"a":0},{"d":"2016-03-22","kwh":87.362,"pk":0.362,"z":0.486,"a":0},{"d":"2016-03-23","kwh":69.601,"pk":0.278,"z":0.026,"a":0},{"d":"2016-03-24","kwh":95.084,"pk":0.37,"z":0.686,"a":0},{"d":"2016-03-25","kwh":50.037,"pk":0.17,"z":-0.481,"a":0},{"d":"2016-03-26","kwh":120.5,"pk":0.368,"z":1.344,"a":0},{"d":"2016-03-27","kwh":64.255,"pk":0.323,"z":-0.113,"a":0},{"d":"2016-03-28","kwh":88.206,"pk":0.373,"z":0.507,"a":0},{"d":"2016-03-29","kwh":112.968,"pk":0.374,"z":1.149,"a":0},{"d":"2016-03-30","kwh":100.83,"pk":0.383,"z":0.834,"a":0},{"d":"2016-03-31","kwh":109.286,"pk":0.335,"z":1.053,"a":0},{"d":"2016-04-01","kwh":77.12,"pk":0.338,"z":0.22,"a":0},{"d":"2016-04-02","kwh":100.615,"pk":0.37,"z":0.829,"a":0},{"d":"2016-04-03","kwh":98.281,"pk":0.359,"z":0.768,"a":0},{"d":"2016-04-04","kwh":119.795,"pk":0.355,"z":1.325,"a":0},{"d":"2016-04-05","kwh":93.145,"pk":0.319,"z":0.635,"a":0},{"d":"2016-04-06","kwh":92.134,"pk":0.375,"z":0.609,"a":0},{"d":"2016-04-07","kwh":79.816,"pk":0.194,"z":0.29,"a":0},{"d":"2016-04-08","kwh":68.025,"pk":0.238,"z":-0.015,"a":0},{"d":"2016-04-09","kwh":48.79,"pk":0.125,"z":-0.513,"a":0},{"d":"2016-04-10","kwh":128.571,"pk":0.372,"z":1.553,"a":0},{"d":"2016-04-11","kwh":130.852,"pk":0.374,"z":1.612,"a":0},{"d":"2016-04-12","kwh":125.855,"pk":0.396,"z":1.482,"a":0},{"d":"2016-04-13","kwh":78.639,"pk":0.283,"z":0.26,"a":0},{"d":"2016-04-14","kwh":95.808,"pk":0.404,"z":0.704,"a":0},{"d":"2016-04-15","kwh":69.785,"pk":0.242,"z":0.03,"a":0},{"d":"2016-04-16","kwh":75.341,"pk":0.358,"z":0.174,"a":0},{"d":"2016-04-17","kwh":53.872,"pk":0.295,"z":-0.382,"a":0},{"d":"2016-04-18","kwh":77.522,"pk":0.194,"z":0.231,"a":0},{"d":"2016-04-19","kwh":132.146,"pk":0.416,"z":1.645,"a":0},{"d":"2016-04-20","kwh":137.439,"pk":0.391,"z":1.782,"a":0},{"d":"2016-04-21","kwh":124.294,"pk":0.371,"z":1.442,"a":0},{"d":"2016-04-22","kwh":120.878,"pk":0.368,"z":1.353,"a":0},{"d":"2016-04-23","kwh":60.349,"pk":0.265,"z":-0.214,"a":0},{"d":"2016-04-24","kwh":97.69,"pk":0.36,"z":0.753,"a":0},{"d":"2016-04-25","kwh":102.069,"pk":0.26,"z":0.866,"a":0},{"d":"2016-04-26","kwh":85.781,"pk":0.235,"z":0.445,"a":0},{"d":"2016-04-27","kwh":128.011,"pk":0.3,"z":1.538,"a":0},{"d":"2016-04-28","kwh":103.145,"pk":0.281,"z":0.894,"a":0},{"d":"2016-04-29","kwh":141.132,"pk":0.387,"z":1.878,"a":0},{"d":"2016-04-30","kwh":126.683,"pk":0.361,"z":1.504,"a":0},{"d":"2016-05-01","kwh":56.979,"pk":0.155,"z":-0.301,"a":0},{"d":"2016-05-02","kwh":80.981,"pk":0.287,"z":0.32,"a":0},{"d":"2016-05-03","kwh":104.491,"pk":0.295,"z":0.929,"a":0},{"d":"2016-05-04","kwh":136.123,"pk":0.292,"z":1.748,"a":0},{"d":"2016-05-05","kwh":145.706,"pk":0.286,"z":1.996,"a":0},{"d":"2016-05-06","kwh":145.869,"pk":0.29,"z":2.001,"a":1},{"d":"2016-05-07","kwh":136.767,"pk":0.285,"z":1.765,"a":0},{"d":"2016-05-08","kwh":135.821,"pk":0.269,"z":1.74,"a":0},{"d":"2016-05-09","kwh":112.526,"pk":0.3,"z":1.137,"a":0},{"d":"2016-05-10","kwh":100.006,"pk":0.25,"z":0.813,"a":0},{"d":"2016-05-11","kwh":91.666,"pk":0.255,"z":0.597,"a":0},{"d":"2016-05-12","kwh":76.154,"pk":0.135,"z":0.195,"a":0},{"d":"2016-05-13","kwh":68.807,"pk":0.098,"z":0.005,"a":0},{"d":"2016-05-14","kwh":74.244,"pk":0.265,"z":0.146,"a":0},{"d":"2016-05-15","kwh":112.796,"pk":0.3,"z":1.144,"a":0},{"d":"2016-05-16","kwh":82.781,"pk":0.24,"z":0.367,"a":0},{"d":"2016-05-17","kwh":116.335,"pk":0.3,"z":1.236,"a":0},{"d":"2016-05-18","kwh":89.372,"pk":0.239,"z":0.538,"a":0},{"d":"2016-05-19","kwh":84.382,"pk":0.239,"z":0.408,"a":0},{"d":"2016-05-20","kwh":83.019,"pk":0.239,"z":0.373,"a":0},{"d":"2016-05-21","kwh":76.056,"pk":0.239,"z":0.193,"a":0},{"d":"2016-05-22","kwh":77.943,"pk":0.239,"z":0.242,"a":0},{"d":"2016-05-23","kwh":78.575,"pk":0.239,"z":0.258,"a":0},{"d":"2016-05-24","kwh":82.516,"pk":0.239,"z":0.36,"a":0},{"d":"2016-05-25","kwh":93.277,"pk":0.239,"z":0.639,"a":0},{"d":"2016-05-26","kwh":109.773,"pk":0.239,"z":1.066,"a":0},{"d":"2016-05-27","kwh":104.217,"pk":0.239,"z":0.922,"a":0},{"d":"2016-05-28","kwh":90.247,"pk":0.239,"z":0.56,"a":0},{"d":"2016-05-29","kwh":72.838,"pk":0.2,"z":0.109,"a":0},{"d":"2016-05-30","kwh":102.884,"pk":0.379,"z":0.888,"a":0},{"d":"2016-05-31","kwh":141.679,"pk":0.304,"z":1.892,"a":0},{"d":"2016-06-01","kwh":118.273,"pk":0.285,"z":1.286,"a":0},{"d":"2016-06-02","kwh":92.837,"pk":0.292,"z":0.627,"a":0},{"d":"2016-06-03","kwh":119.081,"pk":0.34,"z":1.307,"a":0},{"d":"2016-06-04","kwh":100.565,"pk":0.27,"z":0.827,"a":0},{"d":"2016-06-05","kwh":98.344,"pk":0.248,"z":0.77,"a":0},{"d":"2016-06-06","kwh":132.83,"pk":0.285,"z":1.663,"a":0},{"d":"2016-06-07","kwh":122.543,"pk":0.279,"z":1.397,"a":0},{"d":"2016-06-08","kwh":77.011,"pk":0.192,"z":0.218,"a":0},{"d":"2016-06-09","kwh":100.943,"pk":0.292,"z":0.837,"a":0},{"d":"2016-06-10","kwh":146.137,"pk":0.288,"z":2.008,"a":1},{"d":"2016-06-11","kwh":92.282,"pk":0.275,"z":0.613,"a":0},{"d":"2016-06-12","kwh":93.319,"pk":0.268,"z":0.64,"a":0},{"d":"2016-06-13","kwh":90.773,"pk":0.25,"z":0.574,"a":0},{"d":"2016-06-14","kwh":86.383,"pk":0.235,"z":0.46,"a":0},{"d":"2016-06-15","kwh":112.414,"pk":0.272,"z":1.134,"a":0},{"d":"2016-06-16","kwh":76.37,"pk":0.184,"z":0.201,"a":0},{"d":"2016-06-17","kwh":126.559,"pk":0.294,"z":1.501,"a":0},{"d":"2016-06-18","kwh":123.806,"pk":0.299,"z":1.429,"a":0},{"d":"2016-06-19","kwh":84.378,"pk":0.246,"z":0.408,"a":0},{"d":"2016-06-20","kwh":138.512,"pk":0.278,"z":1.81,"a":0},{"d":"2016-06-21","kwh":88.895,"pk":0.23,"z":0.525,"a":0},{"d":"2016-06-22","kwh":141.283,"pk":0.285,"z":1.882,"a":0},{"d":"2016-06-23","kwh":142.591,"pk":0.282,"z":1.916,"a":0},{"d":"2016-06-24","kwh":138.089,"pk":0.268,"z":1.799,"a":0},{"d":"2016-06-25","kwh":122.79,"pk":0.3,"z":1.403,"a":0},{"d":"2016-06-26","kwh":75.451,"pk":0.213,"z":0.177,"a":0},{"d":"2016-06-27","kwh":134.005,"pk":0.304,"z":1.693,"a":0},{"d":"2016-06-28","kwh":144.777,"pk":0.269,"z":1.972,"a":0},{"d":"2016-06-29","kwh":113.768,"pk":0.265,"z":1.169,"a":0},{"d":"2016-06-30","kwh":106.746,"pk":0.291,"z":0.988,"a":0},{"d":"2016-07-01","kwh":136.574,"pk":0.282,"z":1.76,"a":0},{"d":"2016-07-02","kwh":67.371,"pk":0.196,"z":-0.032,"a":0},{"d":"2016-07-03","kwh":124.453,"pk":0.297,"z":1.446,"a":0},{"d":"2016-07-04","kwh":139.44,"pk":0.269,"z":1.834,"a":0},{"d":"2016-07-05","kwh":131.609,"pk":0.269,"z":1.631,"a":0},{"d":"2016-07-06","kwh":132.375,"pk":0.293,"z":1.651,"a":0},{"d":"2016-07-07","kwh":139.864,"pk":0.269,"z":1.845,"a":0},{"d":"2016-07-08","kwh":124.371,"pk":0.269,"z":1.444,"a":0},{"d":"2016-07-09","kwh":116.472,"pk":0.288,"z":1.239,"a":0},{"d":"2016-07-10","kwh":136.436,"pk":0.255,"z":1.756,"a":0},{"d":"2016-07-11","kwh":94.276,"pk":0.25,"z":0.665,"a":0},{"d":"2016-07-12","kwh":75.746,"pk":0.163,"z":0.185,"a":0},{"d":"2016-07-13","kwh":73.594,"pk":0.131,"z":0.129,"a":0},{"d":"2016-07-14","kwh":82.412,"pk":0.337,"z":0.357,"a":0},{"d":"2016-07-15","kwh":91.555,"pk":0.29,"z":0.594,"a":0},{"d":"2016-07-16","kwh":134.426,"pk":0.316,"z":1.704,"a":0},{"d":"2016-07-17","kwh":150.416,"pk":0.262,"z":2.118,"a":1},{"d":"2016-07-18","kwh":136.885,"pk":0.296,"z":1.768,"a":0},{"d":"2016-07-19","kwh":140.016,"pk":0.257,"z":1.849,"a":0},{"d":"2016-07-20","kwh":138.165,"pk":0.257,"z":1.801,"a":0},{"d":"2016-07-21","kwh":112.683,"pk":0.297,"z":1.141,"a":0},{"d":"2016-07-22","kwh":95.373,"pk":0.205,"z":0.693,"a":0},{"d":"2016-07-23","kwh":96.951,"pk":0.283,"z":0.734,"a":0},{"d":"2016-07-24","kwh":124.067,"pk":0.263,"z":1.436,"a":0},{"d":"2016-07-25","kwh":116.031,"pk":0.317,"z":1.228,"a":0},{"d":"2016-07-26","kwh":123.104,"pk":0.289,"z":1.411,"a":0},{"d":"2016-07-27","kwh":109.23,"pk":0.299,"z":1.052,"a":0},{"d":"2016-07-28","kwh":129.377,"pk":0.295,"z":1.574,"a":0},{"d":"2016-07-29","kwh":130.996,"pk":0.297,"z":1.615,"a":0},{"d":"2016-07-30","kwh":121.216,"pk":0.271,"z":1.362,"a":0},{"d":"2016-07-31","kwh":78.602,"pk":0.201,"z":0.259,"a":0},{"d":"2016-08-01","kwh":111.438,"pk":0.305,"z":1.109,"a":0},{"d":"2016-08-02","kwh":102.422,"pk":0.234,"z":0.876,"a":0},{"d":"2016-08-03","kwh":125.541,"pk":0.286,"z":1.474,"a":0},{"d":"2016-08-04","kwh":125.151,"pk":0.263,"z":1.464,"a":0},{"d":"2016-08-05","kwh":72.608,"pk":0.129,"z":0.104,"a":0},{"d":"2016-08-06","kwh":131.422,"pk":0.288,"z":1.626,"a":0},{"d":"2016-08-07","kwh":131.125,"pk":0.299,"z":1.619,"a":0},{"d":"2016-08-08","kwh":129.774,"pk":0.322,"z":1.584,"a":0},{"d":"2016-08-09","kwh":54.01,"pk":0.131,"z":-0.378,"a":0},{"d":"2016-08-10","kwh":76.437,"pk":0.256,"z":0.203,"a":0},{"d":"2016-08-11","kwh":123.418,"pk":0.295,"z":1.419,"a":0},{"d":"2016-08-12","kwh":97.629,"pk":0.343,"z":0.751,"a":0},{"d":"2016-08-13","kwh":129.578,"pk":0.343,"z":1.579,"a":0},{"d":"2016-08-14","kwh":129.092,"pk":0.343,"z":1.566,"a":0},{"d":"2016-08-15","kwh":121.425,"pk":0.351,"z":1.368,"a":0},{"d":"2016-08-16","kwh":123.921,"pk":0.373,"z":1.432,"a":0},{"d":"2016-08-17","kwh":102.797,"pk":0.361,"z":0.885,"a":0},{"d":"2016-08-18","kwh":77.677,"pk":0.226,"z":0.235,"a":0},{"d":"2016-08-19","kwh":98.305,"pk":0.263,"z":0.769,"a":0},{"d":"2016-08-20","kwh":50.063,"pk":0.099,"z":-0.48,"a":0},{"d":"2016-08-21","kwh":101.189,"pk":0.265,"z":0.844,"a":0},{"d":"2016-08-22","kwh":129.262,"pk":0.299,"z":1.571,"a":0},{"d":"2016-08-23","kwh":132.147,"pk":0.342,"z":1.645,"a":0},{"d":"2016-08-24","kwh":127.532,"pk":0.246,"z":1.526,"a":0},{"d":"2016-08-25","kwh":124.359,"pk":0.246,"z":1.444,"a":0},{"d":"2016-08-26","kwh":119.213,"pk":0.25,"z":1.31,"a":0},{"d":"2016-08-27","kwh":116.988,"pk":0.33,"z":1.253,"a":0},{"d":"2016-08-28","kwh":114.241,"pk":0.312,"z":1.182,"a":0},{"d":"2016-08-29","kwh":94.106,"pk":0.256,"z":0.66,"a":0},{"d":"2016-08-30","kwh":108.747,"pk":0.254,"z":1.039,"a":0},{"d":"2016-08-31","kwh":127.553,"pk":0.246,"z":1.526,"a":0},{"d":"2016-09-01","kwh":113.905,"pk":0.246,"z":1.173,"a":0},{"d":"2016-09-02","kwh":123.853,"pk":0.243,"z":1.43,"a":0},{"d":"2016-09-03","kwh":96.653,"pk":0.281,"z":0.726,"a":0},{"d":"2016-09-04","kwh":62.903,"pk":0.174,"z":-0.148,"a":0},{"d":"2016-09-05","kwh":81.264,"pk":0.234,"z":0.328,"a":0},{"d":"2016-09-06","kwh":118.648,"pk":0.278,"z":1.296,"a":0},{"d":"2016-09-07","kwh":139.672,"pk":0.249,"z":1.84,"a":0},{"d":"2016-09-08","kwh":118.872,"pk":0.247,"z":1.302,"a":0},{"d":"2016-09-09","kwh":121.059,"pk":0.24,"z":1.358,"a":0},{"d":"2016-09-10","kwh":113.04,"pk":0.23,"z":1.15,"a":0},{"d":"2016-09-11","kwh":117.349,"pk":0.268,"z":1.262,"a":0},{"d":"2016-09-12","kwh":119.46,"pk":0.23,"z":1.317,"a":0},{"d":"2016-09-13","kwh":119.357,"pk":0.23,"z":1.314,"a":0},{"d":"2016-09-14","kwh":115.056,"pk":0.256,"z":1.203,"a":0},{"d":"2016-09-15","kwh":85.114,"pk":0.176,"z":0.427,"a":0},{"d":"2016-09-16","kwh":109.418,"pk":0.263,"z":1.057,"a":0},{"d":"2016-09-17","kwh":102.69,"pk":0.294,"z":0.882,"a":0},{"d":"2016-09-18","kwh":49.09,"pk":0.082,"z":-0.505,"a":0},{"d":"2016-09-19","kwh":76.105,"pk":0.199,"z":0.194,"a":0},{"d":"2016-09-20","kwh":79.65,"pk":0.216,"z":0.286,"a":0},{"d":"2016-09-21","kwh":95.968,"pk":0.251,"z":0.708,"a":0},{"d":"2016-09-22","kwh":104.419,"pk":0.248,"z":0.927,"a":0},{"d":"2016-09-23","kwh":106.291,"pk":0.23,"z":0.976,"a":0},{"d":"2016-09-24","kwh":115.122,"pk":0.234,"z":1.204,"a":0},{"d":"2016-09-25","kwh":100.317,"pk":0.23,"z":0.821,"a":0},{"d":"2016-09-26","kwh":105.696,"pk":0.253,"z":0.96,"a":0},{"d":"2016-09-27","kwh":99.973,"pk":0.244,"z":0.812,"a":0},{"d":"2016-09-28","kwh":101.546,"pk":0.212,"z":0.853,"a":0},{"d":"2016-09-29","kwh":110.87,"pk":0.243,"z":1.094,"a":0},{"d":"2016-09-30","kwh":115.296,"pk":0.233,"z":1.209,"a":0},{"d":"2016-10-01","kwh":87.518,"pk":0.224,"z":0.49,"a":0},{"d":"2016-10-02","kwh":67.062,"pk":0.256,"z":-0.04,"a":0},{"d":"2016-10-03","kwh":88.561,"pk":0.298,"z":0.517,"a":0},{"d":"2016-10-04","kwh":112.229,"pk":0.235,"z":1.129,"a":0},{"d":"2016-10-05","kwh":107.03,"pk":0.276,"z":0.995,"a":0},{"d":"2016-10-06","kwh":73.751,"pk":0.186,"z":0.133,"a":0},{"d":"2016-10-07","kwh":70.007,"pk":0.145,"z":0.036,"a":0},{"d":"2016-10-08","kwh":69.584,"pk":0.17,"z":0.025,"a":0},{"d":"2016-10-09","kwh":70.728,"pk":0.221,"z":0.055,"a":0},{"d":"2016-10-10","kwh":87.921,"pk":0.261,"z":0.5,"a":0},{"d":"2016-10-11","kwh":96.863,"pk":0.288,"z":0.732,"a":0},{"d":"2016-10-12","kwh":107.708,"pk":0.234,"z":1.012,"a":0},{"d":"2016-10-13","kwh":79.46,"pk":0.166,"z":0.281,"a":0},{"d":"2016-10-14","kwh":65.513,"pk":0.22,"z":-0.08,"a":0},{"d":"2016-10-15","kwh":77.33,"pk":0.236,"z":0.226,"a":0},{"d":"2016-10-16","kwh":62.77,"pk":0.106,"z":-0.151,"a":0},{"d":"2016-10-17","kwh":80.647,"pk":0.132,"z":0.312,"a":0},{"d":"2016-10-18","kwh":97.314,"pk":0.215,"z":0.743,"a":0},{"d":"2016-10-19","kwh":75.937,"pk":0.221,"z":0.19,"a":0},{"d":"2016-10-20","kwh":104.01,"pk":0.242,"z":0.917,"a":0},{"d":"2016-10-21","kwh":79.72,"pk":0.128,"z":0.288,"a":0},{"d":"2016-10-22","kwh":99.787,"pk":0.219,"z":0.807,"a":0},{"d":"2016-10-23","kwh":71.655,"pk":0.157,"z":0.079,"a":0},{"d":"2016-10-24","kwh":94.131,"pk":0.163,"z":0.661,"a":0},{"d":"2016-10-25","kwh":78.79,"pk":0.125,"z":0.264,"a":0},{"d":"2016-10-26","kwh":80.637,"pk":0.161,"z":0.311,"a":0},{"d":"2016-10-27","kwh":96.669,"pk":0.213,"z":0.727,"a":0},{"d":"2016-10-28","kwh":75.011,"pk":0.135,"z":0.166,"a":0},{"d":"2016-10-29","kwh":62.386,"pk":0.198,"z":-0.161,"a":0},{"d":"2016-10-30","kwh":88.502,"pk":0.202,"z":0.515,"a":0},{"d":"2016-10-31","kwh":88.99,"pk":0.27,"z":0.528,"a":0},{"d":"2016-11-01","kwh":85.448,"pk":0.2,"z":0.436,"a":0},{"d":"2016-11-02","kwh":91.173,"pk":0.209,"z":0.584,"a":0},{"d":"2016-11-03","kwh":104.86,"pk":0.219,"z":0.939,"a":0},{"d":"2016-11-04","kwh":89.994,"pk":0.191,"z":0.554,"a":0},{"d":"2016-11-05","kwh":53.688,"pk":0.157,"z":-0.386,"a":0},{"d":"2016-11-06","kwh":49.452,"pk":0.113,"z":-0.496,"a":0},{"d":"2016-11-07","kwh":85.48,"pk":0.239,"z":0.437,"a":0},{"d":"2016-11-08","kwh":84.783,"pk":0.237,"z":0.419,"a":0},{"d":"2016-11-09","kwh":76.712,"pk":0.171,"z":0.21,"a":0},{"d":"2016-11-10","kwh":83.621,"pk":0.215,"z":0.389,"a":0},{"d":"2016-11-11","kwh":79.363,"pk":0.228,"z":0.278,"a":0},{"d":"2016-11-12","kwh":71.505,"pk":0.227,"z":0.075,"a":0},{"d":"2016-11-13","kwh":58.352,"pk":0.162,"z":-0.266,"a":0},{"d":"2016-11-14","kwh":78.396,"pk":0.218,"z":0.253,"a":0},{"d":"2016-11-15","kwh":84.373,"pk":0.239,"z":0.408,"a":0},{"d":"2016-11-16","kwh":84.687,"pk":0.194,"z":0.416,"a":0},{"d":"2016-11-17","kwh":84.027,"pk":0.205,"z":0.399,"a":0},{"d":"2016-11-18","kwh":76.393,"pk":0.178,"z":0.202,"a":0},{"d":"2016-11-19","kwh":58.583,"pk":0.109,"z":-0.26,"a":0},{"d":"2016-11-20","kwh":80.629,"pk":0.224,"z":0.311,"a":0},{"d":"2016-11-21","kwh":100.156,"pk":0.191,"z":0.817,"a":0},{"d":"2016-11-22","kwh":76.381,"pk":0.125,"z":0.201,"a":0},{"d":"2016-11-23","kwh":76.679,"pk":0.115,"z":0.209,"a":0},{"d":"2016-11-24","kwh":68.595,"pk":0.121,"z":-0.0,"a":0},{"d":"2016-11-25","kwh":74.677,"pk":0.18,"z":0.157,"a":0},{"d":"2016-11-26","kwh":56.62,"pk":0.121,"z":-0.31,"a":0},{"d":"2016-11-27","kwh":54.297,"pk":0.1,"z":-0.371,"a":0},{"d":"2016-11-28","kwh":99.964,"pk":0.246,"z":0.812,"a":0},{"d":"2016-11-29","kwh":97.989,"pk":0.175,"z":0.761,"a":0},{"d":"2016-11-30","kwh":99.517,"pk":0.209,"z":0.8,"a":0},{"d":"2016-12-01","kwh":95.469,"pk":0.167,"z":0.695,"a":0},{"d":"2016-12-02","kwh":99.091,"pk":0.168,"z":0.789,"a":0},{"d":"2016-12-03","kwh":72.054,"pk":0.193,"z":0.089,"a":0},{"d":"2016-12-04","kwh":55.921,"pk":0.121,"z":-0.329,"a":0},{"d":"2016-12-05","kwh":80.131,"pk":0.15,"z":0.298,"a":0},{"d":"2016-12-06","kwh":75.547,"pk":0.174,"z":0.18,"a":0},{"d":"2016-12-07","kwh":74.327,"pk":0.15,"z":0.148,"a":0},{"d":"2016-12-08","kwh":94.801,"pk":0.183,"z":0.678,"a":0},{"d":"2016-12-09","kwh":84.492,"pk":0.18,"z":0.411,"a":0},{"d":"2016-12-10","kwh":62.278,"pk":0.147,"z":-0.164,"a":0},{"d":"2016-12-11","kwh":54.405,"pk":0.086,"z":-0.368,"a":0},{"d":"2016-12-12","kwh":93.016,"pk":0.213,"z":0.632,"a":0},{"d":"2016-12-13","kwh":76.869,"pk":0.146,"z":0.214,"a":0},{"d":"2016-12-14","kwh":87.92,"pk":0.225,"z":0.5,"a":0},{"d":"2016-12-15","kwh":76.131,"pk":0.125,"z":0.195,"a":0},{"d":"2016-12-16","kwh":90.865,"pk":0.166,"z":0.576,"a":0},{"d":"2016-12-17","kwh":60.355,"pk":0.103,"z":-0.214,"a":0},{"d":"2016-12-18","kwh":69.179,"pk":0.135,"z":0.015,"a":0},{"d":"2016-12-19","kwh":91.009,"pk":0.246,"z":0.58,"a":0},{"d":"2016-12-20","kwh":80.191,"pk":0.152,"z":0.3,"a":0},{"d":"2016-12-21","kwh":83.053,"pk":0.16,"z":0.374,"a":0},{"d":"2016-12-22","kwh":73.918,"pk":0.135,"z":0.137,"a":0},{"d":"2016-12-23","kwh":59.825,"pk":0.105,"z":-0.227,"a":0},{"d":"2016-12-24","kwh":56.645,"pk":0.115,"z":-0.31,"a":0},{"d":"2016-12-25","kwh":65.8,"pk":0.147,"z":-0.073,"a":0},{"d":"2016-12-26","kwh":74.302,"pk":0.16,"z":0.147,"a":0},{"d":"2016-12-27","kwh":87.289,"pk":0.153,"z":0.484,"a":0},{"d":"2016-12-28","kwh":73.809,"pk":0.179,"z":0.135,"a":0},{"d":"2016-12-29","kwh":75.546,"pk":0.183,"z":0.18,"a":0},{"d":"2016-12-30","kwh":58.231,"pk":0.09,"z":-0.269,"a":0},{"d":"2016-12-31","kwh":58.888,"pk":0.09,"z":-0.252,"a":0},{"d":"2017-01-01","kwh":59.976,"pk":0.157,"z":-0.224,"a":0},{"d":"2017-01-02","kwh":62.831,"pk":0.176,"z":-0.15,"a":0},{"d":"2017-01-03","kwh":64.385,"pk":0.145,"z":-0.109,"a":0},{"d":"2017-01-04","kwh":61.448,"pk":0.115,"z":-0.185,"a":0},{"d":"2017-01-05","kwh":61.298,"pk":0.08,"z":-0.189,"a":0},{"d":"2017-01-06","kwh":55.316,"pk":0.09,"z":-0.344,"a":0},{"d":"2017-01-07","kwh":52.933,"pk":0.086,"z":-0.406,"a":0},{"d":"2017-01-08","kwh":54.874,"pk":0.115,"z":-0.356,"a":0},{"d":"2017-01-09","kwh":96.846,"pk":0.221,"z":0.731,"a":0},{"d":"2017-01-10","kwh":82.171,"pk":0.166,"z":0.351,"a":0},{"d":"2017-01-11","kwh":82.695,"pk":0.166,"z":0.365,"a":0},{"d":"2017-01-12","kwh":86.02,"pk":0.135,"z":0.451,"a":0},{"d":"2017-01-13","kwh":92.378,"pk":0.224,"z":0.615,"a":0},{"d":"2017-01-14","kwh":47.758,"pk":0.09,"z":-0.54,"a":0},{"d":"2017-01-15","kwh":50.368,"pk":0.07,"z":-0.472,"a":0},{"d":"2017-01-16","kwh":75.222,"pk":0.14,"z":0.171,"a":0},{"d":"2017-01-17","kwh":88.928,"pk":0.195,"z":0.526,"a":0},{"d":"2017-01-18","kwh":90.076,"pk":0.176,"z":0.556,"a":0},{"d":"2017-01-19","kwh":84.286,"pk":0.131,"z":0.406,"a":0},{"d":"2017-01-20","kwh":74.377,"pk":0.14,"z":0.149,"a":0},{"d":"2017-01-21","kwh":53.221,"pk":0.116,"z":-0.398,"a":0},{"d":"2017-01-22","kwh":59.056,"pk":0.115,"z":-0.247,"a":0},{"d":"2017-01-23","kwh":92.28,"pk":0.231,"z":0.613,"a":0},{"d":"2017-01-24","kwh":95.643,"pk":0.231,"z":0.7,"a":0},{"d":"2017-01-25","kwh":91.094,"pk":0.151,"z":0.582,"a":0},{"d":"2017-01-26","kwh":84.506,"pk":0.151,"z":0.412,"a":0},{"d":"2017-01-27","kwh":80.444,"pk":0.135,"z":0.306,"a":0},{"d":"2017-01-28","kwh":89.637,"pk":0.181,"z":0.544,"a":0},{"d":"2017-01-29","kwh":77.946,"pk":0.157,"z":0.242,"a":0},{"d":"2017-01-30","kwh":76.049,"pk":0.15,"z":0.193,"a":0},{"d":"2017-01-31","kwh":97.997,"pk":0.17,"z":0.761,"a":0},{"d":"2017-02-01","kwh":74.493,"pk":0.135,"z":0.152,"a":0},{"d":"2017-02-02","kwh":66.499,"pk":0.112,"z":-0.055,"a":0},{"d":"2017-02-03","kwh":94.001,"pk":0.24,"z":0.657,"a":0},{"d":"2017-02-04","kwh":64.158,"pk":0.215,"z":-0.115,"a":0},{"d":"2017-02-05","kwh":58.154,"pk":0.084,"z":-0.271,"a":0},{"d":"2017-02-06","kwh":84.433,"pk":0.194,"z":0.41,"a":0},{"d":"2017-02-07","kwh":73.31,"pk":0.137,"z":0.122,"a":0},{"d":"2017-02-08","kwh":65.899,"pk":0.105,"z":-0.07,"a":0},{"d":"2017-02-09","kwh":71.485,"pk":0.121,"z":0.074,"a":0},{"d":"2017-02-10","kwh":87.243,"pk":0.23,"z":0.482,"a":0},{"d":"2017-02-11","kwh":55.125,"pk":0.09,"z":-0.349,"a":0},{"d":"2017-02-12","kwh":85.198,"pk":0.184,"z":0.43,"a":0},{"d":"2017-02-13","kwh":75.028,"pk":0.101,"z":0.166,"a":0},{"d":"2017-02-14","kwh":89.194,"pk":0.195,"z":0.533,"a":0},{"d":"2017-02-15","kwh":87.458,"pk":0.215,"z":0.488,"a":0},{"d":"2017-02-16","kwh":96.144,"pk":0.21,"z":0.713,"a":0},{"d":"2017-02-17","kwh":72.348,"pk":0.17,"z":0.097,"a":0},{"d":"2017-02-18","kwh":97.241,"pk":0.259,"z":0.741,"a":0},{"d":"2017-02-19","kwh":81.911,"pk":0.229,"z":0.344,"a":0},{"d":"2017-02-20","kwh":84.235,"pk":0.24,"z":0.405,"a":0},{"d":"2017-02-21","kwh":65.966,"pk":0.116,"z":-0.068,"a":0},{"d":"2017-02-22","kwh":75.216,"pk":0.18,"z":0.171,"a":0},{"d":"2017-02-23","kwh":88.51,"pk":0.241,"z":0.515,"a":0},{"d":"2017-02-24","kwh":76.112,"pk":0.277,"z":0.194,"a":0},{"d":"2017-02-25","kwh":98.944,"pk":0.239,"z":0.785,"a":0},{"d":"2017-02-26","kwh":72.887,"pk":0.209,"z":0.111,"a":0},{"d":"2017-02-27","kwh":103.007,"pk":0.244,"z":0.891,"a":0},{"d":"2017-02-28","kwh":76.909,"pk":0.135,"z":0.215,"a":0},{"d":"2017-03-01","kwh":76.888,"pk":0.131,"z":0.214,"a":0},{"d":"2017-03-02","kwh":115.859,"pk":0.255,"z":1.223,"a":0},{"d":"2017-03-03","kwh":93.978,"pk":0.242,"z":0.657,"a":0},{"d":"2017-03-04","kwh":74.21,"pk":0.166,"z":0.145,"a":0},{"d":"2017-03-05","kwh":92.175,"pk":0.269,"z":0.61,"a":0},{"d":"2017-03-06","kwh":71.495,"pk":0.154,"z":0.075,"a":0},{"d":"2017-03-07","kwh":63.148,"pk":0.156,"z":-0.141,"a":0},{"d":"2017-03-08","kwh":41.221,"pk":0.09,"z":-0.709,"a":0},{"d":"2017-03-09","kwh":58.008,"pk":0.104,"z":-0.275,"a":0},{"d":"2017-03-10","kwh":37.283,"pk":0.08,"z":-0.811,"a":0},{"d":"2017-03-11","kwh":28.723,"pk":0.112,"z":-1.033,"a":0},{"d":"2017-03-12","kwh":30.093,"pk":0.09,"z":-0.997,"a":0},{"d":"2017-03-13","kwh":32.584,"pk":0.067,"z":-0.933,"a":0},{"d":"2017-03-14","kwh":41.799,"pk":0.08,"z":-0.694,"a":0},{"d":"2017-03-15","kwh":33.502,"pk":0.1,"z":-0.909,"a":0},{"d":"2017-03-16","kwh":33.449,"pk":0.076,"z":-0.91,"a":0},{"d":"2017-03-17","kwh":36.048,"pk":0.121,"z":-0.843,"a":0},{"d":"2017-03-18","kwh":37.663,"pk":0.065,"z":-0.801,"a":0},{"d":"2017-03-19","kwh":45.562,"pk":0.14,"z":-0.597,"a":0},{"d":"2017-03-20","kwh":42.915,"pk":0.086,"z":-0.665,"a":0},{"d":"2017-03-21","kwh":36.278,"pk":0.086,"z":-0.837,"a":0},{"d":"2017-03-22","kwh":60.33,"pk":0.1,"z":-0.214,"a":0},{"d":"2017-03-23","kwh":42.965,"pk":0.09,"z":-0.664,"a":0},{"d":"2017-03-24","kwh":49.191,"pk":0.164,"z":-0.503,"a":0},{"d":"2017-03-25","kwh":36.34,"pk":0.103,"z":-0.836,"a":0},{"d":"2017-03-26","kwh":31.675,"pk":0.061,"z":-0.956,"a":0},{"d":"2017-03-27","kwh":33.364,"pk":0.09,"z":-0.913,"a":0},{"d":"2017-03-28","kwh":30.795,"pk":0.08,"z":-0.979,"a":0},{"d":"2017-03-29","kwh":34.923,"pk":0.08,"z":-0.872,"a":0},{"d":"2017-03-30","kwh":36.25,"pk":0.12,"z":-0.838,"a":0},{"d":"2017-03-31","kwh":33.422,"pk":0.083,"z":-0.911,"a":0},{"d":"2017-04-01","kwh":29.983,"pk":0.047,"z":-1.0,"a":0},{"d":"2017-04-02","kwh":29.801,"pk":0.082,"z":-1.005,"a":0},{"d":"2017-04-03","kwh":34.26,"pk":0.071,"z":-0.889,"a":0},{"d":"2017-04-04","kwh":36.158,"pk":0.08,"z":-0.84,"a":0},{"d":"2017-04-05","kwh":31.399,"pk":0.086,"z":-0.964,"a":0},{"d":"2017-04-06","kwh":37.438,"pk":0.077,"z":-0.807,"a":0},{"d":"2017-04-07","kwh":29.196,"pk":0.065,"z":-1.021,"a":0},{"d":"2017-04-08","kwh":26.299,"pk":0.075,"z":-1.096,"a":0},{"d":"2017-04-09","kwh":25.938,"pk":0.071,"z":-1.105,"a":0},{"d":"2017-04-10","kwh":28.117,"pk":0.065,"z":-1.049,"a":0},{"d":"2017-04-11","kwh":30.988,"pk":0.066,"z":-0.974,"a":0},{"d":"2017-04-12","kwh":28.478,"pk":0.067,"z":-1.039,"a":0},{"d":"2017-04-13","kwh":32.8,"pk":0.071,"z":-0.927,"a":0},{"d":"2017-04-14","kwh":28.742,"pk":0.05,"z":-1.032,"a":0},{"d":"2017-04-15","kwh":29.18,"pk":0.045,"z":-1.021,"a":0},{"d":"2017-04-16","kwh":32.546,"pk":0.071,"z":-0.934,"a":0},{"d":"2017-04-17","kwh":36.221,"pk":0.122,"z":-0.839,"a":0},{"d":"2017-04-18","kwh":49.569,"pk":0.17,"z":-0.493,"a":0},{"d":"2017-04-19","kwh":41.034,"pk":0.094,"z":-0.714,"a":0},{"d":"2017-04-20","kwh":35.639,"pk":0.096,"z":-0.854,"a":0},{"d":"2017-04-21","kwh":38.035,"pk":0.096,"z":-0.792,"a":0},{"d":"2017-04-22","kwh":25.675,"pk":0.045,"z":-1.112,"a":0},{"d":"2017-04-23","kwh":30.086,"pk":0.051,"z":-0.998,"a":0},{"d":"2017-04-24","kwh":29.68,"pk":0.086,"z":-1.008,"a":0},{"d":"2017-04-25","kwh":40.403,"pk":0.115,"z":-0.73,"a":0},{"d":"2017-04-26","kwh":51.647,"pk":0.086,"z":-0.439,"a":0},{"d":"2017-04-27","kwh":46.237,"pk":0.089,"z":-0.579,"a":0},{"d":"2017-04-28","kwh":54.226,"pk":0.115,"z":-0.372,"a":0},{"d":"2017-04-29","kwh":30.973,"pk":0.116,"z":-0.975,"a":0},{"d":"2017-04-30","kwh":25.461,"pk":0.066,"z":-1.117,"a":0},{"d":"2017-05-01","kwh":30.585,"pk":0.072,"z":-0.985,"a":0},{"d":"2017-05-02","kwh":33.819,"pk":0.1,"z":-0.901,"a":0},{"d":"2017-05-03","kwh":34.201,"pk":0.084,"z":-0.891,"a":0},{"d":"2017-05-04","kwh":30.229,"pk":0.065,"z":-0.994,"a":0},{"d":"2017-05-05","kwh":33.79,"pk":0.086,"z":-0.902,"a":0},{"d":"2017-05-06","kwh":28.096,"pk":0.07,"z":-1.049,"a":0},{"d":"2017-05-07","kwh":35.174,"pk":0.073,"z":-0.866,"a":0},{"d":"2017-05-08","kwh":50.275,"pk":0.115,"z":-0.475,"a":0},{"d":"2017-05-09","kwh":36.771,"pk":0.119,"z":-0.824,"a":0},{"d":"2017-05-10","kwh":31.376,"pk":0.086,"z":-0.964,"a":0},{"d":"2017-05-11","kwh":29.966,"pk":0.086,"z":-1.001,"a":0},{"d":"2017-05-12","kwh":27.204,"pk":0.102,"z":-1.072,"a":0},{"d":"2017-05-13","kwh":25.719,"pk":0.044,"z":-1.111,"a":0},{"d":"2017-05-14","kwh":26.628,"pk":0.065,"z":-1.087,"a":0},{"d":"2017-05-15","kwh":30.315,"pk":0.086,"z":-0.992,"a":0},{"d":"2017-05-16","kwh":26.538,"pk":0.067,"z":-1.089,"a":0},{"d":"2017-05-17","kwh":26.248,"pk":0.076,"z":-1.097,"a":0},{"d":"2017-05-18","kwh":24.22,"pk":0.051,"z":-1.149,"a":0},{"d":"2017-05-19","kwh":30.345,"pk":0.08,"z":-0.991,"a":0},{"d":"2017-05-20","kwh":25.671,"pk":0.074,"z":-1.112,"a":0},{"d":"2017-05-21","kwh":23.397,"pk":0.055,"z":-1.171,"a":0},{"d":"2017-05-22","kwh":27.367,"pk":0.07,"z":-1.068,"a":0},{"d":"2017-05-23","kwh":24.121,"pk":0.061,"z":-1.152,"a":0},{"d":"2017-05-24","kwh":26.405,"pk":0.066,"z":-1.093,"a":0},{"d":"2017-05-25","kwh":25.881,"pk":0.077,"z":-1.106,"a":0},{"d":"2017-05-26","kwh":23.968,"pk":0.057,"z":-1.156,"a":0},{"d":"2017-05-27","kwh":25.201,"pk":0.061,"z":-1.124,"a":0},{"d":"2017-05-28","kwh":24.66,"pk":0.051,"z":-1.138,"a":0},{"d":"2017-05-29","kwh":28.457,"pk":0.071,"z":-1.04,"a":0},{"d":"2017-05-30","kwh":33.144,"pk":0.055,"z":-0.918,"a":0},{"d":"2017-05-31","kwh":32.07,"pk":0.086,"z":-0.946,"a":0},{"d":"2017-06-01","kwh":30.921,"pk":0.065,"z":-0.976,"a":0},{"d":"2017-06-02","kwh":27.796,"pk":0.068,"z":-1.057,"a":0},{"d":"2017-06-03","kwh":30.113,"pk":0.08,"z":-0.997,"a":0},{"d":"2017-06-04","kwh":41.712,"pk":0.084,"z":-0.697,"a":0},{"d":"2017-06-05","kwh":31.3,"pk":0.06,"z":-0.966,"a":0},{"d":"2017-06-06","kwh":14.361,"pk":0.09,"z":-1.405,"a":0}],"DE_KN_industrial3":[{"d":"2015-10-15","kwh":103.408,"pk":0.796,"z":-2.465,"a":1},{"d":"2015-10-16","kwh":1379.22,"pk":0.969,"z":-1.331,"a":0},{"d":"2015-10-17","kwh":1048.819,"pk":1.094,"z":-1.625,"a":0},{"d":"2015-10-18","kwh":1064.823,"pk":0.48,"z":-1.611,"a":0},{"d":"2015-10-19","kwh":1573.44,"pk":1.226,"z":-1.158,"a":0},{"d":"2015-10-20","kwh":1484.353,"pk":1.281,"z":-1.238,"a":0},{"d":"2015-10-21","kwh":1740.376,"pk":1.25,"z":-1.01,"a":0},{"d":"2015-10-22","kwh":1582.013,"pk":1.086,"z":-1.151,"a":0},{"d":"2015-10-23","kwh":1315.318,"pk":0.969,"z":-1.388,"a":0},{"d":"2015-10-24","kwh":1100.687,"pk":0.609,"z":-1.579,"a":0},{"d":"2015-10-25","kwh":1097.794,"pk":0.578,"z":-1.581,"a":0},{"d":"2015-10-26","kwh":1423.239,"pk":1.243,"z":-1.292,"a":0},{"d":"2015-10-27","kwh":1516.74,"pk":1.274,"z":-1.209,"a":0},{"d":"2015-10-28","kwh":1591.766,"pk":1.211,"z":-1.142,"a":0},{"d":"2015-10-29","kwh":1754.642,"pk":1.219,"z":-0.997,"a":0},{"d":"2015-10-30","kwh":1449.533,"pk":0.844,"z":-1.269,"a":0},{"d":"2015-10-31","kwh":1088.423,"pk":0.438,"z":-1.59,"a":0},{"d":"2015-11-01","kwh":1083.675,"pk":0.438,"z":-1.594,"a":0},{"d":"2015-11-02","kwh":1543.742,"pk":1.234,"z":-1.185,"a":0},{"d":"2015-11-03","kwh":1416.253,"pk":0.968,"z":-1.298,"a":0},{"d":"2015-11-04","kwh":1561.368,"pk":0.969,"z":-1.169,"a":0},{"d":"2015-11-05","kwh":1675.372,"pk":1.219,"z":-1.068,"a":0},{"d":"2015-11-06","kwh":1247.866,"pk":0.843,"z":-1.448,"a":0},{"d":"2015-11-07","kwh":1095.313,"pk":0.438,"z":-1.584,"a":0},{"d":"2015-11-08","kwh":1085.526,"pk":0.438,"z":-1.592,"a":0},{"d":"2015-11-09","kwh":1563.574,"pk":1.25,"z":-1.167,"a":0},{"d":"2015-11-10","kwh":1703.022,"pk":1.219,"z":-1.043,"a":0},{"d":"2015-11-11","kwh":1479.811,"pk":1.242,"z":-1.242,"a":0},{"d":"2015-11-12","kwh":1216.289,"pk":0.969,"z":-1.476,"a":0},{"d":"2015-11-13","kwh":1224.749,"pk":0.969,"z":-1.468,"a":0},{"d":"2015-11-14","kwh":1088.602,"pk":0.515,"z":-1.589,"a":0},{"d":"2015-11-15","kwh":1071.784,"pk":0.469,"z":-1.604,"a":0},{"d":"2015-11-16","kwh":1661.311,"pk":1.367,"z":-1.08,"a":0},{"d":"2015-11-17","kwh":1626.556,"pk":1.313,"z":-1.111,"a":0},{"d":"2015-11-18","kwh":1710.148,"pk":1.25,"z":-1.037,"a":0},{"d":"2015-11-19","kwh":1649.989,"pk":1.352,"z":-1.09,"a":0},{"d":"2015-11-20","kwh":1274.943,"pk":0.703,"z":-1.424,"a":0},{"d":"2015-11-21","kwh":1063.504,"pk":0.438,"z":-1.612,"a":0},{"d":"2015-11-22","kwh":1001.738,"pk":0.438,"z":-1.667,"a":0},{"d":"2015-11-23","kwh":1208.061,"pk":0.797,"z":-1.483,"a":0},{"d":"2015-11-24","kwh":1159.195,"pk":0.969,"z":-1.527,"a":0},{"d":"2015-11-25","kwh":1253.424,"pk":1.227,"z":-1.443,"a":0},{"d":"2015-11-26","kwh":1363.566,"pk":1.351,"z":-1.345,"a":0},{"d":"2015-11-27","kwh":1213.103,"pk":1.343,"z":-1.479,"a":0},{"d":"2015-11-28","kwh":1032.711,"pk":0.906,"z":-1.639,"a":0},{"d":"2015-11-29","kwh":1029.875,"pk":0.438,"z":-1.642,"a":0},{"d":"2015-11-30","kwh":1325.031,"pk":1.282,"z":-1.379,"a":0},{"d":"2015-12-01","kwh":1231.471,"pk":0.938,"z":-1.462,"a":0},{"d":"2015-12-02","kwh":1538.554,"pk":1.14,"z":-1.189,"a":0},{"d":"2015-12-03","kwh":1563.872,"pk":1.375,"z":-1.167,"a":0},{"d":"2015-12-04","kwh":1294.54,"pk":0.968,"z":-1.406,"a":0},{"d":"2015-12-05","kwh":1109.268,"pk":0.532,"z":-1.571,"a":0},{"d":"2015-12-06","kwh":1038.523,"pk":0.437,"z":-1.634,"a":0},{"d":"2015-12-07","kwh":1424.715,"pk":1.281,"z":-1.291,"a":0},{"d":"2015-12-08","kwh":1539.074,"pk":1.024,"z":-1.189,"a":0},{"d":"2015-12-09","kwh":1646.362,"pk":1.235,"z":-1.094,"a":0},{"d":"2015-12-10","kwh":1195.933,"pk":0.875,"z":-1.494,"a":0},{"d":"2015-12-11","kwh":1276.517,"pk":1.234,"z":-1.422,"a":0},{"d":"2015-12-12","kwh":1131.36,"pk":0.844,"z":-1.551,"a":0},{"d":"2015-12-13","kwh":1053.206,"pk":0.468,"z":-1.621,"a":0},{"d":"2015-12-14","kwh":1427.945,"pk":1.234,"z":-1.288,"a":0},{"d":"2015-12-15","kwh":1193.197,"pk":0.907,"z":-1.496,"a":0},{"d":"2015-12-16","kwh":1465.632,"pk":1.234,"z":-1.254,"a":0},{"d":"2015-12-17","kwh":1271.922,"pk":0.875,"z":-1.426,"a":0},{"d":"2015-12-18","kwh":1024.251,"pk":0.625,"z":-1.647,"a":0},{"d":"2015-12-19","kwh":793.282,"pk":0.344,"z":-1.852,"a":0},{"d":"2015-12-20","kwh":774.66,"pk":0.313,"z":-1.869,"a":0},{"d":"2015-12-21","kwh":1207.884,"pk":1.234,"z":-1.483,"a":0},{"d":"2015-12-22","kwh":1189.197,"pk":1.235,"z":-1.5,"a":0},{"d":"2015-12-23","kwh":853.418,"pk":0.344,"z":-1.799,"a":0},{"d":"2015-12-24","kwh":680.627,"pk":0.344,"z":-1.952,"a":0},{"d":"2015-12-25","kwh":670.477,"pk":0.344,"z":-1.961,"a":0},{"d":"2015-12-26","kwh":655.826,"pk":0.344,"z":-1.974,"a":0},{"d":"2015-12-27","kwh":648.705,"pk":0.282,"z":-1.981,"a":0},{"d":"2015-12-28","kwh":647.957,"pk":0.282,"z":-1.981,"a":0},{"d":"2015-12-29","kwh":649.196,"pk":0.282,"z":-1.98,"a":0},{"d":"2015-12-30","kwh":648.63,"pk":0.282,"z":-1.981,"a":0},{"d":"2015-12-31","kwh":642.162,"pk":0.291,"z":-1.986,"a":0},{"d":"2016-01-01","kwh":640.067,"pk":0.291,"z":-1.988,"a":0},{"d":"2016-01-02","kwh":640.056,"pk":0.291,"z":-1.988,"a":0},{"d":"2016-01-03","kwh":650.374,"pk":0.291,"z":-1.979,"a":0},{"d":"2016-01-04","kwh":649.976,"pk":0.291,"z":-1.979,"a":0},{"d":"2016-01-05","kwh":441.193,"pk":0.359,"z":-2.165,"a":1},{"d":"2016-01-06","kwh":500.375,"pk":0.907,"z":-2.113,"a":1},{"d":"2016-01-07","kwh":959.819,"pk":1.062,"z":-1.704,"a":0},{"d":"2016-01-08","kwh":1260.195,"pk":1.054,"z":-1.437,"a":0},{"d":"2016-01-09","kwh":1048.491,"pk":0.51,"z":-1.625,"a":0},{"d":"2016-01-10","kwh":1047.912,"pk":0.51,"z":-1.626,"a":0},{"d":"2016-01-11","kwh":1230.481,"pk":0.675,"z":-1.463,"a":0},{"d":"2016-01-12","kwh":1285.516,"pk":1.133,"z":-1.414,"a":0},{"d":"2016-01-13","kwh":1020.84,"pk":0.719,"z":-1.65,"a":0},{"d":"2016-01-14","kwh":1060.984,"pk":0.75,"z":-1.614,"a":0},{"d":"2016-01-15","kwh":1451.559,"pk":1.235,"z":-1.267,"a":0},{"d":"2016-01-16","kwh":974.612,"pk":0.765,"z":-1.691,"a":0},{"d":"2016-01-17","kwh":894.25,"pk":0.365,"z":-1.762,"a":0},{"d":"2016-01-18","kwh":1220.24,"pk":0.948,"z":-1.472,"a":0},{"d":"2016-01-19","kwh":1387.384,"pk":1.27,"z":-1.324,"a":0},{"d":"2016-01-20","kwh":1234.233,"pk":0.781,"z":-1.46,"a":0},{"d":"2016-01-21","kwh":1262.942,"pk":1.412,"z":-1.434,"a":0},{"d":"2016-01-22","kwh":1261.939,"pk":1.055,"z":-1.435,"a":0},{"d":"2016-01-23","kwh":1049.653,"pk":0.511,"z":-1.624,"a":0},{"d":"2016-01-24","kwh":1047.915,"pk":0.511,"z":-1.626,"a":0},{"d":"2016-01-25","kwh":1230.492,"pk":0.675,"z":-1.463,"a":0},{"d":"2016-01-26","kwh":1285.569,"pk":1.133,"z":-1.414,"a":0},{"d":"2016-01-27","kwh":1020.799,"pk":0.719,"z":-1.65,"a":0},{"d":"2016-01-28","kwh":1061.053,"pk":0.75,"z":-1.614,"a":0},{"d":"2016-01-29","kwh":1450.465,"pk":1.234,"z":-1.268,"a":0},{"d":"2016-01-30","kwh":974.606,"pk":0.766,"z":-1.691,"a":0},{"d":"2016-01-31","kwh":894.25,"pk":0.364,"z":-1.762,"a":0},{"d":"2016-02-01","kwh":1221.363,"pk":0.948,"z":-1.471,"a":0},{"d":"2016-02-02","kwh":1388.614,"pk":1.271,"z":-1.323,"a":0},{"d":"2016-02-03","kwh":1233.081,"pk":0.781,"z":-1.461,"a":0},{"d":"2016-02-04","kwh":1275.972,"pk":1.411,"z":-1.423,"a":0},{"d":"2016-02-05","kwh":1451.484,"pk":1.234,"z":-1.267,"a":0},{"d":"2016-02-06","kwh":974.597,"pk":0.765,"z":-1.691,"a":0},{"d":"2016-02-07","kwh":894.252,"pk":0.365,"z":-1.762,"a":0},{"d":"2016-02-08","kwh":1220.187,"pk":0.947,"z":-1.472,"a":0},{"d":"2016-02-09","kwh":1388.2,"pk":1.271,"z":-1.323,"a":0},{"d":"2016-02-10","kwh":1391.036,"pk":1.125,"z":-1.321,"a":0},{"d":"2016-02-11","kwh":2407.693,"pk":4.625,"z":-0.417,"a":0},{"d":"2016-02-12","kwh":2887.484,"pk":3.0,"z":0.01,"a":0},{"d":"2016-02-13","kwh":2313.69,"pk":2.5,"z":-0.5,"a":0},{"d":"2016-02-14","kwh":2230.499,"pk":1.625,"z":-0.574,"a":0},{"d":"2016-02-15","kwh":3141.101,"pk":3.5,"z":0.235,"a":0},{"d":"2016-02-16","kwh":3756.809,"pk":5.0,"z":0.783,"a":0},{"d":"2016-02-17","kwh":3200.158,"pk":3.792,"z":0.288,"a":0},{"d":"2016-02-18","kwh":3577.907,"pk":3.167,"z":0.624,"a":0},{"d":"2016-02-19","kwh":3220.829,"pk":2.834,"z":0.306,"a":0},{"d":"2016-02-20","kwh":2376.931,"pk":1.75,"z":-0.444,"a":0},{"d":"2016-02-21","kwh":2306.482,"pk":1.625,"z":-0.507,"a":0},{"d":"2016-02-22","kwh":2576.133,"pk":2.375,"z":-0.267,"a":0},{"d":"2016-02-23","kwh":2698.768,"pk":2.792,"z":-0.158,"a":0},{"d":"2016-02-24","kwh":3015.934,"pk":3.5,"z":0.124,"a":0},{"d":"2016-02-25","kwh":2842.352,"pk":3.625,"z":-0.03,"a":0},{"d":"2016-02-26","kwh":3188.827,"pk":4.125,"z":0.278,"a":0},{"d":"2016-02-27","kwh":2347.083,"pk":2.5,"z":-0.471,"a":0},{"d":"2016-02-28","kwh":2241.232,"pk":1.625,"z":-0.565,"a":0},{"d":"2016-02-29","kwh":2878.003,"pk":3.25,"z":0.002,"a":0},{"d":"2016-03-01","kwh":3364.635,"pk":3.75,"z":0.434,"a":0},{"d":"2016-03-02","kwh":2861.683,"pk":2.75,"z":-0.013,"a":0},{"d":"2016-03-03","kwh":3575.779,"pk":4.625,"z":0.622,"a":0},{"d":"2016-03-04","kwh":3385.644,"pk":3.625,"z":0.453,"a":0},{"d":"2016-03-05","kwh":2523.888,"pk":2.5,"z":-0.313,"a":0},{"d":"2016-03-06","kwh":2393.28,"pk":1.75,"z":-0.429,"a":0},{"d":"2016-03-07","kwh":3115.289,"pk":4.0,"z":0.213,"a":0},{"d":"2016-03-08","kwh":4084.641,"pk":5.125,"z":1.074,"a":0},{"d":"2016-03-09","kwh":3912.724,"pk":5.25,"z":0.922,"a":0},{"d":"2016-03-10","kwh":3827.504,"pk":4.625,"z":0.846,"a":0},{"d":"2016-03-11","kwh":3225.052,"pk":3.875,"z":0.31,"a":0},{"d":"2016-03-12","kwh":2548.949,"pk":2.25,"z":-0.291,"a":0},{"d":"2016-03-13","kwh":2411.005,"pk":1.75,"z":-0.414,"a":0},{"d":"2016-03-14","kwh":3059.476,"pk":3.625,"z":0.163,"a":0},{"d":"2016-03-15","kwh":3207.839,"pk":3.625,"z":0.295,"a":0},{"d":"2016-03-16","kwh":3144.092,"pk":3.75,"z":0.238,"a":0},{"d":"2016-03-17","kwh":3288.045,"pk":3.75,"z":0.366,"a":0},{"d":"2016-03-18","kwh":2942.135,"pk":3.0,"z":0.059,"a":0},{"d":"2016-03-19","kwh":2493.656,"pk":2.375,"z":-0.34,"a":0},{"d":"2016-03-20","kwh":2441.049,"pk":1.75,"z":-0.387,"a":0},{"d":"2016-03-21","kwh":3427.17,"pk":4.125,"z":0.49,"a":0},{"d":"2016-03-22","kwh":3521.398,"pk":4.875,"z":0.574,"a":0},{"d":"2016-03-23","kwh":3215.384,"pk":3.125,"z":0.302,"a":0},{"d":"2016-03-24","kwh":3099.997,"pk":3.625,"z":0.199,"a":0},{"d":"2016-03-25","kwh":2515.226,"pk":2.0,"z":-0.321,"a":0},{"d":"2016-03-26","kwh":2479.118,"pk":1.875,"z":-0.353,"a":0},{"d":"2016-03-27","kwh":2460.753,"pk":1.75,"z":-0.369,"a":0},{"d":"2016-03-28","kwh":2446.899,"pk":1.75,"z":-0.382,"a":0},{"d":"2016-03-29","kwh":3267.979,"pk":3.0,"z":0.348,"a":0},{"d":"2016-03-30","kwh":4113.649,"pk":2.75,"z":1.1,"a":0},{"d":"2016-03-31","kwh":4176.004,"pk":3.25,"z":1.156,"a":0},{"d":"2016-04-01","kwh":3045.952,"pk":2.25,"z":0.151,"a":0},{"d":"2016-04-02","kwh":2243.008,"pk":1.25,"z":-0.563,"a":0},{"d":"2016-04-03","kwh":2624.874,"pk":2.0,"z":-0.224,"a":0},{"d":"2016-04-04","kwh":3796.177,"pk":3.75,"z":0.818,"a":0},{"d":"2016-04-05","kwh":4400.271,"pk":3.5,"z":1.355,"a":0},{"d":"2016-04-06","kwh":3851.492,"pk":3.0,"z":0.867,"a":0},{"d":"2016-04-07","kwh":3552.116,"pk":3.0,"z":0.601,"a":0},{"d":"2016-04-08","kwh":3458.573,"pk":3.25,"z":0.518,"a":0},{"d":"2016-04-09","kwh":2358.492,"pk":1.75,"z":-0.46,"a":0},{"d":"2016-04-10","kwh":2231.945,"pk":1.75,"z":-0.573,"a":0},{"d":"2016-04-11","kwh":3047.171,"pk":2.75,"z":0.152,"a":0},{"d":"2016-04-12","kwh":3699.492,"pk":3.25,"z":0.732,"a":0},{"d":"2016-04-13","kwh":3855.256,"pk":3.0,"z":0.87,"a":0},{"d":"2016-04-14","kwh":3036.703,"pk":2.5,"z":0.143,"a":0},{"d":"2016-04-15","kwh":3123.933,"pk":2.5,"z":0.22,"a":0},{"d":"2016-04-16","kwh":2343.778,"pk":1.25,"z":-0.473,"a":0},{"d":"2016-04-17","kwh":2299.924,"pk":1.25,"z":-0.512,"a":0},{"d":"2016-04-18","kwh":2807.633,"pk":2.5,"z":-0.061,"a":0},{"d":"2016-04-19","kwh":3149.266,"pk":2.75,"z":0.243,"a":0},{"d":"2016-04-20","kwh":4117.825,"pk":4.5,"z":1.104,"a":0},{"d":"2016-04-21","kwh":4331.606,"pk":3.75,"z":1.294,"a":0},{"d":"2016-04-22","kwh":3708.507,"pk":3.25,"z":0.74,"a":0},{"d":"2016-04-23","kwh":2442.67,"pk":1.75,"z":-0.386,"a":0},{"d":"2016-04-24","kwh":2254.474,"pk":1.25,"z":-0.553,"a":0},{"d":"2016-04-25","kwh":3210.013,"pk":3.5,"z":0.297,"a":0},{"d":"2016-04-26","kwh":2853.896,"pk":2.5,"z":-0.02,"a":0},{"d":"2016-04-27","kwh":4022.7,"pk":3.5,"z":1.019,"a":0},{"d":"2016-04-28","kwh":3600.843,"pk":3.75,"z":0.644,"a":0},{"d":"2016-04-29","kwh":3527.284,"pk":3.25,"z":0.579,"a":0},{"d":"2016-04-30","kwh":2026.643,"pk":1.75,"z":-0.755,"a":0},{"d":"2016-05-01","kwh":2044.123,"pk":1.25,"z":-0.74,"a":0},{"d":"2016-05-02","kwh":3071.256,"pk":3.167,"z":0.173,"a":0},{"d":"2016-05-03","kwh":3111.648,"pk":3.0,"z":0.209,"a":0},{"d":"2016-05-04","kwh":2991.808,"pk":3.0,"z":0.103,"a":0},{"d":"2016-05-05","kwh":2653.744,"pk":2.25,"z":-0.198,"a":0},{"d":"2016-05-06","kwh":3307.626,"pk":2.75,"z":0.384,"a":0},{"d":"2016-05-07","kwh":2429.512,"pk":2.0,"z":-0.397,"a":0},{"d":"2016-05-08","kwh":2316.314,"pk":1.5,"z":-0.498,"a":0},{"d":"2016-05-09","kwh":3917.536,"pk":3.0,"z":0.926,"a":0},{"d":"2016-05-10","kwh":4222.667,"pk":3.25,"z":1.197,"a":0},{"d":"2016-05-11","kwh":3879.733,"pk":3.5,"z":0.892,"a":0},{"d":"2016-05-12","kwh":3983.527,"pk":3.0,"z":0.984,"a":0},{"d":"2016-05-13","kwh":3360.055,"pk":2.75,"z":0.43,"a":0},{"d":"2016-05-14","kwh":2476.865,"pk":1.5,"z":-0.355,"a":0},{"d":"2016-05-15","kwh":2391.911,"pk":1.5,"z":-0.431,"a":0},{"d":"2016-05-16","kwh":2474.427,"pk":1.5,"z":-0.357,"a":0},{"d":"2016-05-17","kwh":3327.101,"pk":3.0,"z":0.401,"a":0},{"d":"2016-05-18","kwh":3535.687,"pk":4.75,"z":0.586,"a":0},{"d":"2016-05-19","kwh":4345.501,"pk":4.25,"z":1.306,"a":0},{"d":"2016-05-20","kwh":3840.275,"pk":3.0,"z":0.857,"a":0},{"d":"2016-05-21","kwh":2651.851,"pk":2.25,"z":-0.2,"a":0},{"d":"2016-05-22","kwh":2416.754,"pk":1.5,"z":-0.409,"a":0},{"d":"2016-05-23","kwh":2781.916,"pk":2.0,"z":-0.084,"a":0},{"d":"2016-05-24","kwh":3127.138,"pk":2.75,"z":0.223,"a":0},{"d":"2016-05-25","kwh":3100.26,"pk":2.25,"z":0.199,"a":0},{"d":"2016-05-26","kwh":2746.651,"pk":2.0,"z":-0.115,"a":0},{"d":"2016-05-27","kwh":2836.062,"pk":2.0,"z":-0.036,"a":0},{"d":"2016-05-28","kwh":3843.785,"pk":2.0,"z":0.86,"a":0},{"d":"2016-05-29","kwh":3033.921,"pk":2.0,"z":0.14,"a":0},{"d":"2016-05-30","kwh":3813.929,"pk":3.25,"z":0.834,"a":0},{"d":"2016-05-31","kwh":3948.336,"pk":3.25,"z":0.953,"a":0},{"d":"2016-06-01","kwh":4428.757,"pk":3.25,"z":1.38,"a":0},{"d":"2016-06-02","kwh":4944.067,"pk":3.75,"z":1.839,"a":0},{"d":"2016-06-03","kwh":3206.543,"pk":2.25,"z":0.294,"a":0},{"d":"2016-06-04","kwh":3843.785,"pk":2.0,"z":0.86,"a":0},{"d":"2016-06-05","kwh":3033.924,"pk":2.0,"z":0.14,"a":0},{"d":"2016-06-06","kwh":3521.022,"pk":3.0,"z":0.573,"a":0},{"d":"2016-06-07","kwh":3529.976,"pk":2.25,"z":0.581,"a":0},{"d":"2016-06-08","kwh":4334.31,"pk":4.0,"z":1.296,"a":0},{"d":"2016-06-09","kwh":4305.178,"pk":3.5,"z":1.27,"a":0},{"d":"2016-06-10","kwh":3884.317,"pk":3.25,"z":0.896,"a":0},{"d":"2016-06-11","kwh":2963.264,"pk":2.25,"z":0.077,"a":0},{"d":"2016-06-12","kwh":2512.974,"pk":1.75,"z":-0.323,"a":0},{"d":"2016-06-13","kwh":4146.595,"pk":4.0,"z":1.129,"a":0},{"d":"2016-06-14","kwh":3097.087,"pk":2.75,"z":0.196,"a":0},{"d":"2016-06-15","kwh":2591.948,"pk":2.0,"z":-0.253,"a":0},{"d":"2016-06-16","kwh":3912.405,"pk":3.5,"z":0.921,"a":0},{"d":"2016-06-17","kwh":2888.216,"pk":2.5,"z":0.011,"a":0},{"d":"2016-06-18","kwh":2702.335,"pk":2.0,"z":-0.155,"a":0},{"d":"2016-06-19","kwh":2452.527,"pk":1.75,"z":-0.377,"a":0},{"d":"2016-06-20","kwh":3964.73,"pk":3.5,"z":0.968,"a":0},{"d":"2016-06-21","kwh":3066.234,"pk":2.25,"z":0.169,"a":0},{"d":"2016-06-22","kwh":3375.342,"pk":2.25,"z":0.444,"a":0},{"d":"2016-06-23","kwh":3753.82,"pk":2.5,"z":0.78,"a":0},{"d":"2016-06-24","kwh":4700.2,"pk":3.5,"z":1.622,"a":0},{"d":"2016-06-25","kwh":3963.283,"pk":2.25,"z":0.966,"a":0},{"d":"2016-06-26","kwh":2522.075,"pk":2.0,"z":-0.315,"a":0},{"d":"2016-06-27","kwh":2942.859,"pk":2.0,"z":0.059,"a":0},{"d":"2016-06-28","kwh":3887.425,"pk":3.0,"z":0.899,"a":0},{"d":"2016-06-29","kwh":4543.399,"pk":3.6,"z":1.482,"a":0},{"d":"2016-06-30","kwh":3605.545,"pk":2.5,"z":0.648,"a":0},{"d":"2016-07-01","kwh":4324.697,"pk":3.25,"z":1.288,"a":0},{"d":"2016-07-02","kwh":3076.441,"pk":2.25,"z":0.178,"a":0},{"d":"2016-07-03","kwh":2587.609,"pk":2.0,"z":-0.257,"a":0},{"d":"2016-07-04","kwh":4083.562,"pk":4.25,"z":1.073,"a":0},{"d":"2016-07-05","kwh":4686.392,"pk":3.75,"z":1.609,"a":0},{"d":"2016-07-06","kwh":4563.608,"pk":5.5,"z":1.5,"a":0},{"d":"2016-07-07","kwh":3630.185,"pk":2.5,"z":0.67,"a":0},{"d":"2016-07-08","kwh":4473.634,"pk":3.25,"z":1.42,"a":0},{"d":"2016-07-09","kwh":3889.451,"pk":2.0,"z":0.901,"a":0},{"d":"2016-07-10","kwh":3382.553,"pk":2.0,"z":0.45,"a":0},{"d":"2016-07-11","kwh":4003.242,"pk":4.0,"z":1.002,"a":0},{"d":"2016-07-12","kwh":4027.326,"pk":2.5,"z":1.023,"a":0},{"d":"2016-07-13","kwh":3523.007,"pk":3.0,"z":0.575,"a":0},{"d":"2016-07-14","kwh":3451.217,"pk":3.25,"z":0.511,"a":0},{"d":"2016-07-15","kwh":2857.714,"pk":2.5,"z":-0.017,"a":0},{"d":"2016-07-16","kwh":2527.111,"pk":1.75,"z":-0.31,"a":0},{"d":"2016-07-17","kwh":2836.229,"pk":2.0,"z":-0.036,"a":0},{"d":"2016-07-18","kwh":3641.148,"pk":2.5,"z":0.68,"a":0},{"d":"2016-07-19","kwh":3904.311,"pk":2.5,"z":0.914,"a":0},{"d":"2016-07-20","kwh":4900.791,"pk":3.25,"z":1.8,"a":0},{"d":"2016-07-21","kwh":4520.785,"pk":3.25,"z":1.462,"a":0},{"d":"2016-07-22","kwh":4879.426,"pk":3.25,"z":1.781,"a":0},{"d":"2016-07-23","kwh":3856.874,"pk":2.0,"z":0.872,"a":0},{"d":"2016-07-24","kwh":3261.123,"pk":2.0,"z":0.342,"a":0},{"d":"2016-07-25","kwh":4822.55,"pk":3.25,"z":1.731,"a":0},{"d":"2016-07-26","kwh":5019.259,"pk":3.75,"z":1.905,"a":0},{"d":"2016-07-27","kwh":5450.789,"pk":4.0,"z":2.289,"a":1},{"d":"2016-07-28","kwh":3961.621,"pk":3.0,"z":0.965,"a":0},{"d":"2016-07-29","kwh":4931.928,"pk":3.5,"z":1.828,"a":0},{"d":"2016-07-30","kwh":4086.039,"pk":2.0,"z":1.076,"a":0},{"d":"2016-07-31","kwh":4113.566,"pk":2.0,"z":1.1,"a":0},{"d":"2016-08-01","kwh":4278.422,"pk":3.25,"z":1.247,"a":0},{"d":"2016-08-02","kwh":4584.797,"pk":3.75,"z":1.519,"a":0},{"d":"2016-08-03","kwh":4765.26,"pk":3.75,"z":1.68,"a":0},{"d":"2016-08-04","kwh":4344.54,"pk":3.25,"z":1.305,"a":0},{"d":"2016-08-05","kwh":3874.7,"pk":3.25,"z":0.888,"a":0},{"d":"2016-08-06","kwh":2762.594,"pk":2.0,"z":-0.101,"a":0},{"d":"2016-08-07","kwh":3115.366,"pk":2.0,"z":0.213,"a":0},{"d":"2016-08-08","kwh":3500.282,"pk":2.5,"z":0.555,"a":0},{"d":"2016-08-09","kwh":4571.251,"pk":3.25,"z":1.507,"a":0},{"d":"2016-08-10","kwh":4330.645,"pk":3.25,"z":1.293,"a":0},{"d":"2016-08-11","kwh":3419.673,"pk":3.0,"z":0.483,"a":0},{"d":"2016-08-12","kwh":3509.045,"pk":2.5,"z":0.563,"a":0},{"d":"2016-08-13","kwh":3231.796,"pk":2.0,"z":0.316,"a":0},{"d":"2016-08-14","kwh":3398.28,"pk":2.0,"z":0.464,"a":0},{"d":"2016-08-15","kwh":4572.837,"pk":3.0,"z":1.508,"a":0},{"d":"2016-08-16","kwh":5314.029,"pk":3.75,"z":2.167,"a":1},{"d":"2016-08-17","kwh":5013.644,"pk":3.75,"z":1.9,"a":0},{"d":"2016-08-18","kwh":4718.216,"pk":3.25,"z":1.638,"a":0},{"d":"2016-08-19","kwh":4566.403,"pk":3.25,"z":1.503,"a":0},{"d":"2016-08-20","kwh":4126.228,"pk":2.0,"z":1.111,"a":0},{"d":"2016-08-21","kwh":2943.248,"pk":2.0,"z":0.06,"a":0},{"d":"2016-08-22","kwh":3437.556,"pk":2.75,"z":0.499,"a":0},{"d":"2016-08-23","kwh":3699.971,"pk":3.25,"z":0.732,"a":0},{"d":"2016-08-24","kwh":4730.496,"pk":4.0,"z":1.649,"a":0},{"d":"2016-08-25","kwh":3946.094,"pk":2.5,"z":0.951,"a":0},{"d":"2016-08-26","kwh":4527.786,"pk":2.5,"z":1.468,"a":0},{"d":"2016-08-27","kwh":4210.85,"pk":2.0,"z":1.187,"a":0},{"d":"2016-08-28","kwh":4262.509,"pk":2.0,"z":1.233,"a":0},{"d":"2016-08-29","kwh":4495.369,"pk":2.75,"z":1.44,"a":0},{"d":"2016-08-30","kwh":4740.752,"pk":3.4,"z":1.658,"a":0},{"d":"2016-08-31","kwh":4500.578,"pk":3.25,"z":1.444,"a":0},{"d":"2016-09-01","kwh":5455.852,"pk":3.75,"z":2.294,"a":1},{"d":"2016-09-02","kwh":4090.933,"pk":3.0,"z":1.08,"a":0},{"d":"2016-09-03","kwh":3483.692,"pk":2.0,"z":0.54,"a":0},{"d":"2016-09-04","kwh":3346.268,"pk":2.0,"z":0.418,"a":0},{"d":"2016-09-05","kwh":4303.658,"pk":3.75,"z":1.269,"a":0},{"d":"2016-09-06","kwh":4592.615,"pk":3.75,"z":1.526,"a":0},{"d":"2016-09-07","kwh":3759.123,"pk":3.25,"z":0.785,"a":0},{"d":"2016-09-08","kwh":3622.04,"pk":2.5,"z":0.663,"a":0},{"d":"2016-09-09","kwh":4958.365,"pk":3.75,"z":1.851,"a":0},{"d":"2016-09-10","kwh":3617.826,"pk":2.75,"z":0.659,"a":0},{"d":"2016-09-11","kwh":3570.274,"pk":2.0,"z":0.617,"a":0},{"d":"2016-09-12","kwh":5066.699,"pk":4.0,"z":1.948,"a":0},{"d":"2016-09-13","kwh":4390.919,"pk":2.5,"z":1.347,"a":0},{"d":"2016-09-14","kwh":4636.588,"pk":3.25,"z":1.565,"a":0},{"d":"2016-09-15","kwh":4125.081,"pk":2.5,"z":1.11,"a":0},{"d":"2016-09-16","kwh":3874.82,"pk":2.5,"z":0.888,"a":0},{"d":"2016-09-17","kwh":2784.255,"pk":2.0,"z":-0.082,"a":0},{"d":"2016-09-18","kwh":2593.783,"pk":1.75,"z":-0.251,"a":0},{"d":"2016-09-19","kwh":3852.564,"pk":3.75,"z":0.868,"a":0},{"d":"2016-09-20","kwh":3482.06,"pk":3.0,"z":0.539,"a":0},{"d":"2016-09-21","kwh":3697.124,"pk":3.25,"z":0.73,"a":0},{"d":"2016-09-22","kwh":3916.028,"pk":3.25,"z":0.924,"a":0},{"d":"2016-09-23","kwh":2932.861,"pk":2.0,"z":0.05,"a":0},{"d":"2016-09-24","kwh":2434.189,"pk":1.5,"z":-0.393,"a":0},{"d":"2016-09-25","kwh":2450.166,"pk":1.5,"z":-0.379,"a":0},{"d":"2016-09-26","kwh":3607.484,"pk":3.0,"z":0.65,"a":0},{"d":"2016-09-27","kwh":4948.743,"pk":3.75,"z":1.843,"a":0},{"d":"2016-09-28","kwh":4423.854,"pk":4.0,"z":1.376,"a":0},{"d":"2016-09-29","kwh":3521.259,"pk":2.5,"z":0.573,"a":0},{"d":"2016-09-30","kwh":3505.749,"pk":2.5,"z":0.56,"a":0},{"d":"2016-10-01","kwh":2387.745,"pk":1.75,"z":-0.434,"a":0},{"d":"2016-10-02","kwh":2390.846,"pk":1.75,"z":-0.432,"a":0},{"d":"2016-10-03","kwh":2414.303,"pk":1.916,"z":-0.411,"a":0},{"d":"2016-10-04","kwh":2663.972,"pk":2.5,"z":-0.189,"a":0},{"d":"2016-10-05","kwh":2941.844,"pk":2.0,"z":0.058,"a":0},{"d":"2016-10-06","kwh":2711.588,"pk":2.0,"z":-0.146,"a":0},{"d":"2016-10-07","kwh":2797.568,"pk":2.5,"z":-0.07,"a":0},{"d":"2016-10-08","kwh":2531.607,"pk":1.75,"z":-0.306,"a":0},{"d":"2016-10-09","kwh":2549.086,"pk":2.25,"z":-0.291,"a":0},{"d":"2016-10-10","kwh":2816.179,"pk":2.333,"z":-0.053,"a":0},{"d":"2016-10-11","kwh":3006.477,"pk":2.75,"z":0.116,"a":0},{"d":"2016-10-12","kwh":3867.111,"pk":3.75,"z":0.881,"a":0},{"d":"2016-10-13","kwh":3838.887,"pk":3.75,"z":0.856,"a":0},{"d":"2016-10-14","kwh":3804.559,"pk":4.75,"z":0.825,"a":0},{"d":"2016-10-15","kwh":2551.413,"pk":2.166,"z":-0.289,"a":0},{"d":"2016-10-16","kwh":2541.875,"pk":2.083,"z":-0.297,"a":0},{"d":"2016-10-17","kwh":3137.33,"pk":3.416,"z":0.232,"a":0},{"d":"2016-10-18","kwh":3674.656,"pk":3.5,"z":0.71,"a":0},{"d":"2016-10-19","kwh":3892.453,"pk":4.75,"z":0.904,"a":0},{"d":"2016-10-20","kwh":2831.936,"pk":4.25,"z":-0.039,"a":0},{"d":"2016-10-21","kwh":3209.458,"pk":3.25,"z":0.296,"a":0},{"d":"2016-10-22","kwh":2550.398,"pk":2.166,"z":-0.29,"a":0},{"d":"2016-10-23","kwh":2540.179,"pk":2.083,"z":-0.299,"a":0},{"d":"2016-10-24","kwh":3150.605,"pk":3.416,"z":0.244,"a":0},{"d":"2016-10-25","kwh":3673.803,"pk":3.5,"z":0.709,"a":0},{"d":"2016-10-26","kwh":3889.536,"pk":4.75,"z":0.901,"a":0},{"d":"2016-10-27","kwh":2834.104,"pk":4.25,"z":-0.038,"a":0},{"d":"2016-10-28","kwh":3230.056,"pk":2.75,"z":0.315,"a":0},{"d":"2016-10-29","kwh":2208.532,"pk":1.25,"z":-0.594,"a":0},{"d":"2016-10-30","kwh":2169.856,"pk":1.25,"z":-0.628,"a":0},{"d":"2016-10-31","kwh":2694.733,"pk":2.5,"z":-0.161,"a":0},{"d":"2016-11-01","kwh":2471.518,"pk":1.5,"z":-0.36,"a":0},{"d":"2016-11-02","kwh":3018.13,"pk":2.25,"z":0.126,"a":0},{"d":"2016-11-03","kwh":2891.088,"pk":2.0,"z":0.013,"a":0},{"d":"2016-11-04","kwh":3359.042,"pk":3.0,"z":0.429,"a":0},{"d":"2016-11-05","kwh":2609.725,"pk":1.75,"z":-0.237,"a":0},{"d":"2016-11-06","kwh":2485.105,"pk":1.75,"z":-0.348,"a":0},{"d":"2016-11-07","kwh":3629.091,"pk":3.75,"z":0.669,"a":0},{"d":"2016-11-08","kwh":3139.073,"pk":3.0,"z":0.234,"a":0},{"d":"2016-11-09","kwh":3429.086,"pk":3.75,"z":0.492,"a":0},{"d":"2016-11-10","kwh":3724.586,"pk":3.5,"z":0.754,"a":0},{"d":"2016-11-11","kwh":3653.813,"pk":3.0,"z":0.691,"a":0},{"d":"2016-11-12","kwh":2441.305,"pk":1.75,"z":-0.387,"a":0},{"d":"2016-11-13","kwh":2360.939,"pk":1.25,"z":-0.458,"a":0},{"d":"2016-11-14","kwh":3863.705,"pk":3.75,"z":0.878,"a":0},{"d":"2016-11-15","kwh":3151.863,"pk":3.0,"z":0.245,"a":0},{"d":"2016-11-16","kwh":3774.814,"pk":3.75,"z":0.799,"a":0},{"d":"2016-11-17","kwh":3835.696,"pk":3.25,"z":0.853,"a":0},{"d":"2016-11-18","kwh":3592.685,"pk":5.25,"z":0.637,"a":0},{"d":"2016-11-19","kwh":2583.725,"pk":2.25,"z":-0.26,"a":0},{"d":"2016-11-20","kwh":2434.067,"pk":2.0,"z":-0.393,"a":0},{"d":"2016-11-21","kwh":3467.248,"pk":3.25,"z":0.525,"a":0},{"d":"2016-11-22","kwh":3883.969,"pk":3.5,"z":0.896,"a":0},{"d":"2016-11-23","kwh":3704.215,"pk":4.75,"z":0.736,"a":0},{"d":"2016-11-24","kwh":3764.297,"pk":4.75,"z":0.79,"a":0},{"d":"2016-11-25","kwh":3553.383,"pk":5.0,"z":0.602,"a":0},{"d":"2016-11-26","kwh":2596.595,"pk":2.75,"z":-0.249,"a":0},{"d":"2016-11-27","kwh":2574.174,"pk":2.25,"z":-0.269,"a":0},{"d":"2016-11-28","kwh":3794.826,"pk":5.0,"z":0.817,"a":0},{"d":"2016-11-29","kwh":4211.472,"pk":5.75,"z":1.187,"a":0},{"d":"2016-11-30","kwh":3817.596,"pk":5.0,"z":0.837,"a":0},{"d":"2016-12-01","kwh":3894.922,"pk":5.5,"z":0.906,"a":0},{"d":"2016-12-02","kwh":3802.41,"pk":3.25,"z":0.823,"a":0},{"d":"2016-12-03","kwh":2522.571,"pk":2.0,"z":-0.314,"a":0},{"d":"2016-12-04","kwh":2404.751,"pk":1.25,"z":-0.419,"a":0},{"d":"2016-12-05","kwh":3132.132,"pk":3.0,"z":0.227,"a":0},{"d":"2016-12-06","kwh":3047.487,"pk":2.75,"z":0.152,"a":0},{"d":"2016-12-07","kwh":3478.947,"pk":3.25,"z":0.536,"a":0},{"d":"2016-12-08","kwh":3872.764,"pk":3.75,"z":0.886,"a":0},{"d":"2016-12-09","kwh":3844.416,"pk":3.25,"z":0.861,"a":0},{"d":"2016-12-10","kwh":2530.576,"pk":2.0,"z":-0.307,"a":0},{"d":"2016-12-11","kwh":2628.919,"pk":2.0,"z":-0.22,"a":0},{"d":"2016-12-12","kwh":3724.459,"pk":3.25,"z":0.754,"a":0},{"d":"2016-12-13","kwh":3855.82,"pk":3.75,"z":0.871,"a":0},{"d":"2016-12-14","kwh":3871.647,"pk":3.75,"z":0.885,"a":0},{"d":"2016-12-15","kwh":3034.834,"pk":2.25,"z":0.141,"a":0},{"d":"2016-12-16","kwh":2901.997,"pk":2.5,"z":0.023,"a":0},{"d":"2016-12-17","kwh":2475.619,"pk":2.0,"z":-0.356,"a":0},{"d":"2016-12-18","kwh":2344.52,"pk":1.25,"z":-0.473,"a":0},{"d":"2016-12-19","kwh":3848.146,"pk":3.75,"z":0.864,"a":0},{"d":"2016-12-20","kwh":4100.925,"pk":3.75,"z":1.089,"a":0},{"d":"2016-12-21","kwh":3946.057,"pk":3.75,"z":0.951,"a":0},{"d":"2016-12-22","kwh":2552.291,"pk":2.75,"z":-0.288,"a":0},{"d":"2016-12-23","kwh":1278.573,"pk":1.0,"z":-1.421,"a":0},{"d":"2016-12-24","kwh":1245.783,"pk":1.0,"z":-1.45,"a":0},{"d":"2016-12-25","kwh":1232.823,"pk":1.0,"z":-1.461,"a":0},{"d":"2016-12-26","kwh":1242.305,"pk":1.0,"z":-1.453,"a":0},{"d":"2016-12-27","kwh":1234.594,"pk":1.0,"z":-1.46,"a":0},{"d":"2016-12-28","kwh":1262.113,"pk":1.0,"z":-1.435,"a":0},{"d":"2016-12-29","kwh":1246.109,"pk":1.0,"z":-1.449,"a":0},{"d":"2016-12-30","kwh":1239.456,"pk":1.0,"z":-1.455,"a":0},{"d":"2016-12-31","kwh":1240.766,"pk":1.0,"z":-1.454,"a":0},{"d":"2017-01-01","kwh":1476.703,"pk":1.75,"z":-1.244,"a":0},{"d":"2017-01-02","kwh":2211.071,"pk":1.75,"z":-0.591,"a":0},{"d":"2017-01-03","kwh":1926.273,"pk":1.25,"z":-0.845,"a":0},{"d":"2017-01-04","kwh":2062.447,"pk":1.25,"z":-0.724,"a":0},{"d":"2017-01-05","kwh":2067.649,"pk":2.0,"z":-0.719,"a":0},{"d":"2017-01-06","kwh":2267.208,"pk":1.25,"z":-0.542,"a":0},{"d":"2017-01-07","kwh":2246.338,"pk":1.25,"z":-0.56,"a":0},{"d":"2017-01-08","kwh":2246.123,"pk":1.25,"z":-0.56,"a":0},{"d":"2017-01-09","kwh":3477.23,"pk":3.75,"z":0.534,"a":0},{"d":"2017-01-10","kwh":3678.773,"pk":3.75,"z":0.714,"a":0},{"d":"2017-01-11","kwh":3983.235,"pk":3.75,"z":0.984,"a":0},{"d":"2017-01-12","kwh":3774.035,"pk":3.75,"z":0.798,"a":0},{"d":"2017-01-13","kwh":3112.974,"pk":2.75,"z":0.21,"a":0},{"d":"2017-01-14","kwh":2439.233,"pk":2.0,"z":-0.389,"a":0},{"d":"2017-01-15","kwh":2310.367,"pk":1.25,"z":-0.503,"a":0},{"d":"2017-01-16","kwh":3748.205,"pk":4.0,"z":0.775,"a":0},{"d":"2017-01-17","kwh":3750.576,"pk":3.25,"z":0.777,"a":0},{"d":"2017-01-18","kwh":3344.352,"pk":4.0,"z":0.416,"a":0},{"d":"2017-01-19","kwh":3244.978,"pk":3.0,"z":0.328,"a":0},{"d":"2017-01-20","kwh":3792.412,"pk":4.0,"z":0.815,"a":0},{"d":"2017-01-21","kwh":2599.341,"pk":3.25,"z":-0.246,"a":0},{"d":"2017-01-22","kwh":2301.178,"pk":1.25,"z":-0.511,"a":0},{"d":"2017-01-23","kwh":3087.152,"pk":3.0,"z":0.187,"a":0},{"d":"2017-01-24","kwh":3478.763,"pk":3.5,"z":0.536,"a":0},{"d":"2017-01-25","kwh":3305.244,"pk":3.0,"z":0.381,"a":0},{"d":"2017-01-26","kwh":3189.86,"pk":3.0,"z":0.279,"a":0},{"d":"2017-01-27","kwh":3604.43,"pk":3.75,"z":0.647,"a":0},{"d":"2017-01-28","kwh":2498.927,"pk":2.0,"z":-0.336,"a":0},{"d":"2017-01-29","kwh":2315.094,"pk":1.25,"z":-0.499,"a":0},{"d":"2017-01-30","kwh":2800.679,"pk":2.0,"z":-0.067,"a":0},{"d":"2017-01-31","kwh":2873.207,"pk":3.0,"z":-0.003,"a":0},{"d":"2017-02-01","kwh":3588.706,"pk":3.75,"z":0.633,"a":0},{"d":"2017-02-02","kwh":3742.197,"pk":3.0,"z":0.77,"a":0},{"d":"2017-02-03","kwh":3389.558,"pk":3.0,"z":0.456,"a":0},{"d":"2017-02-04","kwh":2448.014,"pk":1.75,"z":-0.381,"a":0},{"d":"2017-02-05","kwh":2325.516,"pk":1.25,"z":-0.49,"a":0},{"d":"2017-02-06","kwh":3759.137,"pk":3.25,"z":0.785,"a":0},{"d":"2017-02-07","kwh":4077.775,"pk":3.75,"z":1.068,"a":0},{"d":"2017-02-08","kwh":3847.8,"pk":3.5,"z":0.864,"a":0},{"d":"2017-02-09","kwh":3471.651,"pk":3.75,"z":0.529,"a":0},{"d":"2017-02-10","kwh":3982.035,"pk":3.75,"z":0.983,"a":0},{"d":"2017-02-11","kwh":2640.839,"pk":2.5,"z":-0.209,"a":0},{"d":"2017-02-12","kwh":2360.321,"pk":1.5,"z":-0.459,"a":0},{"d":"2017-02-13","kwh":2944.437,"pk":3.0,"z":0.061,"a":0},{"d":"2017-02-14","kwh":3581.776,"pk":3.75,"z":0.627,"a":0},{"d":"2017-02-15","kwh":3845.918,"pk":3.5,"z":0.862,"a":0},{"d":"2017-02-16","kwh":3473.004,"pk":3.75,"z":0.531,"a":0},{"d":"2017-02-17","kwh":3738.729,"pk":3.25,"z":0.767,"a":0},{"d":"2017-02-18","kwh":2375.797,"pk":1.75,"z":-0.445,"a":0},{"d":"2017-02-19","kwh":2306.251,"pk":1.25,"z":-0.507,"a":0},{"d":"2017-02-20","kwh":2992.782,"pk":2.5,"z":0.104,"a":0},{"d":"2017-02-21","kwh":2839.984,"pk":2.0,"z":-0.032,"a":0},{"d":"2017-02-22","kwh":3086.42,"pk":2.5,"z":0.187,"a":0},{"d":"2017-02-23","kwh":3545.654,"pk":3.25,"z":0.595,"a":0},{"d":"2017-02-24","kwh":3095.012,"pk":2.5,"z":0.194,"a":0},{"d":"2017-02-25","kwh":2369.953,"pk":1.75,"z":-0.45,"a":0},{"d":"2017-02-26","kwh":2284.692,"pk":1.25,"z":-0.526,"a":0},{"d":"2017-02-27","kwh":3135.125,"pk":3.25,"z":0.23,"a":0},{"d":"2017-02-28","kwh":2868.871,"pk":2.25,"z":-0.007,"a":0},{"d":"2017-03-01","kwh":3643.777,"pk":3.25,"z":0.682,"a":0},{"d":"2017-03-02","kwh":3664.972,"pk":3.75,"z":0.701,"a":0},{"d":"2017-03-03","kwh":3444.166,"pk":3.75,"z":0.505,"a":0},{"d":"2017-03-04","kwh":2422.538,"pk":2.0,"z":-0.403,"a":0},{"d":"2017-03-05","kwh":2320.173,"pk":1.25,"z":-0.494,"a":0},{"d":"2017-03-06","kwh":3346.791,"pk":3.25,"z":0.418,"a":0},{"d":"2017-03-07","kwh":3044.915,"pk":2.5,"z":0.15,"a":0},{"d":"2017-03-08","kwh":2899.484,"pk":2.5,"z":0.021,"a":0},{"d":"2017-03-09","kwh":3657.877,"pk":3.25,"z":0.695,"a":0},{"d":"2017-03-10","kwh":3736.798,"pk":3.25,"z":0.765,"a":0},{"d":"2017-03-11","kwh":2470.91,"pk":2.25,"z":-0.36,"a":0},{"d":"2017-03-12","kwh":2314.648,"pk":1.25,"z":-0.499,"a":0},{"d":"2017-03-13","kwh":2792.306,"pk":2.0,"z":-0.075,"a":0},{"d":"2017-03-14","kwh":2887.14,"pk":2.5,"z":0.01,"a":0},{"d":"2017-03-15","kwh":3541.388,"pk":3.25,"z":0.591,"a":0},{"d":"2017-03-16","kwh":3853.963,"pk":3.25,"z":0.869,"a":0},{"d":"2017-03-17","kwh":3377.584,"pk":3.0,"z":0.446,"a":0},{"d":"2017-03-18","kwh":2442.404,"pk":1.75,"z":-0.386,"a":0},{"d":"2017-03-19","kwh":2399.102,"pk":1.25,"z":-0.424,"a":0},{"d":"2017-03-20","kwh":3584.75,"pk":3.25,"z":0.63,"a":0},{"d":"2017-03-21","kwh":3785.742,"pk":3.5,"z":0.809,"a":0},{"d":"2017-03-22","kwh":4117.958,"pk":3.25,"z":1.104,"a":0},{"d":"2017-03-23","kwh":3957.985,"pk":3.25,"z":0.962,"a":0},{"d":"2017-03-24","kwh":3736.8,"pk":3.25,"z":0.765,"a":0},{"d":"2017-03-25","kwh":2470.908,"pk":2.25,"z":-0.36,"a":0},{"d":"2017-03-26","kwh":2314.647,"pk":1.25,"z":-0.499,"a":0},{"d":"2017-03-27","kwh":2792.309,"pk":2.0,"z":-0.075,"a":0},{"d":"2017-03-28","kwh":2887.138,"pk":2.5,"z":0.01,"a":0},{"d":"2017-03-29","kwh":3541.388,"pk":3.25,"z":0.591,"a":0},{"d":"2017-03-30","kwh":3494.957,"pk":3.25,"z":0.55,"a":0},{"d":"2017-03-31","kwh":3167.375,"pk":2.25,"z":0.259,"a":0},{"d":"2017-04-01","kwh":2436.153,"pk":1.25,"z":-0.391,"a":0},{"d":"2017-04-02","kwh":2414.714,"pk":1.5,"z":-0.41,"a":0},{"d":"2017-04-03","kwh":3496.493,"pk":3.0,"z":0.551,"a":0},{"d":"2017-04-04","kwh":3785.622,"pk":3.5,"z":0.809,"a":0},{"d":"2017-04-05","kwh":4122.003,"pk":3.25,"z":1.108,"a":0},{"d":"2017-04-06","kwh":3955.946,"pk":3.25,"z":0.96,"a":0},{"d":"2017-04-07","kwh":3736.948,"pk":3.25,"z":0.765,"a":0},{"d":"2017-04-08","kwh":2492.621,"pk":2.25,"z":-0.341,"a":0},{"d":"2017-04-09","kwh":2314.647,"pk":1.25,"z":-0.499,"a":0},{"d":"2017-04-10","kwh":2790.76,"pk":2.0,"z":-0.076,"a":0},{"d":"2017-04-11","kwh":2885.585,"pk":2.5,"z":0.008,"a":0},{"d":"2017-04-12","kwh":3749.301,"pk":3.25,"z":0.776,"a":0},{"d":"2017-04-13","kwh":4376.727,"pk":3.25,"z":1.334,"a":0},{"d":"2017-04-14","kwh":2572.175,"pk":2.0,"z":-0.27,"a":0},{"d":"2017-04-15","kwh":2418.584,"pk":1.25,"z":-0.407,"a":0},{"d":"2017-04-16","kwh":2435.948,"pk":1.5,"z":-0.392,"a":0},{"d":"2017-04-17","kwh":2411.238,"pk":1.5,"z":-0.413,"a":0},{"d":"2017-04-18","kwh":3547.74,"pk":3.75,"z":0.597,"a":0},{"d":"2017-04-19","kwh":3243.786,"pk":3.25,"z":0.327,"a":0},{"d":"2017-04-20","kwh":3991.707,"pk":3.75,"z":0.992,"a":0},{"d":"2017-04-21","kwh":3957.302,"pk":3.75,"z":0.961,"a":0},{"d":"2017-04-22","kwh":2541.073,"pk":2.5,"z":-0.298,"a":0},{"d":"2017-04-23","kwh":2335.078,"pk":1.25,"z":-0.481,"a":0},{"d":"2017-04-24","kwh":3264.403,"pk":2.75,"z":0.345,"a":0},{"d":"2017-04-25","kwh":3786.298,"pk":3.75,"z":0.809,"a":0},{"d":"2017-04-26","kwh":3652.192,"pk":4.0,"z":0.69,"a":0},{"d":"2017-04-27","kwh":3495.053,"pk":3.25,"z":0.55,"a":0},{"d":"2017-04-28","kwh":3509.96,"pk":3.75,"z":0.563,"a":0},{"d":"2017-04-29","kwh":2198.705,"pk":1.75,"z":-0.602,"a":0},{"d":"2017-04-30","kwh":2134.982,"pk":1.25,"z":-0.659,"a":0},{"d":"2017-05-01","kwh":2282.281,"pk":1.5,"z":-0.528,"a":0},{"d":"2017-05-02","kwh":3276.35,"pk":3.25,"z":0.356,"a":0},{"d":"2017-05-03","kwh":2827.906,"pk":2.25,"z":-0.043,"a":0},{"d":"2017-05-04","kwh":3602.759,"pk":3.75,"z":0.646,"a":0},{"d":"2017-05-05","kwh":3813.084,"pk":3.25,"z":0.833,"a":0},{"d":"2017-05-06","kwh":2296.369,"pk":1.75,"z":-0.516,"a":0},{"d":"2017-05-07","kwh":2261.018,"pk":1.25,"z":-0.547,"a":0},{"d":"2017-05-08","kwh":3232.144,"pk":3.0,"z":0.316,"a":0},{"d":"2017-05-09","kwh":3675.801,"pk":3.25,"z":0.711,"a":0},{"d":"2017-05-10","kwh":3708.963,"pk":3.5,"z":0.74,"a":0},{"d":"2017-05-11","kwh":4098.42,"pk":3.25,"z":1.087,"a":0},{"d":"2017-05-12","kwh":4651.13,"pk":3.25,"z":1.578,"a":0},{"d":"2017-05-13","kwh":3031.098,"pk":2.0,"z":0.138,"a":0},{"d":"2017-05-14","kwh":3010.893,"pk":2.0,"z":0.12,"a":0},{"d":"2017-05-15","kwh":4213.983,"pk":3.25,"z":1.189,"a":0},{"d":"2017-05-16","kwh":4570.546,"pk":4.0,"z":1.506,"a":0},{"d":"2017-05-17","kwh":5080.12,"pk":4.0,"z":1.96,"a":0},{"d":"2017-05-18","kwh":5198.802,"pk":4.0,"z":2.065,"a":1},{"d":"2017-05-19","kwh":4892.809,"pk":3.75,"z":1.793,"a":0},{"d":"2017-05-20","kwh":2619.453,"pk":2.0,"z":-0.228,"a":0},{"d":"2017-05-21","kwh":2577.849,"pk":2.0,"z":-0.265,"a":0},{"d":"2017-05-22","kwh":4121.058,"pk":3.25,"z":1.107,"a":0},{"d":"2017-05-23","kwh":3811.077,"pk":3.25,"z":0.831,"a":0},{"d":"2017-05-24","kwh":4670.907,"pk":3.25,"z":1.596,"a":0},{"d":"2017-05-25","kwh":3292.208,"pk":3.0,"z":0.37,"a":0},{"d":"2017-05-26","kwh":2649.66,"pk":2.0,"z":-0.201,"a":0},{"d":"2017-05-27","kwh":2418.145,"pk":1.75,"z":-0.407,"a":0},{"d":"2017-05-28","kwh":2231.543,"pk":1.25,"z":-0.573,"a":0},{"d":"2017-05-29","kwh":3257.384,"pk":10.969,"z":0.339,"a":0},{"d":"2017-05-30","kwh":5189.369,"pk":3.75,"z":2.057,"a":1},{"d":"2017-05-31","kwh":5207.115,"pk":4.0,"z":2.072,"a":1},{"d":"2017-06-01","kwh":4865.33,"pk":4.5,"z":1.769,"a":0},{"d":"2017-06-02","kwh":4489.206,"pk":3.5,"z":1.434,"a":0},{"d":"2017-06-03","kwh":3434.609,"pk":2.0,"z":0.496,"a":0},{"d":"2017-06-04","kwh":3218.444,"pk":2.0,"z":0.304,"a":0},{"d":"2017-06-05","kwh":944.627,"pk":2.0,"z":-1.718,"a":0}]},"grid_monthly":[{"m":"2015-01","load":56794.2,"peak":72934.0,"solar":767.7,"wind":12628.5,"share":23.59},{"m":"2015-02","load":58402.2,"peak":72006.0,"solar":1964.1,"wind":7578.3,"share":16.34},{"m":"2015-03","load":56843.9,"peak":71662.0,"solar":3880.5,"wind":9215.1,"share":23.04},{"m":"2015-04","load":52781.1,"peak":71608.0,"solar":6157.1,"wind":7132.2,"share":25.18},{"m":"2015-05","load":50770.9,"peak":69396.0,"solar":5925.1,"wind":6988.8,"share":25.44},{"m":"2015-06","load":52421.3,"peak":68658.0,"solar":6315.8,"wind":5793.9,"share":23.1},{"m":"2015-07","load":54094.4,"peak":70271.0,"solar":6612.7,"wind":7881.3,"share":26.79},{"m":"2015-08","load":52182.1,"peak":68351.0,"solar":6208.4,"wind":5160.5,"share":21.79},{"m":"2015-09","load":53938.3,"peak":70520.0,"solar":4486.4,"wind":7698.3,"share":22.59},{"m":"2015-10","load":55281.3,"peak":70886.0,"solar":2617.6,"wind":5321.2,"share":14.36},{"m":"2015-11","load":58326.3,"peak":75817.0,"solar":1578.5,"wind":14533.5,"share":27.62},{"m":"2015-12","load":55409.0,"peak":73883.0,"solar":1143.7,"wind":15712.8,"share":30.42},{"m":"2016-01","load":57890.6,"peak":76602.0,"solar":879.4,"wind":12370.2,"share":22.89},{"m":"2016-02","load":59162.2,"peak":73205.0,"solar":1803.9,"wind":14180.9,"share":27.02},{"m":"2016-03","load":56956.9,"peak":73209.0,"solar":3244.1,"wind":8085.9,"share":19.89},{"m":"2016-04","load":54218.3,"peak":70810.0,"solar":5201.1,"wind":8201.6,"share":24.72},{"m":"2016-05","load":51899.9,"peak":69641.0,"solar":6336.3,"wind":8240.9,"share":28.09},{"m":"2016-06","load":53927.1,"peak":69310.0,"solar":6670.9,"wind":4567.7,"share":20.84},{"m":"2016-07","load":53154.6,"peak":69948.0,"solar":6648.2,"wind":6237.2,"share":24.24},{"m":"2016-08","load":52587.8,"peak":69567.0,"solar":6343.1,"wind":6409.8,"share":24.25},{"m":"2016-09","load":53287.8,"peak":69231.0,"solar":5349.8,"wind":5748.1,"share":20.83},{"m":"2016-10","load":55217.6,"peak":71144.0,"solar":2277.8,"wind":7257.8,"share":17.27},{"m":"2016-11","load":59545.6,"peak":74577.0,"solar":1415.7,"wind":11013.9,"share":20.87},{"m":"2016-12","load":57639.0,"peak":75970.0,"solar":1071.3,"wind":12347.5,"share":23.28},{"m":"2017-01","load":61165.2,"peak":76538.0,"solar":1073.1,"wind":10652.2,"share":19.17},{"m":"2017-02","load":60684.7,"peak":75355.0,"solar":2209.4,"wind":14532.3,"share":27.59},{"m":"2017-03","load":58006.0,"peak":72847.0,"solar":4337.8,"wind":12598.5,"share":29.2},{"m":"2017-04","load":53914.9,"peak":69779.0,"solar":5348.7,"wind":11104.5,"share":30.52},{"m":"2017-05","load":53613.0,"peak":70057.0,"solar":6877.9,"wind":7768.9,"share":27.32},{"m":"2017-06","load":53561.5,"peak":70267.0,"solar":7457.1,"wind":9886.4,"share":32.38},{"m":"2017-07","load":53537.4,"peak":69746.0,"solar":6569.2,"wind":7467.3,"share":26.22},{"m":"2017-08","load":52832.4,"peak":68404.0,"solar":6195.8,"wind":7375.8,"share":25.69},{"m":"2017-09","load":54090.1,"peak":70594.0,"solar":4279.4,"wind":8652.8,"share":23.91},{"m":"2017-10","load":55303.0,"peak":71826.0,"solar":2863.8,"wind":16761.7,"share":35.49},{"m":"2017-11","load":59624.4,"peak":76412.0,"solar":1154.2,"wind":14359.7,"share":26.02},{"m":"2017-12","load":58151.2,"peak":77549.0,"solar":665.6,"wind":19490.5,"share":34.66},{"m":"2018-01","load":59528.9,"peak":75964.0,"solar":981.4,"wind":19454.0,"share":34.33},{"m":"2018-02","load":61122.6,"peak":75163.0,"solar":2722.7,"wind":11804.1,"share":23.77},{"m":"2018-03","load":59954.4,"peak":75696.0,"solar":3632.3,"wind":14547.3,"share":30.32},{"m":"2018-04","load":54675.7,"peak":72519.0,"solar":6708.6,"wind":12256.6,"share":34.69},{"m":"2018-05","load":54179.4,"peak":70789.0,"solar":7970.3,"wind":9806.1,"share":32.81},{"m":"2018-06","load":55803.4,"peak":73018.0,"solar":7402.6,"wind":7935.5,"share":27.49},{"m":"2018-07","load":54412.1,"peak":71263.0,"solar":8295.9,"wind":6003.3,"share":26.28},{"m":"2018-08","load":54700.7,"peak":70175.0,"solar":6977.2,"wind":8258.4,"share":27.85},{"m":"2018-09","load":55100.4,"peak":72836.0,"solar":5655.0,"wind":11082.1,"share":30.38},{"m":"2018-10","load":56534.7,"peak":73650.0,"solar":3695.4,"wind":14330.0,"share":31.88},{"m":"2018-11","load":59679.9,"peak":76925.0,"solar":1626.3,"wind":13805.5,"share":25.86},{"m":"2018-12","load":58020.0,"peak":76450.0,"solar":705.2,"wind":19374.0,"share":34.61},{"m":"2019-01","load":61424.0,"peak":76030.0,"solar":1001.4,"wind":19795.7,"share":33.86},{"m":"2019-02","load":60656.2,"peak":76311.0,"solar":3259.9,"wind":16054.9,"share":31.84},{"m":"2019-03","load":58134.9,"peak":73931.0,"solar":4097.2,"wind":21821.6,"share":44.58},{"m":"2019-04","load":54486.4,"peak":69732.0,"solar":7092.8,"wind":12524.4,"share":36.0},{"m":"2019-05","load":54501.7,"peak":70321.0,"solar":6747.6,"wind":11052.7,"share":32.66},{"m":"2019-06","load":53274.4,"peak":71365.0,"solar":8960.0,"wind":9045.0,"share":33.8},{"m":"2019-07","load":54392.1,"peak":70613.0,"solar":7715.4,"wind":8906.7,"share":30.56},{"m":"2019-08","load":52245.6,"peak":68583.0,"solar":7099.0,"wind":7733.7,"share":28.39},{"m":"2019-09","load":53171.8,"peak":68756.0,"solar":5443.2,"wind":12563.6,"share":33.87},{"m":"2019-10","load":55647.5,"peak":70551.0,"solar":3265.8,"wind":15674.1,"share":34.04},{"m":"2019-11","load":58507.9,"peak":73871.0,"solar":1456.0,"wind":14055.7,"share":26.51},{"m":"2019-12","load":55770.2,"peak":74882.0,"solar":1254.7,"wind":20384.3,"share":38.8},{"m":"2020-01","load":59202.5,"peak":74965.0,"solar":1474.7,"wind":21187.1,"share":38.28},{"m":"2020-02","load":59848.0,"peak":75551.0,"solar":2400.4,"wind":29073.8,"share":52.59},{"m":"2020-03","load":56201.5,"peak":73802.0,"solar":5509.6,"wind":19365.6,"share":44.26},{"m":"2020-04","load":49483.0,"peak":64558.0,"solar":8773.0,"wind":12082.1,"share":42.15},{"m":"2020-05","load":48761.8,"peak":65835.0,"solar":8316.6,"wind":10201.4,"share":37.98},{"m":"2020-06","load":49519.2,"peak":65841.0,"solar":7944.4,"wind":8853.2,"share":33.92},{"m":"2020-07","load":51151.9,"peak":67084.0,"solar":8445.5,"wind":9493.0,"share":35.07},{"m":"2020-08","load":50778.5,"peak":68656.0,"solar":7323.2,"wind":9116.4,"share":32.38},{"m":"2020-09","load":52600.9,"peak":68303.0,"solar":6436.8,"wind":8761.0,"share":28.89},{"m":"2020-10","load":54990.9,"peak":63459.0,"solar":101.0,"wind":9937.1,"share":18.25}]};
+const REPORT = PAYLOAD.report;
+const FAC_SERIES = PAYLOAD.fac_series;
+const GRID_MONTHLY = PAYLOAD.grid_monthly.filter(d => d.m <= "2020-09");
+
+/* 1. Theme Toggle */
+const themeBtn = document.getElementById("themeToggle");
+themeBtn.addEventListener("click", () => {
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  themeBtn.textContent = next === "dark" ? "☀" : "☾";
+  renderIndustrialChart(currentFac);
+  renderGridChart(currentGridMode);
+});
+
+/* 2. Count-Up Animation */
+document.querySelectorAll(".countup").forEach(el => {
+  const target = parseFloat(el.dataset.val);
+  const dec = parseInt(el.dataset.dec || "0", 10);
+  const dur = 850;
+  const t0 = performance.now();
+  function tick(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = (target * eased).toFixed(dec);
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+});
+
+/* 3. Pipeline Waterfall */
+const h1 = REPORT.household_1min;
+const stages = [
+  { name: "1min 原始 CSV 扫描与计数 (850.7 MB)", sec: h1.load_seconds, color: "var(--sky)" },
+  { name: "24路电表展平 (5,537万行) + 窗口差分 + 分区 Parquet 落盘", sec: h1.dwd_parquet_seconds, color: "var(--amber)" },
+  { name: "Parquet 回读 + 日聚合 + 2σ 异常检测导出", sec: h1.ads_agg_seconds, color: "var(--teal)" },
+  { name: "欧洲电网 60min 时序聚合 (124.3 MB / 300列)", sec: REPORT.grid_60min.elapsed_seconds, color: "var(--sky)" },
+  { name: "欧洲电网 15min 时序聚合 (106.9 MB / 20.1万行)", sec: REPORT.grid_15min.elapsed_seconds, color: "var(--teal)" },
+];
+const maxSec = Math.max(...stages.map(s => s.sec));
+document.getElementById("wfList").innerHTML = stages.map(s => `
+  <div class="wf-item">
+    <div class="wf-top">
+      <span class="name">${s.name}</span>
+      <span class="sec">${s.sec.toFixed(2)} s</span>
+    </div>
+    <div class="wf-track">
+      <div class="wf-bar" style="width:${Math.max(3, (s.sec / maxSec) * 100).toFixed(1)}%;background:${s.color}"></div>
+    </div>
   </div>
-  <div class="cards">
-    <div class="card"><div class="label">原始真实数据量</div><div class="val">1.057 GB</div></div>
-    <div class="card"><div class="label">总耗时（读+洗+存+聚合）</div><div class="val">56.78 s</div></div>
-    <div class="card"><div class="label">处理吞吐量</div><div class="val">19.05 MB/s</div></div>
-    <div class="card"><div class="label">1分钟级展平观测点</div><div class="val">55,371,192</div></div>
-    <div class="card"><div class="label">Parquet 压缩比</div><div class="val">8.43×</div></div>
-  </div>
-  <h2>一、1 分钟级工业/公共/建筑设施能耗与 2σ 异常统计（850.7 MB CSV）</h2>
-  <table>
-    <thead><tr><th>设施编号</th><th>有效天数</th><th>累计用电 (kWh)</th><th>日均用电 (kWh)</th><th>峰值日用电 (kWh)</th><th>2σ 异常天数</th></tr></thead>
-    <tbody><tr><td>DE_KN_industrial3</td><td>600</td><td>1,725,768.16</td><td>2,876.28</td><td>5,455.85</td><td>9</td></tr><tr><td>DE_KN_industrial1</td><td>722</td><td>530,491.32</td><td>734.75</td><td>2,253.00</td><td>23</td></tr><tr><td>DE_KN_industrial2</td><td>593</td><td>40,685.86</td><td>68.61</td><td>150.42</td><td>3</td></tr></tbody>
-  </table>
-  <h2>二、各阶段实测耗时</h2>
-  <table>
-    <thead><tr><th>数据集</th><th>体积 (MB)</th><th>原始行数</th><th>列数</th><th>耗时 (s)</th></tr></thead>
-    <tbody>
-      <tr><td>household_data_1min_singleindex.csv</td><td>850.7</td><td>2,307,133</td><td>71</td><td>52.01</td></tr>
-      <tr><td>time_series_60min_singleindex.csv</td><td>124.3</td><td>50,401</td><td>300</td><td>1.04</td></tr>
-      <tr><td>time_series_15min_singleindex.csv</td><td>106.88</td><td>201,604</td><td>61</td><td>0.86</td></tr>
-    </tbody>
-  </table>
+`).join("");
+
+/* 4. Interactive Industrial Daily Chart (SVG) */
+let currentFac = "DE_KN_industrial3";
+function renderIndustrialChart(fac) {
+  currentFac = fac;
+  const box = document.getElementById("indChartBox");
+  const svg = document.getElementById("indSvg");
+  const tt = document.getElementById("indTooltip");
+  const series = FAC_SERIES[fac] || [];
+  const W = box.clientWidth || 1000;
+  const H = box.clientHeight || 340;
+  const pad = { t: 18, r: 22, b: 36, l: 64 };
+  const cw = W - pad.l - pad.r;
+  const ch = H - pad.t - pad.b;
+
+  const vals = series.map(d => d.kwh);
+  const mean = vals.reduce((a, b) => a + b, 0) / Math.max(vals.length, 1);
+  const std = Math.sqrt(vals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / Math.max(vals.length, 1));
+  const yMax = Math.max(...vals, mean + 2.2 * std) * 1.06;
+  const xOf = i => pad.l + (i / Math.max(series.length - 1, 1)) * cw;
+  const yOf = v => pad.t + ch - (Math.max(0, v) / yMax) * ch;
+
+  const styles = getComputedStyle(document.documentElement);
+  const cAmber = styles.getPropertyValue("--amber").trim();
+  const cRose = styles.getPropertyValue("--rose").trim();
+  const cGrid = styles.getPropertyValue("--grid-line").trim();
+  const cDim = styles.getPropertyValue("--text-dim").trim();
+
+  // Grid Y ticks
+  let gridHtml = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = (yMax / 4) * i;
+    const y = yOf(v);
+    gridHtml += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="${cGrid}" stroke-width="1"/>`;
+    gridHtml += `<text x="${pad.l - 10}" y="${y + 4}" text-anchor="end" fill="${cDim}" font-size="11" font-family="var(--font-mono)">${Math.round(v).toLocaleString()}</text>`;
+  }
+  // X ticks (6 evenly spaced dates)
+  for (let i = 0; i <= 5; i++) {
+    const idx = Math.min(series.length - 1, Math.round((series.length - 1) * (i / 5)));
+    if (series[idx]) {
+      const x = xOf(idx);
+      gridHtml += `<text x="${x}" y="${H - 10}" text-anchor="middle" fill="${cDim}" font-size="11" font-family="var(--font-mono)">${series[idx].d.slice(0, 7)}</text>`;
+    }
+  }
+
+  // 2-sigma band
+  const yUpper = yOf(Math.min(yMax, mean + 2 * std));
+  const yLower = yOf(Math.max(0, mean - 2 * std));
+  const yMean = yOf(mean);
+
+  // Polyline & area path
+  const pts = series.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.kwh).toFixed(1)}`).join(" ");
+  const area = `M ${xOf(0).toFixed(1)},${yOf(0).toFixed(1)} L ${pts.replace(/ /g, " L ")} L ${xOf(series.length - 1).toFixed(1)},${yOf(0).toFixed(1)} Z`;
+
+  // Anomaly dots
+  const anoms = series.map((d, i) => d.a ? `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(d.kwh).toFixed(1)}" r="4.2" fill="${cRose}" stroke="#07090d" stroke-width="1.5"/>` : "").join("");
+
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="indAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${cAmber}" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="${cAmber}" stop-opacity="0.01"/>
+      </linearGradient>
+    </defs>
+    ${gridHtml}
+    <rect x="${pad.l}" y="${yUpper}" width="${cw}" height="${Math.max(1, yLower - yUpper)}" fill="${cAmber}" fill-opacity="0.07"/>
+    <line x1="${pad.l}" y1="${yUpper}" x2="${W - pad.r}" y2="${yUpper}" stroke="${cAmber}" stroke-opacity="0.45" stroke-dasharray="4 4"/>
+    <line x1="${pad.l}" y1="${yMean}" x2="${W - pad.r}" y2="${yMean}" stroke="${cDim}" stroke-opacity="0.5" stroke-dasharray="2 4"/>
+    <path d="${area}" fill="url(#indAreaGrad)"/>
+    <polyline points="${pts}" fill="none" stroke="${cAmber}" stroke-width="1.8" stroke-linejoin="round"/>
+    ${anoms}
+    <line id="indCross" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + ch}" stroke="${cDim}" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>
+    <circle id="indFocus" cx="0" cy="0" r="5" fill="${cAmber}" stroke="#fff" stroke-width="2" opacity="0"/>
+    <rect id="indHit" x="${pad.l}" y="${pad.t}" width="${cw}" height="${ch}" fill="transparent" style="cursor:crosshair"/>
+  `;
+
+  const hit = svg.querySelector("#indHit");
+  const cross = svg.querySelector("#indCross");
+  const focus = svg.querySelector("#indFocus");
+  hit.addEventListener("mousemove", e => {
+    const rect = svg.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const ratio = Math.max(0, Math.min(1, (mx - pad.l) / cw));
+    const idx = Math.round(ratio * (series.length - 1));
+    const d = series[idx];
+    if (!d) return;
+    const cx = xOf(idx);
+    const cy = yOf(d.kwh);
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", "1");
+    focus.setAttribute("cx", cx); focus.setAttribute("cy", cy);
+    focus.setAttribute("fill", d.a ? cRose : cAmber);
+    focus.setAttribute("opacity", "1");
+    tt.innerHTML = `
+      <div class="tt-title"><span>${d.d}</span>${d.a ? '<span class="tt-badge">2σ 异常</span>' : ''}</div>
+      <div class="tt-row"><span>日用电量</span><strong>${d.kwh.toLocaleString()} kWh</strong></div>
+      <div class="tt-row"><span>1min 峰值</span><span>${d.pk.toFixed(3)} kWh</span></div>
+      <div class="tt-row"><span>Z-Score</span><span>${d.z >= 0 ? '+' : ''}${d.z.toFixed(2)}σ</span></div>
+    `;
+    tt.style.left = Math.max(105, Math.min(W - 105, cx)) + "px";
+    tt.style.top = Math.max(70, cy) + "px";
+    tt.classList.add("show");
+  });
+  hit.addEventListener("mouseleave", () => {
+    cross.setAttribute("opacity", "0");
+    focus.setAttribute("opacity", "0");
+    tt.classList.remove("show");
+  });
+}
+
+document.querySelectorAll("#facSwitcher button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#facSwitcher button").forEach(b => {
+      b.classList.remove("active");
+      b.setAttribute("aria-selected", "false");
+    });
+    btn.classList.add("active");
+    btn.setAttribute("aria-selected", "true");
+    renderIndustrialChart(btn.dataset.fac);
+  });
+});
+
+/* 5. Interactive Grid Monthly Chart */
+let currentGridMode = "combo";
+function renderGridChart(mode) {
+  currentGridMode = mode;
+  const box = document.getElementById("gridChartBox");
+  const svg = document.getElementById("gridSvg");
+  const tt = document.getElementById("gridTooltip");
+  const data = GRID_MONTHLY;
+  const W = box.clientWidth || 1000;
+  const H = box.clientHeight || 340;
+  const pad = { t: 18, r: 22, b: 36, l: 64 };
+  const cw = W - pad.l - pad.r;
+  const ch = H - pad.t - pad.b;
+
+  const styles = getComputedStyle(document.documentElement);
+  const cSky = styles.getPropertyValue("--sky").trim();
+  const cTeal = styles.getPropertyValue("--teal").trim();
+  const cAmber = styles.getPropertyValue("--amber").trim();
+  const cGrid = styles.getPropertyValue("--grid-line").trim();
+  const cDim = styles.getPropertyValue("--text-dim").trim();
+
+  const barW = Math.max(4, (cw / data.length) * 0.62);
+  const xOf = i => pad.l + ((i + 0.5) / data.length) * cw;
+
+  let gridHtml = "";
+  let bodyHtml = "";
+
+  if (mode === "combo") {
+    const yMax = Math.max(...data.map(d => d.load)) * 1.12;
+    const yOf = v => pad.t + ch - (v / yMax) * ch;
+    for (let i = 0; i <= 4; i++) {
+      const v = (yMax / 4) * i;
+      const y = yOf(v);
+      gridHtml += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="${cGrid}"/>`;
+      gridHtml += `<text x="${pad.l - 10}" y="${y + 4}" text-anchor="end" fill="${cDim}" font-size="11" font-family="var(--font-mono)">${Math.round(v/1000)} GW</text>`;
+    }
+    const bars = data.map((d, i) => {
+      const x = xOf(i) - barW / 2;
+      const yWind = yOf(d.wind);
+      const hWind = yOf(0) - yWind;
+      const ySol = yOf(d.wind + d.solar);
+      const hSol = yWind - ySol;
+      return `<rect x="${x.toFixed(1)}" y="${yWind.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0,hWind).toFixed(1)}" fill="${cTeal}" fill-opacity="0.72" rx="1.5"/>` +
+             `<rect x="${x.toFixed(1)}" y="${ySol.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0,hSol).toFixed(1)}" fill="${cAmber}" fill-opacity="0.82" rx="1.5"/>`;
+    }).join("");
+    const linePts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.load).toFixed(1)}`).join(" ");
+    bodyHtml = bars + `<polyline points="${linePts}" fill="none" stroke="${cSky}" stroke-width="2.4" stroke-linejoin="round"/>`;
+  } else {
+    const yMax = 55;
+    const yOf = v => pad.t + ch - (v / yMax) * ch;
+    for (let i = 0; i <= 5; i++) {
+      const v = (yMax / 5) * i;
+      const y = yOf(v);
+      gridHtml += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="${cGrid}"/>`;
+      gridHtml += `<text x="${pad.l - 10}" y="${y + 4}" text-anchor="end" fill="${cDim}" font-size="11" font-family="var(--font-mono)">${Math.round(v)}%</text>`;
+    }
+    const pts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.share).toFixed(1)}`).join(" ");
+    const area = `M ${xOf(0).toFixed(1)},${yOf(0).toFixed(1)} L ${pts.replace(/ /g, " L ")} L ${xOf(data.length-1).toFixed(1)},${yOf(0).toFixed(1)} Z`;
+    bodyHtml = `
+      <defs><linearGradient id="renGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${cTeal}" stop-opacity="0.38"/><stop offset="100%" stop-color="${cTeal}" stop-opacity="0.02"/></linearGradient></defs>
+      <path d="${area}" fill="url(#renGrad)"/>
+      <polyline points="${pts}" fill="none" stroke="${cTeal}" stroke-width="2.4" stroke-linejoin="round"/>
+    `;
+  }
+
+  // X ticks (clean yearly ticks without duplicating 2020)
+  data.forEach((d, i) => {
+    if (d.m.endsWith("-01")) {
+      gridHtml += `<text x="${xOf(i)}" y="${H - 10}" text-anchor="middle" fill="${cDim}" font-size="11" font-family="var(--font-mono)">${d.m.slice(0,4)}</text>`;
+    }
+  });
+
+  // Update legend to match active mode
+  const gridLeg = document.getElementById("gridLegend");
+  if (gridLeg) {
+    gridLeg.innerHTML = mode === "combo"
+      ? `<span class="leg-item"><span class="leg-swatch" style="background:var(--sky)"></span>月均电网负荷 (GW)</span>
+         <span class="leg-item"><span class="leg-swatch" style="background:var(--teal)"></span>风电月均出力 (GW)</span>
+         <span class="leg-item"><span class="leg-swatch" style="background:var(--amber)"></span>光伏月均出力 (GW)</span>`
+      : `<span class="leg-item"><span class="leg-swatch" style="background:var(--teal)"></span>风光可再生能源占总负荷比例 (%)</span>`;
+  }
+
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `
+    ${gridHtml}
+    ${bodyHtml}
+    <line id="gridCross" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + ch}" stroke="${cDim}" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>
+    <rect id="gridHit" x="${pad.l}" y="${pad.t}" width="${cw}" height="${ch}" fill="transparent" style="cursor:crosshair"/>
+  `;
+
+  const hit = svg.querySelector("#gridHit");
+  const cross = svg.querySelector("#gridCross");
+  hit.addEventListener("mousemove", e => {
+    const rect = svg.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const idx = Math.max(0, Math.min(data.length - 1, Math.floor(((mx - pad.l) / cw) * data.length)));
+    const d = data[idx];
+    const cx = xOf(idx);
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", "1");
+    tt.innerHTML = `
+      <div class="tt-title"><span>${d.m}</span><span style="color:#34d399">${d.share.toFixed(1)}% 风光</span></div>
+      <div class="tt-row"><span>月均负荷</span><strong>${Math.round(d.load).toLocaleString()} MW</strong></div>
+      <div class="tt-row"><span>峰值负荷</span><span>${Math.round(d.peak).toLocaleString()} MW</span></div>
+      <div class="tt-row"><span>风电 / 光伏</span><span>${Math.round(d.wind).toLocaleString()} / ${Math.round(d.solar).toLocaleString()} MW</span></div>
+    `;
+    tt.style.left = Math.max(110, Math.min(W - 110, cx)) + "px";
+    tt.style.top = "92px";
+    tt.classList.add("show");
+  });
+  hit.addEventListener("mouseleave", () => {
+    cross.setAttribute("opacity", "0");
+    tt.classList.remove("show");
+  });
+}
+
+document.querySelectorAll("#gridMetricSeg button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#gridMetricSeg button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderGridChart(btn.dataset.mode);
+  });
+});
+
+/* 6. Sortable Facility Table */
+let facRows = [...h1.facility_summary];
+let sortKey = "total_kwh";
+let sortAsc = false;
+const maxTotal = Math.max(...facRows.map(r => r.total_kwh));
+
+function renderTable() {
+  facRows.sort((a, b) => {
+    const va = a[sortKey], vb = b[sortKey];
+    if (typeof va === "string") return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    return sortAsc ? va - vb : vb - va;
+  });
+  const tbody = document.querySelector("#facTable tbody");
+  tbody.innerHTML = facRows.map(r => `
+    <tr style="cursor:pointer" data-fac="${r.facility}" title="点击切换上方波形图">
+      <td><span class="fac-name">${r.facility}</span></td>
+      <td>${r.active_days} 天</td>
+      <td>
+        <div class="share-bar-wrap">
+          <span class="mini-bar"><i style="width:${(r.total_kwh / maxTotal * 100).toFixed(1)}%"></i></span>
+          <strong>${r.total_kwh.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</strong>
+        </div>
+      </td>
+      <td>${r.avg_daily_kwh.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+      <td>${r.max_daily_kwh.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+      <td><span class="anom-pill">${r.anomaly_days_2sigma} 天</span></td>
+    </tr>
+  `).join("");
+  tbody.querySelectorAll("tr").forEach(tr => {
+    tr.addEventListener("click", () => {
+      const fac = tr.dataset.fac;
+      document.querySelector(`#facSwitcher button[data-fac="${fac}"]`)?.click();
+      document.getElementById("sec-industrial").scrollIntoView({ behavior: "smooth" });
+    });
+  });
+}
+
+document.querySelectorAll("#facTable th").forEach(th => {
+  th.addEventListener("click", () => {
+    const col = th.dataset.col;
+    if (sortKey === col) sortAsc = !sortAsc;
+    else { sortKey = col; sortAsc = false; }
+    renderTable();
+  });
+});
+
+renderTable();
+renderIndustrialChart(currentFac);
+renderGridChart(currentGridMode);
+window.addEventListener("resize", () => {
+  renderIndustrialChart(currentFac);
+  renderGridChart(currentGridMode);
+});
+</script>
 </body>
 </html>
