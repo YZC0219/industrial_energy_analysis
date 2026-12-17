@@ -63,6 +63,10 @@ data/real/itac_2026/*.xlsx
 data/real/itac_2026/*.part
 data/real/asset_energy/**/*.parquet
 data/real/asset_energy/**/*.part
+bigdata_benchmark/data/*.csv
+bigdata_benchmark/data/*.part
+bigdata_benchmark/output/dwd_1min_parquet/
+bigdata_benchmark/tmp/
 # 大部分 output/ 仍是可重建产物；阶段一真集群验收证据例外，随代码版本留存。
 output/*
 !output/extensions/

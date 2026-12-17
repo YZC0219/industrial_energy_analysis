@@ -1,0 +1,175 @@
+{
+  "run_at_utc": "2026-12-17T00:17:29.410762+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "spark_version": "3.5.1",
+  "spark_master": "local[8]",
+  "driver_memory": "8g",
+  "total_input_mb": 1081.88,
+  "total_input_gb": 1.057,
+  "total_pipeline_seconds": 56.78,
+  "throughput_mb_per_sec": 19.05,
+  "household_1min": {
+    "file": "household_data_1min_singleindex.csv",
+    "csv_size_mb": 850.7,
+    "raw_rows": 2307133,
+    "raw_columns": 71,
+    "selected_meters": 24,
+    "unpivoted_cells": 55371192,
+    "null_cells": 35504339,
+    "negative_cells": 0,
+    "dq_breakdown": {
+      "OK": 19866826,
+      "EXTREME_SPIKE": 3,
+      "FIRST_ROW": 24
+    },
+    "parquet_size_mb": 100.89,
+    "compression_ratio": 8.43,
+    "load_seconds": 4.39,
+    "dwd_parquet_seconds": 37.86,
+    "ads_agg_seconds": 9.76,
+    "facility_summary": [
+      {
+        "facility": "DE_KN_industrial3",
+        "active_days": 600,
+        "total_kwh": 1725768.16,
+        "avg_daily_kwh": 2876.28,
+        "max_daily_kwh": 5455.85,
+        "anomaly_days_2sigma": 9
+      },
+      {
+        "facility": "DE_KN_industrial1",
+        "active_days": 722,
+        "total_kwh": 530491.32,
+        "avg_daily_kwh": 734.75,
+        "max_daily_kwh": 2253.0,
+        "anomaly_days_2sigma": 23
+      },
+      {
+        "facility": "DE_KN_industrial2",
+        "active_days": 593,
+        "total_kwh": 40685.86,
+        "avg_daily_kwh": 68.61,
+        "max_daily_kwh": 150.42,
+        "anomaly_days_2sigma": 3
+      }
+    ]
+  },
+  "grid_60min": {
+    "file": "time_series_60min_singleindex.csv",
+    "resolution": "60min",
+    "csv_size_mb": 124.3,
+    "raw_rows": 50401,
+    "raw_columns": 300,
+    "months_with_de_load": 70,
+    "elapsed_seconds": 1.04,
+    "sample_latest_months": [
+      {
+        "year_month": "2020-05",
+        "records": 744,
+        "avg_load_mw": 48761.8,
+        "peak_load_mw": 65835.0,
+        "avg_solar_mw": 8316.6,
+        "avg_wind_mw": 10201.4
+      },
+      {
+        "year_month": "2020-06",
+        "records": 720,
+        "avg_load_mw": 49519.2,
+        "peak_load_mw": 65841.0,
+        "avg_solar_mw": 7944.4,
+        "avg_wind_mw": 8853.2
+      },
+      {
+        "year_month": "2020-07",
+        "records": 744,
+        "avg_load_mw": 51151.9,
+        "peak_load_mw": 67084.0,
+        "avg_solar_mw": 8445.5,
+        "avg_wind_mw": 9493.0
+      },
+      {
+        "year_month": "2020-08",
+        "records": 744,
+        "avg_load_mw": 50778.5,
+        "peak_load_mw": 68656.0,
+        "avg_solar_mw": 7323.2,
+        "avg_wind_mw": 9116.4
+      },
+      {
+        "year_month": "2020-09",
+        "records": 720,
+        "avg_load_mw": 52600.9,
+        "peak_load_mw": 68303.0,
+        "avg_solar_mw": 6436.8,
+        "avg_wind_mw": 8761.0
+      },
+      {
+        "year_month": "2020-10",
+        "records": 8,
+        "avg_load_mw": 54990.9,
+        "peak_load_mw": 63459.0,
+        "avg_solar_mw": 101.0,
+        "avg_wind_mw": 9937.1
+      }
+    ]
+  },
+  "grid_15min": {
+    "file": "time_series_15min_singleindex.csv",
+    "resolution": "15min",
+    "csv_size_mb": 106.88,
+    "raw_rows": 201604,
+    "raw_columns": 61,
+    "months_with_de_load": 70,
+    "elapsed_seconds": 0.86,
+    "sample_latest_months": [
+      {
+        "year_month": "2020-05",
+        "records": 2976,
+        "avg_load_mw": 48761.8,
+        "peak_load_mw": 66288.4,
+        "avg_solar_mw": 8316.7,
+        "avg_wind_mw": 10201.4
+      },
+      {
+        "year_month": "2020-06",
+        "records": 2880,
+        "avg_load_mw": 49519.2,
+        "peak_load_mw": 66236.2,
+        "avg_solar_mw": 7944.4,
+        "avg_wind_mw": 8853.1
+      },
+      {
+        "year_month": "2020-07",
+        "records": 2976,
+        "avg_load_mw": 51152.0,
+        "peak_load_mw": 67484.4,
+        "avg_solar_mw": 8445.5,
+        "avg_wind_mw": 9492.9
+      },
+      {
+        "year_month": "2020-08",
+        "records": 2976,
+        "avg_load_mw": 50778.5,
+        "peak_load_mw": 69078.6,
+        "avg_solar_mw": 7323.2,
+        "avg_wind_mw": 9116.4
+      },
+      {
+        "year_month": "2020-09",
+        "records": 2880,
+        "avg_load_mw": 52600.9,
+        "peak_load_mw": 68951.1,
+        "avg_solar_mw": 6436.8,
+        "avg_wind_mw": 8761.0
+      },
+      {
+        "year_month": "2020-10",
+        "records": 32,
+        "avg_load_mw": 55298.3,
+        "peak_load_mw": 63835.8,
+        "avg_solar_mw": 111.5,
+        "avg_wind_mw": 9845.0
+      }
+    ]
+  }
+}
