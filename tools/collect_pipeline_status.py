@@ -35,7 +35,7 @@ def query(database, sql):
     return result.stdout.strip()
 
 
-def collect(folder=None):
+def collect(folder=None, persist=True):
     folder = Path(folder or os.getenv('ENERGY_OUTPUT_DIR', ROOT / 'output')).resolve()
     snapshot = {'checked_at': datetime.now(timezone.utc).isoformat(),
                 'available': False, 'runs': [], 'schedule': {}}
@@ -50,6 +50,8 @@ def collect(folder=None):
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         # No raw command output, environment, SQL errors or credentials are published.
         snapshot.update(available=False, runs=[], schedule={}, error='metadata_unavailable')
+    if not persist:
+        return snapshot
     folder.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix='pipeline-', suffix='.tmp', dir=folder)
     try:

@@ -70,22 +70,32 @@ python src/import_mysql.py --init --full --run-analysis --user root --password �
 python src/make_report.py
 ```
 
-打开 `output/report.html` 查看报告。`--init --full` 用于首次建库；后续增量装载运行 `python src/import_mysql.py`。连接配置见[完整说明](docs/项目完整说明.md)。
+`--init --full` 用于首次建库；后续增量装载运行 `python src/import_mysql.py`。连接配置见[完整说明](docs/项目完整说明.md)。
 
-<details>
-<summary><strong>诊断工作台 · 异常证据与处置反馈</strong></summary>
-
-已有分析输出时：
+### 可视化：一条命令启动全部视图
 
 ```powershell
-python -m uvicorn src.api:app --host 127.0.0.1 --port 8010
+start_viz.cmd
 ```
 
-访问 <http://127.0.0.1:8010/diagnostics>。支持异常筛选、证据问答、人工处置和追加历史。模型配置需设置进程环境变量；未配置时使用证据检索模式。本地入口尚无身份认证，人工反馈不自动成为已验证训练标签。
+或不用脚本：`python -m uvicorn src.api:app --host 127.0.0.1 --port 8010`。服务起来后打开 <http://127.0.0.1:8010/>，入口页列出报告、数据大屏、操作台、运行看板、数据探索；各页面顶栏也能互相跳转。
 
-运行看板位于 <http://127.0.0.1:8010/pipeline>，展示批次步骤、启动延迟、逐字段对账和报告文件时间。使用 `python -m tools.collect_pipeline_status --serve` 可启动看板并持续只读采集；已有 API 服务时单独运行 `python -m tools.collect_pipeline_status --interval 60`。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
+| 地址 | 内容 |
+|---|---|
+| `/` | 可视化入口（数据源 / 报告 / 模型状态一览） |
+| `/report` | 分析报告；页内可切「数据大屏」「操作台」 |
+| `/diagnostics` | 诊断工作台：异常筛选、证据问答、人工处置 |
+| `/pipeline` | 管道运行看板：批次步骤、启动延迟、逐字段对账 |
+| `/data-explorer` | 导入 JSON / XML / CSV 自动出图，可存回 MySQL |
 
-GitHub Pages 展示静态报告；问答与反馈需要运行 API。详见[工作台说明](docs/智能诊断工作台.md)。
+报告也直接放在了 `output/report.html`，可离线打开；但「操作台」要同源嵌入诊断页，必须从 8010 访问。
+
+<details>
+<summary><strong>单独运行各部分</strong></summary>
+
+诊断工作台与运行看板都挂在同一个服务上，`start_viz.cmd` 会一并带起。若需要后台持续采集管道状态，可另开进程运行 `python -m tools.collect_pipeline_status --serve`；不运行也可以——看板打开时会自行按需采集。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
+
+模型配置需设置进程环境变量或 `.env`；未配置时使用证据检索模式。本地入口尚无身份认证，人工反馈不自动成为已验证训练标签。GitHub Pages 只托管静态报告；问答与反馈需要本机服务。详见[工作台说明](docs/智能诊断工作台.md)。
 
 </details>
 

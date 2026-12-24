@@ -1,19 +1,17 @@
 """Analytics facade and diagnostic feedback over reproducible outputs."""
 from __future__ import annotations
 
-import csv
-import math
-import os
-from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from governance.catalog import catalog as semantic_catalog, query as semantic_query, metric as semantic_metric
-from governance.catalog import UnsupportedFilter
-from governance.consumers import read_artifact, daily_totals
+from fastapi import FastAPI, HTTPException
+from apps.api.dependencies import ROOT, business_date, generated_at, number, output_dir, read_csv
+from apps.api.routers import anomalies as anomaly_routes, metrics as metric_routes, reports, semantic
 
-ROOT = Path(__file__).resolve().parents[1]
+# Preserve the existing Python handler imports alongside src.api:app.
+from apps.api.routers.anomalies import anomalies
+from apps.api.routers.metrics import metrics
+from apps.api.routers.reports import report_page, report_summary
+from apps.api.routers.semantic import get_semantic_catalog, get_semantic_metric, get_semantic_query
 
 app = FastAPI(
     title="Industrial Energy Analysis API",
@@ -24,94 +22,13 @@ app = FastAPI(
     ),
 )
 
+from governance.mysql_source import enabled as mysql_enabled
+from src.diagnostics import model_status
 from src.diagnostics import router as diagnostics_router
 app.include_router(diagnostics_router)
 from src.pipeline_dashboard import router as pipeline_router
 app.include_router(pipeline_router)
-
-
-@app.get("/api/v1/semantic/catalog", tags=["语义层"])
-def get_semantic_catalog():
-    return semantic_catalog()
-
-
-@app.get("/api/v1/semantic/queries/{query_id}", tags=["语义层"])
-def get_semantic_query(query_id: str):
-    try:
-        return semantic_query(query_id, output_dir())
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="未知指标查询") from exc
-    except (OSError, ValueError, csv.Error) as exc:
-        raise HTTPException(status_code=503, detail="指标产物缺失或无效") from exc
-
-
-@app.get("/api/v1/semantic/metrics/{metric_id}", tags=["语义层"])
-def get_semantic_metric(metric_id: str, date_from: date | None = None,
-                        date_to: date | None = None, workshop_code: str | None = None):
-    if date_from and date_to and date_from > date_to:
-        raise HTTPException(status_code=422, detail="起始日期晚于结束日期")
-    try:
-        return semantic_metric(metric_id, output_dir(), date_from, date_to, workshop_code)
-    except UnsupportedFilter as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except KeyError as exc:
-        if exc.args[0] == metric_id:
-            raise HTTPException(status_code=404, detail="未知指标") from exc
-        raise HTTPException(status_code=503, detail="指标产物字段缺失") from exc
-    except (OSError, ValueError, csv.Error) as exc:
-        raise HTTPException(status_code=503, detail="指标产物缺失或无效") from exc
-
-
-def output_dir() -> Path:
-    """Resolve per-request to support isolated deployments and test fixtures."""
-    return Path(os.getenv("ENERGY_OUTPUT_DIR", ROOT / "output")).resolve()
-
-
-def read_csv(filename: str) -> list[dict[str, str]]:
-    try:
-        return read_artifact(filename, output_dir())
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=f"分析产物缺失：{filename}。请先运行数据仓库分析任务。",
-        ) from exc
-    except (ValueError, KeyError) as exc:
-        raise HTTPException(status_code=503, detail=f"分析产物字段缺失或无效：{filename}") from exc
-    except (OSError, csv.Error, UnicodeError) as exc:
-        raise HTTPException(status_code=503, detail=f"无法读取分析产物：{filename}") from exc
-
-
-def number(row: dict[str, str], key: str) -> float:
-    try:
-        value = float(row[key])
-        if not math.isfinite(value):
-            raise ValueError("non-finite number")
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail=f"产物字段 {key} 缺失或无效") from exc
-    return value
-
-
-def business_date(row: dict[str, str], key: str, *, monthly: bool = False) -> str:
-    value = row.get(key, "")
-    candidate = f"{value}-01" if monthly else value
-    try:
-        parsed = date.fromisoformat(candidate)
-        if parsed.isoformat() != candidate:
-            raise ValueError("non-canonical date")
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail=f"产物字段 {key} 缺失或无效") from exc
-    return candidate
-
-
-def generated_at(filenames: list[str]) -> str | None:
-    from governance.mysql_source import enabled
-    if enabled():
-        return None
-    paths = [output_dir() / filename for filename in filenames]
-    if not all(path.is_file() for path in paths):
-        return None
-    timestamp = max(path.stat().st_mtime for path in paths)
-    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+app.include_router(semantic.router)
 
 
 @app.get("/health", tags=["运行状态"])
@@ -131,126 +48,143 @@ def health() -> dict[str, Any]:
     return {"status": "degraded" if missing else "ok", "missing_artifacts": missing}
 
 
-@app.get("/api/v1/metrics", tags=["指标"])
-def metrics(
-    date_from: date | None = Query(default=None, description="包含的起始业务日期"),
-    date_to: date | None = Query(default=None, description="包含的结束业务日期"),
-    workshop_code: str | None = Query(default=None, min_length=1, max_length=16),
-) -> dict[str, Any]:
-    if date_from and date_to and date_from > date_to:
-        raise HTTPException(status_code=422, detail="date_from 不能晚于 date_to")
-    rows = read_csv("Q28_各车间日度能耗与产量.csv")
-    try:
-        totals = daily_totals(rows, date_from, date_to, workshop_code)
-    except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(status_code=503, detail="车间日指标产物缺失或无效") from exc
-    selected = totals["rows"]
-    dates = {row["日期"] for row in selected if row.get("日期")}
-    return {
-        "filters": {"date_from": date_from, "date_to": date_to,
-                    "workshop_code": workshop_code},
-        "record_days": len(dates),
-        "workshop_days": len(selected),
-        "workshops": len({row.get("车间编码") for row in selected if row.get("车间编码")}),
-        "tce": round(totals["total_energy_tce"], 4),
-        "cost_yuan": round(totals["total_cost_yuan"], 2),
-        "co2_t": round(totals["total_carbon_tco2"], 3),
-        "data_as_of": max(dates) if dates else None,
-        "generated_at": generated_at(["Q28_各车间日度能耗与产量.csv"]),
-    }
+app.include_router(metric_routes.router)
+app.include_router(anomaly_routes.router)
+app.include_router(reports.router)
 
 
-@app.get("/api/v1/anomalies", tags=["异常"])
-def anomalies(
-    date_from: date | None = Query(default=None, description="包含的起始日期；月度告警按月首日筛选"),
-    date_to: date | None = Query(default=None, description="包含的结束日期；月度告警按月首日筛选"),
-    workshop_code: str | None = Query(default=None, min_length=1, max_length=16),
-    limit: int = Query(default=100, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0),
-) -> dict[str, Any]:
-    if date_from and date_to and date_from > date_to:
-        raise HTTPException(status_code=422, detail="date_from 不能晚于 date_to")
-    code_by_name = {
-        row.get("车间编码", ""): row.get("车间", "")
-        for row in read_csv("Q03_各车间综合能耗排名.csv")
-    }
-    workshop_codes = {name: code for code, name in code_by_name.items() if code and name}
-    items: list[dict[str, Any]] = []
-    for row in read_csv("Q16_单耗异常日检测_2sigma.csv"):
-        code = row.get("车间编码") or workshop_codes.get(row.get("车间", ""))
-        items.append({
-            "event_date": business_date(row, "日期"), "period": "day", "workshop_code": code,
-            "workshop": row.get("车间"), "alert_type": "unit_energy_2sigma",
-            "metric": "单位产品能耗", "value": number(row, "单位产品能耗_kgce"),
-            "expected": number(row, "车间均值"), "z_score": number(row, "Z值"),
-            "evidence_source": "Q16_单耗异常日检测_2sigma.csv",
-        })
-    for row in read_csv("Q22_能耗突增预警_环比超25pct.csv"):
-        event_date = business_date(row, "年月", monthly=True)
-        items.append({
-            "event_date": event_date, "period": "month",
-            "workshop_code": workshop_codes.get(row.get("车间", "")),
-            "workshop": row.get("车间"), "alert_type": "monthly_energy_mom",
-            "metric": "月度能耗环比", "value": number(row, "环比_pct"),
-            "expected": 25.0, "z_score": None,
-            "evidence_source": "Q22_能耗突增预警_环比超25pct.csv",
-        })
-    selected = []
-    for item in items:
-        event_date = item["event_date"] or ""
-        if date_from and event_date < date_from.isoformat():
-            continue
-        if date_to and event_date > date_to.isoformat():
-            continue
-        if workshop_code and item["workshop_code"] != workshop_code:
-            continue
-        selected.append(item)
-    selected.sort(key=lambda item: (item["event_date"] or "", item["alert_type"],
-                                    item["workshop"] or ""), reverse=True)
-    return {"total": len(selected), "offset": offset, "limit": limit,
-            "items": selected[offset:offset + limit],
-            "generated_at": generated_at([
-                "Q03_各车间综合能耗排名.csv", "Q16_单耗异常日检测_2sigma.csv",
-                "Q22_能耗突增预警_环比超25pct.csv",
-            ])}
+ENTRY_PAGE = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>能迹 · 可视化入口</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* 设计基调: 工业仪表盘的纸面感 — 暖白底、墨绿主色、细网格、等宽数字 */
+:root{
+  --bg:#f6f7f4; --surface:#ffffff; --surface-2:#eef1ec;
+  --ink:#16261f; --ink-2:#5a6b62; --line:#dde4dd; --line-strong:#c3cfc5;
+  --accent:#1f5e46; --accent-soft:#e3efe8; --warm:#b8763a;
+  --r:14px;
+  --font-body:"Noto Sans SC",ui-sans-serif,system-ui,"Microsoft YaHei",sans-serif;
+  --font-display:"Space Grotesk","Noto Sans SC",ui-sans-serif,system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f1714; --surface:#17211d; --surface-2:#1d2a25;
+    --ink:#e8efe9; --ink-2:#96a89e; --line:#27352f; --line-strong:#3a4c44;
+    --accent:#79cfa9; --accent-soft:#1b3229; --warm:#d69a68; color-scheme:dark}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--font-body);
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:44px 44px;background-position:-1px -1px}
+body::before{content:"";position:fixed;inset:0;background:radial-gradient(120% 70% at 50% 0%,transparent 40%,var(--bg) 100%);pointer-events:none}
+main{position:relative;max-width:1120px;margin:auto;padding:64px 28px 48px}
+.eyebrow{display:flex;align-items:center;gap:10px;font:500 11px/1 var(--font-display);letter-spacing:.22em;
+  text-transform:uppercase;color:var(--ink-2);margin:0 0 18px}
+.eyebrow i{width:22px;height:1px;background:var(--line-strong);display:inline-block}
+h1{font:600 clamp(30px,4.4vw,46px)/1.15 var(--font-display);margin:0 0 12px;letter-spacing:-.02em;text-wrap:balance}
+.lede{color:var(--ink-2);margin:0;max-width:54ch;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:0;margin:28px 0 34px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface);overflow:hidden}
+.meta div{flex:1 1 150px;padding:12px 18px;border-right:1px solid var(--line)}
+.meta div:last-child{border-right:0}
+.meta dt{font-size:11px;color:var(--ink-2);letter-spacing:.06em;margin:0 0 3px}
+.meta dd{margin:0;font:600 14px/1.4 var(--font-display);font-variant-numeric:tabular-nums}
+.meta dd.ok{color:var(--accent)}
+.meta dd.warn{color:var(--warm)}
+
+.primary{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--line-strong);
+  border-radius:var(--r);background:var(--surface);overflow:hidden;box-shadow:0 1px 0 var(--line),0 18px 40px -32px #16261f55}
+.primary-head{display:flex;align-items:baseline;gap:14px;padding:22px 26px 0}
+h2{font:600 19px/1.3 var(--font-display);margin:0;letter-spacing:-.01em}
+.primary-head p{margin:0;font-size:13px;color:var(--ink-2)}
+.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:22px 18px 18px;gap:12px}
+a.view{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border-radius:10px;
+  border:1px solid var(--line);background:var(--surface-2);color:inherit;text-decoration:none;
+  min-width:0;transition:border-color .18s,background .18s}
+a.view:hover,a.view:focus-visible{border-color:var(--accent);background:var(--accent-soft);outline:none}
+a.view b{font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+a.view b::after{content:"↗";font-size:12px;color:var(--ink-2);opacity:0;transition:opacity .15s}
+a.view:hover b::after,a.view:focus-visible b::after{opacity:1}
+a.view span{font-size:12.5px;color:var(--ink-2);line-height:1.55}
+a.view small{font:500 10px/1 var(--font-display);letter-spacing:.14em;color:var(--accent);margin-top:auto;padding-top:8px}
+
+.secondary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+a.tile{display:flex;flex-direction:column;gap:8px;padding:18px 20px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:inherit;text-decoration:none;min-width:0;transition:border-color .18s,transform .18s}
+a.tile:hover,a.tile:focus-visible{border-color:var(--accent);transform:translateY(-2px);outline:none}
+a.tile h3{font:600 15px/1.35 var(--font-display);margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}
+a.tile h3::after{content:"↗";font-size:12px;color:var(--ink-2)}
+a.tile p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.55}
+a.tile .tag{align-self:flex-start;font:500 10px/1 var(--font-display);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:4px 8px}
+
+footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:38px;padding-top:18px;
+  border-top:1px solid var(--line);font-size:12px;color:var(--ink-2)}
+footer code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;color:var(--ink)}
+@media (max-width:820px){
+  main{padding:44px 20px 36px}
+  .views,.secondary{grid-template-columns:minmax(0,1fr)}
+  .meta div{flex:1 1 100%;border-right:0;border-bottom:1px solid var(--line)}
+  .meta div:last-child{border-bottom:0}
+  .primary-head{flex-direction:column;gap:6px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<p class="eyebrow"><i></i>EnergyTrace / 可视化</p>
+<h1>能迹 · 可视化入口</h1>
+<p class="lede">一个本机服务承载全部视图。能耗分析页内含报告、数据大屏、操作台三块，顶栏随时切换，共用同一份分析产物。</p>
+<dl class="meta">
+  <div><dt>数据源</dt><dd>__DATA_SOURCE__</dd></div>
+  <div><dt>报告产物</dt><dd class="__REPORT_CLASS__">__REPORT_STATE__</dd></div>
+  <div><dt>诊断模型</dt><dd>__MODEL_STATE__</dd></div>
+  <div><dt>本机端口</dt><dd>__PORT__</dd></div>
+</dl>
+
+<section class="primary" aria-labelledby="g-main">
+  <div class="primary-head">
+    <h2 id="g-main">能耗分析</h2>
+    <p>同一页面内的三个视图 · 共用筛选与数据</p>
+  </div>
+  <div class="views">
+    <a class="view" href="/report"><b>报告</b><span>能源总览、车间排名、冷暖与产能关联；正文数字逐条标注口径。</span><small>01 / REPORT</small></a>
+    <a class="view" href="/report?view=dash"><b>数据大屏</b><span>按车间、能源品种、日期区间联动的驾驶舱视图。</span><small>02 / DASHBOARD</small></a>
+    <a class="view" href="/report?view=ops"><b>操作台</b><span>异常清单、证据详情、受控问答与处置反馈，每次判断留痕。</span><small>03 / CONSOLE</small></a>
+  </div>
+</section>
+
+<div class="secondary">
+  <a class="tile" href="/pipeline"><span class="tag">运行</span><h3>运行看板</h3><p>最近一次数据管道批次、各环节是否跟上、环境检查与启动延迟。</p></a>
+  <a class="tile" href="/data-explorer"><span class="tag">数据</span><h3>数据探索</h3><p>导入 JSON / XML / CSV，自动识别字段并生成图表，可存回 MySQL。</p></a>
+  <a class="tile" href="/docs"><span class="tag">接口</span><h3>接口文档</h3><p>OpenAPI：语义层指标、异常、报告摘要与诊断接口。</p></a>
+</div>
+
+<footer>
+  <span>入口由 <code>start_viz.cmd</code> 启动；关闭命令窗口即停止服务。</span>
+  <span>GitHub Pages 只托管静态报告，问答与反馈需要本机服务。</span>
+</footer>
+</main></body></html>
+"""
 
 
-@app.get("/api/v1/report-summary", tags=["报告"])
-def report_summary() -> dict[str, Any]:
-    totals_rows = read_csv("Q01_能源消费总览.csv")
-    totals_ex_rows = read_csv("Q02_剔除公用工程后的能耗总览.csv")
-    if not totals_rows or not totals_ex_rows:
-        raise HTTPException(status_code=503, detail="总览查询结果为空")
-    totals, totals_ex = totals_rows[0], totals_ex_rows[0]
-    workshops = read_csv("Q03_各车间综合能耗排名.csv")
-    daily = read_csv("Q28_各车间日度能耗与产量.csv")
-    dates = [business_date(row, "日期") for row in daily]
-    return {
-        "totals": {
-            "days": int(number(totals, "统计天数")),
-            "workshops": int(number(totals, "车间数")),
-            "energy_types": int(number(totals, "能源品种数")),
-            "tce": number(totals, "综合能耗_tce"),
-            "tce_excluding_utility": number(totals_ex, "综合能耗_tce"),
-            "cost_yuan": number(totals, "能源费用_元"),
-            "co2_t": number(totals, "碳排放_tCO2"),
-        },
-        "top_workshops": [{
-            "workshop_code": row.get("车间编码"), "workshop": row.get("车间"),
-            "tce": number(row, "综合能耗_tce"),
-            "cost_yuan": number(row, "能源费用_元"),
-            "co2_t": number(row, "碳排放_tCO2"),
-        } for row in workshops[:5]],
-        "anomaly_count": len(read_csv("Q16_单耗异常日检测_2sigma.csv")),
-        "monthly_spike_count": len(read_csv("Q22_能耗突增预警_环比超25pct.csv")),
-        "data_range": {"from": min(dates) if dates else None,
-                       "to": max(dates) if dates else None},
-        "generated_at": generated_at([
-            "Q01_能源消费总览.csv", "Q02_剔除公用工程后的能耗总览.csv",
-            "Q03_各车间综合能耗排名.csv", "Q16_单耗异常日检测_2sigma.csv",
-            "Q22_能耗突增预警_环比超25pct.csv", "Q28_各车间日度能耗与产量.csv",
-        ]),
-    }
+@app.get("/", include_in_schema=False)
+def index():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(entry_page(), headers={"Cache-Control": "no-store"})
+
+
+def entry_page():
+    data_source = "MySQL" if mysql_enabled() else "分析快照 CSV"
+    has_report = (output_dir() / "report.html").is_file()
+    model_state = "离线规则" if model_status()["state"] == "offline" else "在线模型"
+    return (ENTRY_PAGE.replace("__DATA_SOURCE__", data_source)
+            .replace("__REPORT_STATE__", "已生成" if has_report else "缺失")
+            .replace("__REPORT_CLASS__", "ok" if has_report else "warn")
+            .replace("__MODEL_STATE__", model_state)
+            .replace("__PORT__", "8010"))
 
 
 @app.get("/data-explorer", include_in_schema=False)
@@ -259,14 +193,7 @@ def data_explorer():
     return FileResponse(ROOT / "src" / "data_explorer.html")
 
 
-@app.get("/report", include_in_schema=False)
-def report_page():
-    """Serve the built report so 操作台 can same-origin embed /diagnostics."""
-    from fastapi.responses import FileResponse
-    path = output_dir() / "report.html"
-    if not path.is_file():
-        raise HTTPException(status_code=503, detail="报告尚未生成：请先运行 python src/make_report.py")
-    return FileResponse(path, headers={"Cache-Control": "no-store"})
+app.include_router(reports.page_router)
 
 from src.document_store import router as document_router
 app.include_router(document_router)

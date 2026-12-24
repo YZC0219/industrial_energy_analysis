@@ -538,7 +538,7 @@ td:first-child{color:var(--ink)}
 <a class="skip-link" href="#energy-overview">跳到能耗概览</a>
 <header class="site-header"><div class="site-header-in">
   <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M16 46H25L38 31H26L39 16H48" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="3" fill="currentColor"/><circle cx="48" cy="16" r="4" fill="currentColor"/></svg></span><span>能迹<small>ENERGYTRACE</small></span></a>
-  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
+  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
 </div></header>
 <aside class="report-rail" aria-label="分析导航">
   <p class="rail-label">工作空间</p>
@@ -565,6 +565,10 @@ td:first-child{color:var(--ink)}
   document.querySelectorAll('.site-nav a,.skip-link').forEach(link => link.addEventListener('click', () => {
     if (root.classList.contains('dash-mode') || root.classList.contains('ops-mode')) document.querySelector('[data-view="report"]').click();
   }));
+  // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
+  if (location.protocol !== 'file:') {
+    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => { link.hidden = false; });
+  }
   system.addEventListener('change', sync);
   sync();
 })();
@@ -3873,6 +3877,17 @@ function initViewSwitch(){
     });
     frame.addEventListener("error", function(){ showOpsFallback("local"); });
   }
+  // 入口页可以直接落到某个视图: /report?view=dash|ops|report。
+  // 先落到报告视图, 等图表渲染完再切, 否则切过去的视图按空的 DOM 尺寸布局。
+  window.applyReportView = function(){
+    var wanted = new URLSearchParams(location.search).get("view");
+    if (wanted === "dash" || wanted === "ops") {
+      // 报告布局脚本首屏会把视图踢回"报告", 这里是它唯一该让路的一刻。
+      window.__reportViewKept = true;
+      setView(wanted);
+    }
+    window.addEventListener("hashchange", function(){ setView(wanted === "dash" || wanted === "ops" ? wanted : "report"); });
+  };
 }
 
 function initRecentEvidence(){
@@ -3944,6 +3959,7 @@ function initRecentEvidence(){
   try { initRecentEvidence(); } catch (e) { console.error("最近阶段证据渲染失败:", e); }
   try { initStatic(); } catch (e) { console.error("静态内容渲染失败:", e); }
   renderAll(true);
+  try { if (window.applyReportView) window.applyReportView(); } catch (e) { console.error("指定视图打开失败:", e); }
 })();
 
 var raf = null;

@@ -164,6 +164,19 @@ def test_collector_failure_publishes_unavailable_without_raw_errors(folder, monk
     assert 'private-password' not in (folder / 'pipeline_status.json').read_text(encoding='utf-8')
 
 
+def test_refresh_pulls_when_snapshot_is_stale_and_backs_off(folder, monkeypatch):
+    from src import pipeline_dashboard as module
+    calls = []
+    monkeypatch.setattr(collector, 'collect', lambda persist=True: calls.append(persist) or
+                        {'checked_at': datetime.now(timezone.utc).isoformat(), 'available': False,
+                         'runs': [], 'schedule': {}})
+    monkeypatch.setattr(module, '_last_pull_attempt', None)
+    client = TestClient(app)
+    client.get('/api/v1/pipeline?refresh=1')
+    client.get('/api/v1/pipeline?refresh=1')
+    assert calls == [False]
+
+
 def test_collector_projects_read_only_metadata(folder, monkeypatch):
     calls = []
     def query(database, sql):

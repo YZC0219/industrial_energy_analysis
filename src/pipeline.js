@@ -42,7 +42,7 @@ let loading = false;
 async function refresh() {
   if(loading) return; loading = true; $('refresh').disabled = true;
   try {
-    const response = await fetch('/api/v1/pipeline',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const response = await fetch('/api/v1/pipeline?refresh=1',{cache:'no-store',signal:AbortSignal.timeout(15000)});
     if(!response.ok) throw new Error('无法读取运行记录');
     const data = await response.json(); render(data); $('error').hidden = true;
   } catch(error) {
