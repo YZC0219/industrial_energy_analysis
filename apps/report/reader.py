@@ -11,6 +11,8 @@ def read(directory, name: str, queries):
         raise SystemExit(f"[错误] 找不到 {name}, 请先执行: python src/import_mysql.py --run-analysis")
     if name in queries.values():
         from governance.consumers import read_artifact
+        if name in (queries.get(k) for k in ("unit_month", "unit_yoy", "standby", "alerts")):
+            return read_artifact(name, directory, report_workshop_code=True)
         return read_artifact(name, directory)
     with open(path, encoding="utf-8-sig", newline="") as f:
         return [

@@ -1,5 +1,6 @@
 """Assemble the ordered report payload using the caller's snapshot readers."""
 from apps.report.compatibility import LEGACY, checked_reader
+from apps.report.workshops import Workshops
 from domain.energy import report_metrics as metrics
 from domain.energy.report_metrics import f, opt
 
@@ -27,6 +28,9 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     out["recent_evidence"] = recent_evidence()
 
     # ---- Q03 车间排名 ----
+    roster = sorted(read(queries["workshops"]), key=lambda row: -f(row["综合能耗_tce"]))
+    daily = read(queries["daily_ws"])
+    workshops = Workshops(roster, daily)
     out["workshops"] = [
         {
             "code": r["车间编码"],
@@ -40,7 +44,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             # 动力站属公用工程, 其蒸汽被其他车间二次消费, 全厂口径会重复计入
             "utility": r["工序"] == "公用工程",
         }
-        for r in read(queries["workshops"])
+        for r in workshops.rows(roster)
     ]
 
     # ---- Q04 能源结构双口径 ----
@@ -72,26 +76,28 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
         }
         for r in read(queries["monthly"])
     ]
-    prod, growth = metrics.production_growth(read(queries["unit_month"]))
+    prod, growth = metrics.production_growth(workshops.rows(read(queries["unit_month"])))
 
     # ---- Q08 单耗同比 ----
-    out["unit_yoy"] = [
+    units = [
         {
+            "code": r["车间编码"],
             "name": r["车间"],
             "y2024": f(r["单耗2024"]),
             "y2025": f(r["单耗2025"]),
             "pct": f(r["单耗同比_pct"]),
         }
-        for r in read(queries["unit_yoy"])
+        for r in workshops.rows(read(queries["unit_yoy"]), unique=True)
     ]
+    out["unit_yoy"] = [{k: v for k, v in u.items() if k != "code"} for u in units]
 
     # ---- 增速差图: 同一批车间、同一单位(%), 产量同比 vs 单耗同比 ----
     out["deco"] = [
-        {"name": u["name"], "a": growth.get(u["name"], 0.0), "b": u["pct"]}
-        for u in out["unit_yoy"]
-        if u["name"] in growth
+        {"name": u["name"], "a": growth[u["code"]], "b": u["pct"]}
+        for u in units
+        if u["code"] in growth
     ]
-    out.update(metrics.savings(out["unit_yoy"], prod, out["totals"], out["monthly"]))
+    out.update(metrics.savings(units, prod, out["totals"], out["monthly"]))
 
     # ---- Q11/Q12 气温 ----
     out["temp_bins"] = [
@@ -122,7 +128,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "pct": f(r["待机占比_pct"]),
             "waste": f(r["待机浪费_元"]),
         }
-        for r in read(queries["standby"])
+        for r in workshops.rows(read(queries["standby"]), unique=True)
         if f(r["停产天数"]) > 0
     ]
     standby.sort(key=lambda r: r["tce"], reverse=True)
@@ -152,11 +158,11 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "prev": f(r["上月能耗_tce"]),
             "mom": f(r["环比_pct"]),
         }
-        for r in read(queries["alerts"])
+        for r in workshops.rows(read(queries["alerts"]))
     ]
 
-    out["unit_series"] = metrics.unit_series(read(queries["unit_series"]))
-    out["baseline"] = metrics.baseline(read(queries["baseline"]))
+    out["unit_series"] = metrics.unit_series(workshops.rows(read(queries["unit_series"])))
+    out["baseline"] = metrics.baseline(workshops.rows(read(queries["baseline"])))
 
     # ---- Q26 三法对比(逐车间一行) ----
     out["cmp"] = [
@@ -186,10 +192,10 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "s_raw": f(r["未白化最大S"]),
             "s_white": f(r["白化最大S"]),
         }
-        for r in read(queries["cmp"])
+        for r in workshops.rows(read(queries["cmp"]), unique=True)
     ]
 
-    out["cusum"] = metrics.cusum(read(queries["cusum"]))
+    out["cusum"] = metrics.cusum(workshops.rows(read(queries["cusum"])))
 
     # ---- Q28/Q29 前端动态筛选用的两套序列 ----
     # #14 日期/车间筛选: 页面要在浏览器里按「日期区间 × 车间 × 日型」重算上面的图。
@@ -225,7 +231,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "cost": f(r["费用_元"]),
             "co2": f(r["碳排放_tCO2"]),
         }
-        for r in read(queries["energy_daily"])
+        for r in workshops.rows(read(queries["energy_daily"]))
     ]
     # 前端渲染图例/表头要用的两张查找表, 与立方体分开传, 避免逐行重复
     out["ws_meta"] = ws_meta
@@ -253,7 +259,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             # 折成 0 会让"停产日单耗=0"混进均值, 把筛选后的单耗算低。
             "ue": opt(r["单位产品能耗_kgce"]),
         }
-        for r in read(queries["daily_ws"])
+        for r in workshops.rows(daily)
     ]
 
     # 前端筛选栏的区间锚点。取数据里的首末日, 而不是"报告生成日" ——

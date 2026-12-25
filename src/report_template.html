@@ -549,7 +549,7 @@ td:first-child{color:var(--ink)}
     <button type="button" data-report-panel="anomaly" aria-pressed="false"><span class="rail-icon" aria-hidden="true">⌁</span>异常诊断<span class="rail-index">04</span></button>
     <button type="button" data-report-panel="evidence" aria-pressed="false"><span class="rail-icon" aria-hidden="true">▧</span>方法与证据<span class="rail-index">05</span></button>
   </nav>
-  <div class="rail-about"><span class="rail-status"><i aria-hidden="true"></i>数据快照 · 已载入</span><b>2024 — 2025</b><p>8 个车间 / 6 类能源<br>模拟数据 · 731 天</p><a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/README.md" target="_blank" rel="noopener">数据说明 ↗</a></div>
+  <div class="rail-about"><span class="rail-status"><i aria-hidden="true"></i>数据快照 · 已载入</span><b>2024 — 2025</b><p><span data-fill="ws-count"></span> 个车间 / 6 类能源<br>模拟数据 · 731 天</p><a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/README.md" target="_blank" rel="noopener">数据说明 ↗</a></div>
 </aside>
 <script>
 (() => {
@@ -621,7 +621,7 @@ td:first-child{color:var(--ink)}
       <li>数据来源 <b>模拟数据（随机种子 20240918，可复现）</b> · <a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/raw_energy_data.csv" target="_blank" rel="noopener">查看原始 CSV ↗</a></li>
       <li>折标煤系数 <b>GB/T 2589-2020 当量值</b></li>
       <li>电力碳排因子 <b>0.5703 kgCO₂/kWh</b></li>
-      <li>口径 <b>W07 动力站属公用工程，全厂口径存在重复计算</b></li>
+      <li>口径 <b>公用工程范围：<span data-fill="utilities"></span></b></li>
     </ul>
   </header>
 
@@ -634,13 +634,13 @@ td:first-child{color:var(--ink)}
     <div class="kpis" id="kpis"></div>
     <div class="note" id="tce-ex-wrap">
       <span class="mark"></span>
-      <div><b>口径提示：</b>动力站（W07）产出蒸汽供其他车间二次消费，计入全厂会重复计算一次。剔除公用工程后的真实用能口径为 <b data-fill="tce_ex">—</b> tce，相当于全厂口径的 <b data-fill="tce_ex-pct"></b>——下面凡涉及单耗的分析一律用剔除口径。</div>
+      <div><b>口径提示：</b>公用工程（<span data-fill="utilities"></span>）的二次能源可能重复计入全厂能耗。剔除公用工程后的真实用能口径为 <b data-fill="tce_ex">—</b> tce，相当于全厂口径的 <b data-fill="tce_ex-pct"></b>——下面凡涉及单耗的分析一律用剔除口径。</div>
     </div>
   </section>
 
   <section class="sec overview-charts" data-report-group="overview" aria-label="关键趋势与车间排名">
     <figure class="card"><figcaption class="card-head"><p class="eyebrow">ENERGY TREND</p><h3>月度能耗趋势</h3><p class="card-sub">单位：tce · 观察季节峰谷与年度变化</p></figcaption><div class="chart" data-chart="monthly"></div><div class="card-foot"><span>日期、车间和日型筛选均可联动</span><button type="button" class="toggle" data-report-panel="structure">深入分析 ↗</button></div></figure>
-    <figure class="card"><figcaption class="card-head"><p class="eyebrow">WORKSHOP RANKING</p><h3>车间用能排行</h3><p class="card-sub">单位：tce · 蓝色为公用工程动力站</p></figcaption><div class="chart" data-chart="workshops"></div><div class="card-foot"><span>含 W07 公用工程口径</span><button type="button" class="toggle" data-report-panel="structure">查看结构 ↗</button></div></figure>
+    <figure class="card"><figcaption class="card-head"><p class="eyebrow">WORKSHOP RANKING</p><h3>车间用能排行</h3><p class="card-sub">单位：tce · 蓝色为公用工程</p></figcaption><div class="chart" data-chart="workshops"></div><div class="card-foot"><span>全厂口径</span><button type="button" class="toggle" data-report-panel="structure">查看结构 ↗</button></div></figure>
   </section>
   <section class="sec" id="energy-structure">
     <div class="sec-head">
@@ -662,7 +662,7 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>车间综合能耗排名</h3>
-          <p class="card-sub">前四名（动力站、熔炼、热处理、轧制）合计占 <b data-fill="top4-pct"></b>，全部是连续型生产单元。其中<b>动力站是唯一被高亮的柱子</b>——它是公用工程，产出的蒸汽由其他车间二次消费，全厂口径下这部分被算了两遍。</p>
+          <p class="card-sub"><span data-fill="ws-ranking"></span>，合计占 <b data-fill="top4-pct"></b>。公用工程单独高亮。</p>
         </figcaption>
         <div class="chart" data-chart="workshops"></div>
         <div class="card-foot"><button class="toggle" data-toggle="workshops" aria-expanded="false">表格视图</button></div>
@@ -722,8 +722,8 @@ td:first-child{color:var(--ink)}
   <section class="sec" id="energy-efficiency">
     <div class="sec-head">
       <p class="eyebrow">成效</p>
-      <h2>七个车间的单位产品能耗全部下降</h2>
-      <p class="sec-sub">产量两年增长约 5%，能耗只增长约 1.4%——差额就是节能量。换算到单位产品口径，7 个车间单耗同比全部为负，降幅 −2.12% ~ −3.78%。</p>
+      <h2 data-fill="unit-headline"></h2>
+      <p class="sec-sub">按车间比较 2024 年与 2025 年的单位产品能耗。不同车间的产量单位可能不同。</p>
     </div>
     <div class="grid2">
       <figure class="card" style="margin:0">
@@ -738,7 +738,7 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>产量涨了，能耗涨得少——差额就是节能量</h3>
-          <p class="card-sub">7 个有产量的车间，产量同比（上）与单位产品能耗同比（下）。产量普遍增长约 5%，单耗普遍下降 2%~4%，两者相加即为能耗的实际增幅。</p>
+          <p class="card-sub"><span data-fill="deco-count"></span> 个车间有可比产量。上图为产量同比，下图为单耗同比。</p>
         </figcaption>
         <div class="legend" id="lg-deco"></div>
         <div class="chart" data-chart="deco"></div>
@@ -768,7 +768,7 @@ td:first-child{color:var(--ink)}
     <figure class="card" style="margin:0">
       <figcaption class="card-head">
         <h3>各车间节能量与折算收益</h3>
-        <p class="card-sub">条形为节能量（tce）。熔炼与热处理两个车间贡献了 <b data-fill="save-top2-pct">—</b> 的节能量——高单耗车间的效率改进，杠杆最大。</p>
+        <p class="card-sub">条形为基线差额（tce）。<span data-fill="saving-leaders"></span></p>
       </figcaption>
       <div class="chart" data-chart="savechain"></div>
       <div class="card-foot"><button class="toggle" data-toggle="savechain" aria-expanded="false">表格视图</button></div>
@@ -797,14 +797,14 @@ td:first-child{color:var(--ink)}
   <section class="sec">
     <div class="sec-head">
       <p class="eyebrow">损耗</p>
-      <h2>停产日不代表零能耗：58 天待机烧掉 79 万元</h2>
-      <p class="sec-sub">间歇型车间全年停产 58 天（周末加法定节假日），但设备保温、待机、照明仍保留基础负荷。这部分不产出任何产量，是纯粹的可压缩空间。</p>
+      <h2>停产日的待机能耗与费用</h2>
+      <p class="sec-sub">各车间的停产天数和基础负荷见下图。</p>
     </div>
     <div class="grid2">
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>停产日待机损耗</h3>
-          <p class="card-sub">四个间歇型车间，全年各停产 58 天。合计待机能耗 <b data-fill="standby-tce"></b>，折合能源费用 <b data-fill="standby-cost"></b>。</p>
+          <p class="card-sub"><span data-fill="standby-count"></span> 个车间有停产记录。合计待机能耗 <b data-fill="standby-tce"></b>，折合能源费用 <b data-fill="standby-cost"></b>。</p>
         </figcaption>
         <div class="chart" data-chart="standby"></div>
         <div class="card-foot"><button class="toggle" data-toggle="standby" aria-expanded="false">表格视图</button></div>
@@ -829,7 +829,7 @@ td:first-child{color:var(--ink)}
     <div class="sec-head">
       <p class="eyebrow">风险</p>
       <h2>5 个月度环比突增，全部落在年末与盛夏</h2>
-      <p class="sec-sub">以"月度环比超过 25%"为阈值筛出 5 条，其中 4 条落在 11 月。这个月份本身就有系统性抬升——全厂 11 月环比 2024 年为 <b data-fill="mom-nov-2024"></b>、2025 年为 <b data-fill="mom-nov-2025"></b>，采暖季启动把所有人都推高了。<b>但要注意这个环比是整月总量之比，含月长效应</b>：11 月 30 天、少于上月的 31 天，把这部分约 <b data-fill="nov-len-gap"></b> 剔除后，真实的抬升幅度是 <b data-fill="nov-real-2024"></b>（2024）/ <b data-fill="nov-real-2025"></b>（2025），比表面值更强。真正值得单独看的是<b>表面处理车间</b>：两次上榜、增幅最大（27.88% 与 29.44%）。包装与机加工则是基数小，同样的绝对增量会被放大成更高的百分比，要结合绝对量一起判断。</p>
+      <p class="sec-sub">以"月度环比超过 25%"为阈值筛出 <span data-fill="alert-count"></span> 条，其中 <span data-fill="nov-count"></span> 条落在 11 月。这个月份本身就有系统性抬升——全厂 11 月环比 2024 年为 <b data-fill="mom-nov-2024"></b>、2025 年为 <b data-fill="mom-nov-2025"></b>，采暖季启动把所有人都推高了。<b>但要注意这个环比是整月总量之比，含月长效应</b>：11 月 30 天、少于上月的 31 天，把这部分约 <b data-fill="nov-len-gap"></b> 剔除后，真实的抬升幅度是 <b data-fill="nov-real-2024"></b>（2024）/ <b data-fill="nov-real-2025"></b>（2025），比表面值更强。<span data-fill="alert-max"></span></p>
     </div>
     <figure class="card" style="margin:0">
       <figcaption class="card-head">
@@ -867,7 +867,7 @@ td:first-child{color:var(--ink)}
         <b>小基数车间的 Z 值会被放大</b>　σ/μ 越大，同样的绝对波动就越容易顶破 2σ。本例中<b>表面处理车间</b>的变异系数最高，其"超限日"里有相当一部分只是产量小、基数低造成的抖动，不是真的跑冒滴漏。<b>Z 值大 ≠ 问题严重</b>——要把 Z 值和产量一起看，产量越低的超限越可能是统计假象。这也是为什么下一阶段的算法对比要引入产量基线。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>与告警清单的关系</b>　本图用的是全序列（每车间 731 天），口径与第 5 节的单耗指标一致：产量 &gt; 0、剔除公用工程车间。图上的红点集合是该口径下的<b>完整</b>异常集；而前面"能耗突增预警"用的是<b>总能耗</b>的月度环比——不只是阈值不同，是<b>被除的产量不一样</b>：产量同比例上涨的月份，总能耗涨而单耗不动。两个口径在定义上就看不见对方，所以那 5 条告警在本区<b>不会</b>有对应的超限日，反过来说本区的超限日也不会出现在告警表里，两者数字本就不该相等，也不该互相检索。
+        <b>与告警清单的关系</b>　本图用的是全序列（每车间 731 天），口径与第 5 节的单耗指标一致：产量 &gt; 0、剔除公用工程车间。图上的红点集合是该口径下的<b>完整</b>异常集；而前面"能耗突增预警"用的是<b>总能耗</b>的月度环比——不只是阈值不同，是<b>被除的产量不一样</b>：产量同比例上涨的月份，总能耗涨而单耗不动。两个口径在定义上就看不见对方，所以这 <span data-fill="alert-count"></span> 条告警在本区<b>不会</b>有对应的超限日，反过来说本区的超限日也不会出现在告警表里，两者数字本就不该相等，也不该互相检索。
       </div></div>
     </div>
   </section>
@@ -917,35 +917,30 @@ td:first-child{color:var(--ink)}
 
     <div class="stack" style="margin-top:14px">
       <div class="note warn"><span class="mark"></span><div>
-        <b>固定阈值法的"异常"里，大半是日历</b>　把检出按日型拆开看：<b>装配车间</b>的 <b data-fill="cmp-asm-fixed"></b> 个固定阈值超限日<b>全部</b>落在节假日，<b>表面处理车间</b> <b data-fill="cmp-sfc-fixed"></b> 个里 <b data-fill="cmp-sfc-holiday"></b> 个是节假日，<b>机加工车间</b> <b data-fill="cmp-mc-fixed"></b> 个里 <b data-fill="cmp-mc-holiday"></b> 个是节假日。这些不是跑冒滴漏，是间歇型车间在假期只留基础负荷、产量趋近于零而固定能耗仍在，单耗自然抬高。<b>基线法检出量降到 <b data-fill="cmp-base-trio"></b></b>，正是因为期望值模型按当天产量把这件事解释了。
+        <b>节假日与固定阈值</b>　<span data-fill="holiday-comparison"></span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>两法在连续型车间几乎不重叠</b>　在全年不停产的<b>熔炼</b>与<b>轧制</b>车间，固定阈值法与基线法各自找到了一组基本不相交的日子（熔炼：<b data-fill="cmp-melt-fixed"></b> vs <b data-fill="cmp-melt-base"></b>，仅 <b data-fill="cmp-melt-both"></b> 天重合；轧制：<b data-fill="cmp-roll-fixed"></b> vs <b data-fill="cmp-roll-base"></b>，仅 <b data-fill="cmp-roll-both"></b> 天重合）。同意的这几天多半是真异常；<b>基线法独有的那几天</b>是固定阈值看不到的——它们恰好发生在产量偏低时，绝对单耗没顶破 μ+2σ，但相对<b>当天的产量</b>而言烧得明显偏多。这正是"考虑产量的能耗基线"要解决的问题。
+        <b>两种方法的重合天数</b>　<span data-fill="method-comparison"></span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>残差标准差只剩原来的四分之一到四分之三</b>　7 个车间的噪声压低比在 <b data-fill="cmp-noise-lo"></b> ~ <b data-fill="cmp-noise-hi"></b> 之间，即模型把原始单耗的波动解释掉了 <span data-fill="cmp-noise-explain-lo"></span>% ~ <span data-fill="cmp-noise-explain-hi"></span>%。解释力最弱的是包装车间（<b data-fill="cmp-noise-hi"></b>）——它产量小、基数低，模型可用的信息本来就少，这也提醒：<b>基线法不是万能的，产量单薄的车间它同样吃力</b>。
+        <b>残差与原始单耗波动</b>　<span data-fill="noise-comparison"></span>
       </div></div>
       <div class="note warn"><span class="mark"></span><div>
-        <b>CUSUM 的判定线不能照抄教科书</b>　经典教材给 <b>h = 5σ</b>，对应平均 300 天才误报一次，那是为<b>在线连续监控、每天判一次</b>标定的。本项目是对 731 天历史做<b>一次性回顾</b>检验，同一个门槛的含义完全不同——5000 次纯噪声模拟给出：n=365 时 h=5 的误报率已<b>约 54%</b>，n=731 时高达<b>约 79%</b>，也就是说七个车间里会有五个以上凭空报警。按 99 分位重新标定后取 <b>h = 9.9σ</b>。<b>换样本量就得换门槛</b>，这一步不做，后面所有结论都是噪声。
+        <b>CUSUM 的判定线不能照抄教科书</b>　经典教材给 <b>h = 5σ</b>，对应平均 300 天才误报一次，那是为<b>在线连续监控、每天判一次</b>标定的。本项目是对 731 天历史做<b>一次性回顾</b>检验，同一个门槛的含义完全不同——5000 次纯噪声模拟给出：n=365 时 h=5 的误报率已<b>约 54%</b>，n=731 时高达<b>约 79%</b>。按 99 分位重新标定后取 <b>h = 9.9σ</b>。<b>换样本量就得换门槛</b>，这一步不做，后面所有结论都是噪声。
         <br><span class="card-sub">这两个误报率来自蒙特卡洛仿真，每次重跑种子不同、结果有 ±2pp 左右的抖动，所以不插值、只给量级 —— 复算用 <code>python tools/calibrate_cusum_h.py</code>。</span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>CUSUM 报出的 12 段，逐段都能追溯到成因</b>　把每一段的触发日拿去对照日历，结果是<b>全部 12 段、没有一段是工艺漂移或设备劣化</b>：
-        <br>· <b>9 段是偏高（S⁺），触发日全部落在法定节假日或节前赶产</b>——元旦、春节、劳动节、端午。节假日里产量趋近于零而保温、待机、照明的基础能耗仍在，单耗被抬上去，累积和贴着上界走。
-        <br>· <b>3 段是偏低（S⁻），也全部由节假日解释</b>——熔炼 2024-05-05~09（劳动节）、轧制 2024-02-17~19（春节）、轧制 2024-05-06~07（劳动节）。注意这三段的单日 |Z| 只有 <b data-fill="cusum-lo-z-lo"></b> ~ <b data-fill="cusum-lo-z-hi"></b>，是"连续偏低若干天"把累积和推过了线，而不是某一天出现了极端值。
-        <br>报警方向与车间类型<b>不再一一对应</b>：偏低只出现在<b>熔炼、轧制</b>两个连续型车间，偏高则横跨连续型（热处理）与间歇型（机加工、表面处理、装配、包装）——但成因仍然是同一个，<b>都是日历</b>。这个结论比"按车间类型分裂"更干净：<b>CUSUM 在这张数据上没有发现任何未知的持续性异常</b>。
+        <b>CUSUM 报警方向</b>　<span data-fill="alarm-directions"></span>。报警原因需结合生产日历和现场记录确认。
       </div></div>
       <div class="note warn"><span class="mark"></span><div>
-        <b>✅ 已修复：一处清洗缺陷曾让 CUSUM 自造异常</b>　上一版报告里，偏低（S⁻）的 3 段触发日当天都<b>少了一个能源品种</b>，追下去是这样一条链：<code>clean_data.py</code> 第 8 步按 Q3+3×IQR 判离群，命中的行用 <code>df.loc[~out_mask]</code> <b>整行删除</b>；而第 10 步插补只填 <code>consumption</code> 本来就为 NaN 的行——<b>被删掉的行，插补根本看不见</b>。于是天然气这种高权重品种一删，当天折标煤直接掉约 70%，分析层就把它读成了一次真实的能耗骤降（残差 <b>−11σ</b>）。
-        <br>证据当时是能对上号的：熔炼车间正常每天 4 个能源品种，全期恰有 <b>5 天</b>是 3 个；热处理正常 3 个，恰有 <b>6 天</b>是 2 个——与这两个车间被剔除的离群行数（5 行、6 行）<b>精确相等</b>。全部 <b>34</b> 条被判离群的记录，<b>34 条都没有被插补补回</b>。
+        <b>历史清洗案例</b>　离群记录被直接删除时，车间当日能源品种会缺失，可能产生虚假的能耗骤降。
         <br>修法只有一行：<code>df.loc[out_mask, "consumption"] = np.nan</code>，把"这个值不可信"交给第 10 步按（车间×能源×月）中位数插补，而不是让整条记录消失。修复后 34 个格子全部回到事实表且被插补<!-- 倍数与占比来自清洗台账, CI 无台账时整句隐去 --><span data-requires-ledgers>（原值是正常水平的 <span data-fill="outlier-mult">—</span> 倍，插补值中位数只有它的 <b data-fill="outlier-impute-pct">—</b>%）</span>，装载行数 18,972 → <b>19,006</b>。
-        <br><b>下游影响</b>：那 3 段 −11σ 的"能耗骤降"<b>消失了</b>——触发日的 Z 值回到 −0.48 ~ +0.20，不再报警。全表最小 Z 从 −11.6 收敛到 <b>−3.27</b>，而最大 Z（+19.62，包装车间春节）纹丝不动，因为它是真实效应。这正说明：<b>脚本自造的异常只出现在低端，真实的日历效应一个都没被误伤</b>。回归测试里新增了两条断言（<code>test_no_workshop_day_loses_an_energy_type</code>、<code>test_outlier_cells_are_imputed_not_dropped</code>）守住这个行为，若有人再改回整行删除会立刻变红。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>这张数据里没有"缓变漂移"可抓</b>　CUSUM 最擅长的场景是设备劣化那种每年几个百分点的缓慢下移：逐日判据看不出来，累积起来才现形。本项目的数据里<b>确实埋了一条 −3%/年 的单耗趋势</b>（七个车间前后半程实测都是 −2.3% ~ −3.9%），但它<b>检不出来</b>——趋势摊到 731 天上，前后半程的累计漂移只有 <b>0.04 ~ 0.36 个 σ</b>，而判定门槛是 9.9 个 σ，差了一个半数量级。这不是实现问题，是功率问题：<b>当日噪声 σ 比日漂移量大 600 多倍时，任何累积判据都抓不到它</b>。把这个算清楚，比硬报一个假警更有用。
+        <b>这张数据里没有"缓变漂移"可抓</b>　CUSUM 最擅长的场景是设备劣化那种每年几个百分点的缓慢下移：逐日判据看不出来，累积起来才现形。本项目的数据里<b>确实埋了一条 −3%/年 的单耗趋势</b>，但它<b>检不出来</b>——趋势摊到 731 天上，前后半程的累计漂移只有 <b>0.04 ~ 0.36 个 σ</b>，而判定门槛是 9.9 个 σ，差了一个半数量级。这不是实现问题，是功率问题：<b>当日噪声 σ 比日漂移量大 600 多倍时，任何累积判据都抓不到它</b>。把这个算清楚，比硬报一个假警更有用。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>累积之前必须先做季节白化</b>　第 3 点提到"没有漂移"，前提是先做了一步处理：把残差里剩下的<b>月度季节轮廓</b>扣掉再累积。不做这一步，CUSUM 会把"每年 2 月都偏高"这种规律性偏移当成持续偏移一路攒起来——连续型车间的累积和峰值会虚高 <b data-fill="white-cut0-pct"></b> 以上（<b data-fill="white-cut0-name"></b> <b data-fill="white-cut0-raw"></b> → <b data-fill="white-cut0-white"></b>，降 <b data-fill="white-cut0-pct"></b>；<b data-fill="white-cut1-name"></b> <b data-fill="white-cut1-raw"></b> → <b data-fill="white-cut1-white"></b>，降 <b data-fill="white-cut1-pct"></b>）。图中灰线就是未白化的轨迹，可以直接看到它爬得更高更早。<b>反过来，间歇型车间白化后峰值几乎不变</b>（表面处理 18.1 → 18.4），因为它们的持续性本来就来自节假日簇而不是季节，白化去掉的是方差、不是信号——同一个处理在不同车间身上效果相反，这件事本身也得说清楚。
+        <b>白化前后的累积和峰值</b>　<span data-fill="white-comparison"></span>
       </div></div>
     </div>
   </section>
@@ -1029,7 +1024,7 @@ td:first-child{color:var(--ink)}
       <h2 class="dash-title">全厂能耗数据大屏</h2>
       <p class="dash-sub" id="dash-sub">—</p>
     </div>
-    <p class="dash-note">随筛选联动 · 口径全厂（含 W07）· 与报告 KPI 同源</p>
+    <p class="dash-note">随筛选联动 · 口径全厂· 与报告 KPI 同源</p>
   </div>
 
   <div class="dash-kpis" id="dash-kpis"></div>
@@ -1065,7 +1060,7 @@ td:first-child{color:var(--ink)}
     <figure class="dcard span7">
       <figcaption class="dcard-head">
         <h3>车间能耗排行</h3>
-        <p class="dcard-sub">条形为综合能耗，点为碳排强度（tCO₂/tce）。W07 蒸汽供其他车间二次消费。</p>
+        <p class="dcard-sub">条形为综合能耗，点为碳排强度（tCO₂/tce）。</p>
       </figcaption>
       <div class="dchart" data-dchart="dws"></div>
     </figure>
@@ -2393,6 +2388,7 @@ var TABLES = {
   // 只列超限点 —— 当前车间的完整序列有 731 行, 全列出来没人看
   anomaly: function(){
     var g = D.unit_series[anomSel];
+    if (!g) return "暂无车间记录";
     var d = g.mu < 1 ? 4 : 2;
     var rows = g.points.filter(function(p){ return p.out; });
     if (!rows.length){
@@ -2407,6 +2403,7 @@ var TABLES = {
   // 产量基线法检出的日子, 多带一列"固定阈值是否也认" —— 两法都认的更可能是真异常
   baseline: function(){
     var g = D.baseline[baseSel];
+    if (!g) return "暂无车间记录";
     var d = g.mu_r === 0 || Math.abs(g.mu_r) < 1 ? 3 : 2;
     var ued = g.points[0] && g.points[0].ue < 1 ? 4 : 2;
     var rows = g.points.filter(function(p){ return p.out; });
@@ -2425,6 +2422,7 @@ var TABLES = {
   // 曲线的其余部分都是回落过程, 列出来只是背景。
   cusum: function(){
     var g = D.cusum[cusumSel];
+    if (!g) return "暂无车间记录";
     var rows = g.points.filter(function(p){ return p.alarm; });
     if (!rows.length){
       return '<p class="card-sub" style="padding:12px 0">该车间在 h = ' + g.h.toFixed(1) +
@@ -2441,6 +2439,7 @@ var TABLES = {
 // 卡片副标题随选中车间变化 —— μ/σ/n 都是按车间算的, 不能写死在 HTML 里
 function anomCaption(){
   var g = D.unit_series[anomSel];
+  if (!g) return "暂无车间记录";
   var d = g.mu < 1 ? 4 : 2;
   return "均值 μ = <b>" + g.mu.toFixed(d) + "</b>　标准差 σ = <b>" + g.sd.toFixed(d) +
     "</b>　变异系数 σ/μ = <b>" + g.cv + "%</b>　检出 <b>" + g.n_out + "</b> / " +
@@ -2449,6 +2448,7 @@ function anomCaption(){
 
 function baseCaption(){
   var g = D.baseline[baseSel];
+  if (!g) return "暂无车间记录";
   var d = Math.abs(g.mu_r) < 1 ? 3 : 2;
   return "残差 μ = <b>" + g.mu_r.toFixed(d) + "</b>　残差 σ = <b>" + g.sd_r.toFixed(d) +
     "</b>　基线法检出 <b>" + g.n_out + "</b> 天，固定阈值法检出 <b>" + g.n_fixed +
@@ -2600,7 +2600,7 @@ function initStatic(){
      n:"相当于日均 " + num(T.tce/nd*1000, 0) + " kgce"},
     (T.filtered
       ? {l:"纳入统计", v:String(T.days), u:"天", n:"筛选后明细"}
-      : {l:"统计范围", v:"8 × 6", u:"车间 × 能源", n:"731 天 · 19,006 条能耗明细"})
+      : {l:"统计范围", v:D.workshops.length + " × " + D.energy_mix.length, u:"车间 × 能源", n:D.totals.days + " 天 · " + num(D.energy_daily.length, 0) + " 条能耗明细"})
   ];
   document.getElementById("kpis").innerHTML = kpis.map(function(k){
     return '<div class="kpi"><p class="kpi-label">' + k.l + '</p>' +
@@ -2615,7 +2615,7 @@ function initStatic(){
   if (bcap) bcap.innerHTML = baseCaption();
 
   var ccap = document.getElementById("cusum-cap");
-  if (ccap) ccap.innerHTML = cusumCaption();
+  if (ccap) ccap.innerHTML = D.cusum.length ? cusumCaption() : "暂无车间记录";
   renderCmp();
 
   document.getElementById("lg-mix").innerHTML =
@@ -2720,40 +2720,40 @@ function fillProse(){
     "corr-elec":  function(){ return signed(dv.corr_elec, 3); },
     "corr-gas":   function(){ return signed(dv.corr_gas, 3); },
     "corr-steam": function(){ return signed(dv.corr_steam, 3); },
-    "cmp-asm-fixed":   function(){ return String(dv.cmp_装配_fixed); },
-    "cmp-asm-holiday": function(){ return String(dv.cmp_装配_holiday); },
-    "cmp-sfc-fixed":   function(){ return String(dv.cmp_表面处理_fixed); },
-    "cmp-sfc-holiday": function(){ return String(dv.cmp_表面处理_holiday); },
-    "cmp-mc-fixed":    function(){ return String(dv.cmp_机加工_fixed); },
-    "cmp-mc-holiday":  function(){ return String(dv.cmp_机加工_holiday); },
-    // 基线法在这三个间歇型车间的检出量, 正文写成 "14 / 8 / 7" 的顺序
-    "cmp-base-trio": function(){
-      return [dv.cmp_装配_base, dv.cmp_表面处理_base, dv.cmp_机加工_base].join(" / ");
+    "ws-count": () => D.workshops.length,
+    "utilities": () => D.workshops.filter(w => w.utility).map(w => w.name).join("、") || "无",
+    "ws-ranking": () => "能耗前 " + Math.min(4,D.workshops.length) + " 位为 " + D.workshops.slice(0,4).map(w => w.name).join("、"),
+    "unit-headline": () => D.unit_yoy.length + " 个车间中，" + D.unit_yoy.filter(w => w.pct < 0).length + " 个单耗同比下降",
+    "deco-count": () => D.deco.length,
+    "standby-count": () => D.standby.length,
+    "saving-leaders": function(){
+      var top = D.savings.slice(0,2);
+      if (!top.length || !D.save_total) return "暂无可比较的占比。";
+      return top.map(w => w.name).join("、") + " 的差额占总差额的 " + D.save_top2_pct + "%。";
     },
-    // 熔炼 / 轧制两法对比。顺序固定为 固定阈值检出 / 产量基线检出 / 两法一致,
-    // 正文两句话各自引用自己那一组, 所以拆成独立的键而不是拼一个字符串。
-    "cmp-melt-fixed":  function(){ return String(dv.cmp_熔炼_fixed); },
-    "cmp-melt-base":   function(){ return String(dv.cmp_熔炼_base); },
-    "cmp-melt-both":   function(){ return String(dv.cmp_熔炼_both); },
-    "cmp-roll-fixed":  function(){ return String(dv.cmp_轧制_fixed); },
-    "cmp-roll-base":   function(){ return String(dv.cmp_轧制_base); },
-    "cmp-roll-both":   function(){ return String(dv.cmp_轧制_both); },
-    // 噪声压低比区间: 两位小数, 与 Q26 的原始精度一致
-    "cmp-noise-lo": function(){ return dv.cmp_noise_min.toFixed(2); },
-    "cmp-noise-hi": function(){ return dv.cmp_noise_max.toFixed(2); },
-    // "解释掉了 26% ~ 75%" —— 就是 1 − 压低比。范围两端各自算, 别写死。
-    "cmp-noise-explain-lo": function(){ return Math.round((1 - dv.cmp_noise_max) * 100); },
-    "cmp-noise-explain-hi": function(){ return Math.round((1 - dv.cmp_noise_min) * 100); },
-    // 白化降幅最大的两个车间, 连名字一起插值 —— 名字若写死, 换数据后会
-    // 出现"轧制降了 73.7%"而实际是别的车间降得最多的情况。
-    "white-cut0-name":  function(){ return dv.white_cut0_name; },
-    "white-cut0-raw":   function(){ return dv.white_cut0_raw.toFixed(1); },
-    "white-cut0-white": function(){ return dv.white_cut0_white.toFixed(1); },
-    "white-cut0-pct":   function(){ return dv.white_cut0_pct.toFixed(1) + "%"; },
-    "white-cut1-name":  function(){ return dv.white_cut1_name; },
-    "white-cut1-raw":   function(){ return dv.white_cut1_raw.toFixed(1); },
-    "white-cut1-white": function(){ return dv.white_cut1_white.toFixed(1); },
-    "white-cut1-pct":   function(){ return dv.white_cut1_pct.toFixed(1) + "%"; },
+    "alert-count": () => D.alerts.length,
+    "nov-count": () => D.alerts.filter(a => a.ym.endsWith("-11")).length,
+    "alert-max": function(){
+      var top = D.alerts.slice().sort((a,b) => b.mom - a.mom)[0];
+      return top ? "最大增幅为 " + top.ws + "（" + top.ym + "）的 " + top.mom + "%。" : "";
+    },
+    "holiday-comparison": () => D.cmp.filter(c => c.fixed_holiday).map(c =>
+      c.name + " 的 " + c.n_fixed + " 个超限日中有 " + c.fixed_holiday + " 个节假日"
+    ).join("；") || "未记录节假日超限。",
+    "method-comparison": () => D.cmp.map(c =>
+      c.name + "：固定阈值 " + c.n_fixed + " 天，基线 " + c.n_base + " 天，重合 " + c.n_both + " 天"
+    ).join("；") || "暂无对比记录。",
+    "noise-comparison": function(){
+      var row = D.cmp.slice().sort((a,b) => b.noise_ratio - a.noise_ratio)[0];
+      return row ? "噪声压低比最高的是 " + row.name + "（" + row.noise_ratio + "）。" : "暂无对比记录。";
+    },
+    "alarm-directions": () => D.cmp.map(c =>
+      c.name + " 偏高 " + c.cusum_hi + " 天、偏低 " + c.cusum_lo + " 天"
+    ).join("；") || "暂无记录",
+    "white-comparison": () => [0,1].filter(i => dv["white_cut"+i+"_name"]).map(function(i){
+      var k = "white_cut"+i+"_";
+      return dv[k+"name"] + "：" + dv[k+"raw"] + " → " + dv[k+"white"] + "，降幅 " + dv[k+"pct"] + "%";
+    }).join("；") || "暂无可比较峰值。",
     // 清洗量级
     "clean-raw":     function(){ return num(dv.clean_raw, 0); },
     "clean-dup":     function(){ return num(dv.clean_dup, 0); },
@@ -2988,7 +2988,7 @@ function rangeLabel(){
   return (FILTER.from || "起点") + " ~ " + (FILTER.to || "终点");
 }
 function filterNote(){
-  if (!isFiltered()) return "全厂口径（含 W07 公用工程）· 未筛选";
+  if (!isFiltered()) return "全厂口径· 未筛选";
   var parts = [];
   var r = rangeLabel();
   if (r) parts.push(r);
@@ -3750,7 +3750,7 @@ function renderDash(force){
   var nd = VIEW.totals.days;
   document.getElementById("dash-sub").innerHTML =
     "<b>" + lo + " ~ " + hi + "</b> · " + nd + " 天 · " +
-    (VIEW.totals.tce / nd).toFixed(2) + " tce/日 · 全厂口径（含 W07 公用工程）";
+    (VIEW.totals.tce / nd).toFixed(2) + " tce/日 · 全厂口径";
   document.getElementById("dlg-month").innerHTML =
     '<span><i style="background:' + T.d1 + '"></i>综合能耗</span>';
   document.getElementById("dlg-mom").innerHTML =

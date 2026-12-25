@@ -6,13 +6,15 @@ import math
 from governance.catalog import catalog, query
 
 
-def read_artifact(filename, directory):
+def read_artifact(filename, directory, *, report_workshop_code=False):
     entry = next((q for q in catalog()["queries"] if q["artifact"] == filename), None)
     if entry is None:
         raise KeyError("Unknown semantic artifact")
     # Established consumers use documented subsets of a canonical table.
     # Validate every supplied field while keeping older subset CSVs compatible.
     allowed = {c["name"]: c for c in entry["columns"]}
+    if report_workshop_code and entry["id"] in {"Q07", "Q08", "Q13", "Q22"}:
+        allowed["车间编码"] = {"type": "string"}
     from governance.mysql_source import enabled
     if enabled():
         return query(entry["id"], directory)["rows"]

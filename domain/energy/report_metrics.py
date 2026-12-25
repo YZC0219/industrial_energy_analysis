@@ -28,7 +28,7 @@ def production_growth(rows):
     prod = {}   # (车间, 年份) -> 产量
     for r in rows:
         ym = r["年月"]
-        key = (r["车间"], ym[:4])
+        key = (r.get("车间编码") or r["车间"], ym[:4])
         prod[key] = prod.get(key, 0.0) + f(r["产量"])
     growth = {}
     for (ws, yr), qty in prod.items():
@@ -51,7 +51,7 @@ def savings(unit_yoy, prod, totals, monthly):
     # 相加有物理意义(都是标煤吨数)。
     save_rows = []
     for u in unit_yoy:
-        q25 = prod.get((u["name"], "2025"), 0.0)
+        q25 = prod.get((u.get("code") or u["name"], "2025"), 0.0)
         if q25 <= 0:
             continue
         save_rows.append({
@@ -211,20 +211,22 @@ def _cusum_lo_z(cusum: list) -> dict:
 
 
 def _cmp_named(cmp: list) -> dict:
-    """把 Q26 的逐车间对比拆成正文要用的具名键。
-
-    **按名字取, 不按下标**。Q26 的行序由 SQL 的 ORDER BY 决定, 正文里每一处
-    点名的都是具体车间("熔炼 21 vs 6")—— 用下标会在加/减车间时静默指到别人
-    身上, 而且数字仍然"看起来合理"。
-    """
-    by = {c["name"]: c for c in cmp}
+    """Retain historical JSON keys for legacy clients, independent of display names."""
+    legacy = {"W01": "熔炼", "W02": "轧制", "W06": "装配", "W05": "表面处理", "W04": "机加工"}
+    by = {}
+    for row in cmp:
+        code = row.get("code")
+        if not code:
+            code = next((k for k, label in legacy.items() if row["name"] == label + "车间"), None)
+        if code in legacy:
+            if code in by:
+                raise ValueError(f"重复的车间对比记录：{code}")
+            by[code] = row
     out = {}
-    for name in ("熔炼车间", "轧制车间", "装配车间", "表面处理车间", "机加工车间"):
-        if name not in by:
+    for code, short in legacy.items():
+        if code not in by:
             continue
-        c = by[name]
-        # 正文用短名(不带"车间"), 与图例和点位一致
-        short = name.replace("车间", "")
+        c = by[code]
         out[f"cmp_{short}_fixed"] = c["n_fixed"]
         out[f"cmp_{short}_base"] = c["n_base"]
         out[f"cmp_{short}_both"] = c["n_both"]
@@ -343,8 +345,7 @@ def derived(out):
         # 脚注(§4 气温关系)。事后核对发现它们早已与查询对不上(相关系数三个
         # 全偏、Q26 的两法对比整句都错), 正是 A 类改造要防的那类漂移。
         #
-        # 按名字取车间, 而不是按下标 —— Q26 的行序由 SQL 的 ORDER BY 决定,
-        # 拿 out["cmp"][i] 会在加/减车间时静默错位到别的车间身上。
+        # 旧版具名字段按编码兼容，当前正文直接使用逐行 Q26 数据。
         **{
             f"corr_{k}": out["temp_corr"][k]
             for k in ("elec", "gas", "steam")
