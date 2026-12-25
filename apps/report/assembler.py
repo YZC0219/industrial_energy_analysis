@@ -1,9 +1,11 @@
 """Assemble the ordered report payload using the caller's snapshot readers."""
+from apps.report.compatibility import LEGACY, checked_reader
 from domain.energy import report_metrics as metrics
 from domain.energy.report_metrics import f, opt
 
 
-def assemble(read, queries, recent_evidence, clean_volumes) -> dict:
+def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -> dict:
+    read = checked_reader(read, context)
     totals = read(queries["totals"])[0]
     totals_ex = read(queries["totals_ex"])[0]
     corr = read(queries["temp_corr"])[0]

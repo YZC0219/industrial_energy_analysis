@@ -23,6 +23,8 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 from apps.report import assembler, evidence, reader
+from apps.report.compatibility import UnsupportedScope, validate_scope
+from domain.energy.analysis_context import AnalysisContext, Period
 from domain.energy.report_metrics import (
     f, opt, _mom_daily_nov, _cusum_lo_z, _cmp_named, clean_volumes,
 )
@@ -59,7 +61,9 @@ def read(name: str):
     return reader.read(OUT_DIR, name, Q)
 
 
-def build() -> dict:
+def build(*, context: AnalysisContext | None = None) -> dict:
+    if context is not None:
+        return assembler.assemble(read, Q, _recent_evidence, _clean_volumes, context=context)
     return assembler.assemble(read, Q, _recent_evidence, _clean_volumes)
 
 
@@ -121,9 +125,24 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-dir', type=Path, default=Path(OUT_DIR), help='Existing analysis artifact directory')
     parser.add_argument('--output', type=Path, default=Path(TARGET), help='Generated HTML destination')
+    for key in ("baseline_period", "comparison_period", "analysis_period"):
+        parser.add_argument("--" + key.replace("_", "-"), metavar="YYYY-MM-DD/YYYY-MM-DD",
+                            help="含首尾日期，当前仅支持 2024 基准年和 2025 对比年")
+    for key in ("plant_id", "workshop_id", "equipment_id"):
+        parser.add_argument("--" + key.replace("_", "-"), help="当前快照不支持此筛选")
     args = parser.parse_args(argv)
+    try:
+        options = {k: v for k, v in vars(args).items() if v is not None and k.endswith(("_period", "_id"))}
+        context = AnalysisContext(**{k: Period.parse(v) if k.endswith("_period") else v
+                                     for k, v in options.items()})
+        validate_scope(context)
+    except ValueError as exc:
+        parser.error(str(exc))
     OUT_DIR = str(args.input_dir)
-    data = build()
+    try:
+        data = build(context=context) if options else build()
+    except UnsupportedScope as exc:
+        parser.error(str(exc))
     html = render(data)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
