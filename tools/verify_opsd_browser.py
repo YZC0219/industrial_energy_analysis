@@ -37,6 +37,65 @@ def exercise(page, url, folder):
     page.click("#publicLink")
     ready("industrial1")
     assert page.locator("#create,#assign,#tasks").count() == 0
+    # Compare both policies without changing sites, thresholds or dates behind the user's back.
+    assert page.get_attribute("#modeAuto", "aria-pressed") == "true"
+    assert page.inner_text("#caseCount") == "40"
+    assert "上周同期" in page.inner_text("#policyTitle")
+    assert "88.328" in page.inner_text("#scores")
+    assert "低 7.63%" in page.inner_text("#scoreFinding")
+    assert page.locator("#evidenceTable tbody tr").count() == 1
+    page.fill("#date", "2016-07-21")
+    assert "先核对插补" in page.inner_text("#attribution")
+    assert page.locator("#evidenceTable").count() == 0
+    assert "暂用" in page.inner_text("#policyTitle")
+    page.fill("#date", "2017-03-27")
+    assert "预测参照" in page.inner_text("#attribution")
+    page.select_option("#site", "industrial2")
+    ready("industrial2")
+    assert "高 0.62%" in page.inner_text("#scoreFinding")
+    assert "9.560" in page.inner_text("#scores") and "9.502" in page.inner_text("#scores")
+    page.select_option("#kind", "lead")
+    assert page.inner_text("#caseCount") == "19"
+    page.fill("#date", "2017-02-07")
+    assert "光伏" in page.inner_text("#attribution") and "+7.384" in page.inner_text("#evidenceTable")
+    assert "-19.645" in page.inner_text("#evidenceTable")
+    page.select_option("#site", "industrial3")
+    ready("industrial3")
+    assert page.input_value("#date") == "2016-12-28" and page.inner_text("#caseCount") == "31"
+    assert "岭回归" in page.inner_text("#policyTitle") and "64" in page.inner_text("#policyTitle")
+    assert "2,318.060" in page.inner_text("#numbers") and "1,030.204244" in page.inner_text("#why")
+    assert "通风" in page.inner_text("#attribution") and "-105.750" in page.inner_text("#evidenceTable")
+    assert "-410.000" in page.inner_text("#evidenceTable") and page.locator("#hourly .review-hours").count() == 1
+    page.press("#showIssue", "Enter")
+    assert "2016-12-25" in page.inner_text("#issuePanel")
+    assert "285.207" in page.inner_text("#issueTable .active-score")
+    assert page.locator("#issueTable tbody tr").count() == 4
+    page.locator("#attribution summary").click()
+    assert "DE_KN_industrial3_ventilation" in page.inner_text("#attribution")
+    assert "-38.062" in page.inner_text("#hourlyEvidence")
+    inspect("model-and-evidence")
+    page.select_option("#compare", "weighted4")
+    assert "2,365.850" in page.inner_text("#trend + p") and "2,318.060" in page.inner_text("#numbers")
+    page.click("#modeBaseline")
+    assert "mode=baseline" in page.url and page.input_value("#date") == "2016-12-28"
+    assert "2,323.500" in page.inner_text("#numbers") and page.inner_text("#caseCount") == "32"
+    assert "1,179.250" in page.inner_text("#why")
+    page.click("#modeAuto")
+    assert page.inner_text("#caseCount") == "31"
+    with page.expect_download() as downloaded:
+        page.click("#csv")
+    auto_path = folder / downloaded.value.suggested_filename
+    downloaded.value.save_as(auto_path)
+    with auto_path.open(encoding="utf-8-sig", newline="") as stream:
+        auto_records = list(csv.DictReader(stream))
+    case = next(row for row in auto_records if row["date_utc"] == "2016-12-28")
+    assert case["meter_lead"] == "DE_KN_industrial3_ventilation" and case["model"] == "ridge"
+    assert float(case["channel_window_delta_kwh"]) == -105.75
+    assert all(row["mode"] == "auto" for row in auto_records)
+    page.select_option("#site", "industrial1")
+    ready("industrial1")
+    page.fill("#date", "2016-07-21")
+    page.click("#modeBaseline")
     assert page.input_value("#date") == "2016-07-21"
     assert page.inner_text("#caseCount") == "48"
     assert "2,125.844" in page.inner_text("#numbers")
@@ -76,6 +135,7 @@ def exercise(page, url, folder):
     page.select_option("#site", "industrial2")
     ready("industrial2")
     assert page.inner_text("#caseCount") == "27"
+    page.locator("#legacyCheck summary").click()
     assert "9.600" in page.inner_text("#comparison")
     inspect("industrial2-dark")
     page.select_option("#kind", "estimated")
@@ -99,6 +159,8 @@ def exercise(page, url, folder):
     assert page.locator("html").get_attribute("lang") == "en"
     assert page.input_value("#date") == "2016-12-27"
     assert "Below forecast" in page.inner_text("#why")
+    assert "lower MAE" in page.inner_text("#scoreFinding")
+    assert page.get_attribute("#modeBaseline", "aria-pressed") == "true"
     inspect("industrial3-en")
     with page.expect_download() as result:
         page.click("#csv")
@@ -108,12 +170,13 @@ def exercise(page, url, folder):
         records = list(csv.DictReader(f))
     assert len(records) == 480 and {r["meter"] for r in records} == {"DE_KN_industrial3_grid_import"}
     assert sum(not r["actual_kwh"] for r in records) == 3
+    assert all(row["mode"] == "baseline" for row in records)
     page.click("#plantLink")
     page.wait_for_selector("#create")
     assert page.locator("#electricity").count() == 0
     assert page.inner_text("#nTasks") == "0" and page.inner_text("#nAlerts") == "55"
     assert not errors, errors
-    return {"sites": 3, "export_rows": len(records), "simulated_alerts": 55,
+    return {"sites": 3, "models": 4, "policies": ["auto", "baseline"], "export_rows": len(records), "simulated_alerts": 55,
             "widths": [390, 768, 1440], "locales": ["zh-CN", "en"], "errors": errors}
 
 
