@@ -1,0 +1,57 @@
+[
+  {
+    "job": "spark/sql/10_dwd_energy.sql",
+    "biz_date": "2025-12-31",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/20_dws.sql",
+    "biz_date": "2025-12-31",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/30_ads.sql",
+    "biz_date": "2025-12-31",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/10_dwd_energy.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 143
+  },
+  {
+    "job": "spark/sql/10_dwd_energy.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 143
+  },
+  {
+    "job": "spark/sql/10_dwd_energy.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/20_dws.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/30_ads.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/10_dwd_energy.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/20_dws.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  },
+  {
+    "job": "spark/sql/30_ads.sql",
+    "biz_date": "2026-09-23",
+    "exit_code": 0
+  }
+]

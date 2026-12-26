@@ -1,14 +1,8 @@
 """Validate the reproducible DataX probe contract without requiring a cluster."""
 
-import json
-from pathlib import Path
-
 import pytest
 
 from tools.verify_isolated_datax_sync import probe_names, source_ddl
-
-
-REPORT = Path(__file__).resolve().parents[1] / "output" / "isolated_datax_sync_20260927.json"
 
 
 def test_probe_names_are_narrow_and_pair_source_with_target():
@@ -30,8 +24,8 @@ def test_mysql_fixture_has_timestamp_and_tombstone_columns():
         source_ddl("industrial_energy")
 
 
-def test_committed_datax_runtime_evidence_has_full_delta_delete_and_retry():
-    report = json.loads(REPORT.read_text(encoding="utf-8"))
+def test_committed_datax_runtime_evidence_has_full_delta_delete_and_retry(contract_record):
+    report = contract_record("isolated_datax_sync", "warehouse/isolated_datax_sync_20260927.json")
     assert report["success"] is True
     assert report["mysql_database"] == "industrial_energy_datax_probe_20260927"
     assert report["hive_database"] == "energy_datax_probe_20260927"

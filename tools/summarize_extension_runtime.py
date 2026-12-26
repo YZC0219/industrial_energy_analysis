@@ -61,10 +61,11 @@ def validate_scheduler(report, source_hashes, dag_hash):
 
 
 def validate_kafka_outbox(report, source_hashes, alerts_hash):
-    if not (report.get("success") and report.get("source_hashes") == source_hashes
+    if not (report.get("success") is True and report.get("source_hashes") == source_hashes
             and report.get("source_alerts_sha256") == alerts_hash
             and report.get("records_published") == 22 and report.get("unique_durable_alerts") == 20
-            and report.get("offset_before_restart") is None and report.get("offset_after_replay") == 21
+            and "offset_before_restart" in report and report["offset_before_restart"] is None
+            and report.get("offset_after_replay") == 21
             and report.get("poison_offset") == 21 and report.get("webhook_unique_received") == 20
             and report.get("final_states") == {"sent": 20}
             and all(report.get(key) is True for key in ("crash_after_persist_before_commit_recovered",

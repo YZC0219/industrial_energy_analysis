@@ -1,0 +1,44 @@
+{
+  "success": true,
+  "invalid_business_key_quarantine_tested": true,
+  "invalid_temporal_delete_blocked": true,
+  "faults_sent_before_watermark": true,
+  "alert": {
+    "event_count": 3,
+    "total_cost": 155
+  },
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json"
+    },
+    {
+      "quality_error": "invalid_utf8"
+    },
+    {
+      "quality_error": "unsupported_schema_version"
+    },
+    {
+      "quality_error": "invalid_numeric_field"
+    },
+    {
+      "quality_error": "invalid_event_time"
+    },
+    {
+      "quality_error": "invalid_updated_at"
+    },
+    {
+      "quality_error": "invalid_record_date"
+    },
+    {
+      "quality_error": "invalid_business_key",
+      "payload_base64": "eyJ3b3Jrc2hvcF9jb2RlIjoiV1hYIiwiZW5lcmd5X2NvZGUiOiJFMDEifQ=="
+    },
+    {
+      "quality_error": "invalid_business_key",
+      "payload_base64": "eyJ3b3Jrc2hvcF9jb2RlIjoiVzA0IiwiZW5lcmd5X2NvZGUiOiJFWFgifQ=="
+    },
+    {
+      "quality_error": "invalid_updated_at"
+    }
+  ]
+}

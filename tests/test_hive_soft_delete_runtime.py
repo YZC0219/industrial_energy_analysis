@@ -1,12 +1,8 @@
 """Schema variants for existing migrated and fresh Hive merge stages."""
-import json
-from pathlib import Path
 
 import pytest
 
 from tools.verify_hive_soft_delete_runtime import classify_stage_columns
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_stage_schema_accepts_both_orders_protected_by_named_insert():
@@ -27,11 +23,12 @@ def test_stage_schema_rejects_unexpected_orders(columns):
         classify_stage_columns(columns)
 
 
-def test_checked_in_vm_migration_evidence_preserves_old_facts():
-    report = json.loads((ROOT / "output/hive_soft_delete_runtime_20260927.json")
-                        .read_text(encoding="utf-8"))
+def test_checked_in_vm_migration_evidence_preserves_old_facts(contract_record):
+    report = contract_record("hive_soft_delete_runtime", "warehouse/hive_soft_delete_runtime_20260927.json")
     assert report["success"] is True
     assert report["stage_schema_variant"] == "legacy_append_is_deleted"
+    stage = report["tables"]["energy_dwd.dwd_energy_consumption_merge_stage"]
+    assert classify_stage_columns(stage["columns"]) == report["stage_schema_variant"]
     assert report["dwd"] == {
         "rows": 19006, "cost": "215364002.57", "deleted_sum": 0,
     }

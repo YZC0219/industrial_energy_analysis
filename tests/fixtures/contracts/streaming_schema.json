@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "taskmanager_restart_tested": true,
+  "malformed_json_quarantine_tested": true,
+  "invalid_utf8_quarantine_tested": true,
+  "unsupported_schema_quarantine_tested": true,
+  "invalid_numeric_quarantine_tested": true,
+  "late_side_output_tested": true,
+  "delete_event_route_tested": true,
+  "invalid_event_quarantine_tested": true,
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json",
+      "payload_base64": "eyJldmVudF9pZCI6Ijc3YTNiZTZkLWJyb2tlbi1qc29uIg=="
+    },
+    {
+      "quality_error": "invalid_utf8",
+      "payload_base64": "eyJldmVudF9pZCI6Ijc3YTNiZTZkLWJhZC11dGY4IiwidGV4dCI6Iv8ifQ=="
+    },
+    {
+      "quality_error": "unsupported_schema_version",
+      "payload_base64": "eyJzY2hlbWFfdmVyc2lvbiI6Mn0="
+    },
+    {
+      "quality_error": "invalid_numeric_field",
+      "payload_base64": "eyJjb25zdW1wdGlvbiI6Im5vdC1hLW51bWJlciJ9"
+    }
+  ]
+}

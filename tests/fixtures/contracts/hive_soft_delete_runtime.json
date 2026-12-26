@@ -1,0 +1,53 @@
+{
+  "success": true,
+  "stage_schema_variant": "legacy_append_is_deleted",
+  "dwd": {
+    "rows": 19006,
+    "cost": "215364002.57",
+    "deleted_sum": 0
+  },
+  "stage": {
+    "rows": 19032,
+    "target_dt_nonnull": 19032,
+    "deleted_sum": 0
+  },
+  "tables": {
+    "energy_ods.ods_energy_consumption": {
+      "is_deleted_type": "tinyint"
+    },
+    "energy_dwd.dwd_energy_consumption_detail": {
+      "is_deleted_type": "tinyint"
+    },
+    "energy_dwd.dwd_energy_consumption_merge_stage": {
+      "is_deleted_type": "tinyint",
+      "columns": [
+        "energy_detail_key",
+        "record_date",
+        "workshop_code",
+        "workshop_name",
+        "process_type",
+        "energy_code",
+        "energy_name",
+        "consumption",
+        "unit",
+        "unit_price",
+        "cost",
+        "record_status",
+        "avg_temperature",
+        "is_production_day",
+        "is_weekend",
+        "is_holiday",
+        "year_month",
+        "std_coal_kgce",
+        "co2_kg",
+        "source_updated_at",
+        "etl_time",
+        "target_dt",
+        "is_deleted",
+        "run_dt",
+        "batch_id"
+      ]
+    }
+  },
+  "scope": "read-only schema and aggregate check; no partition writes"
+}
