@@ -18,6 +18,26 @@ POST = {
     "/api/v1/diagnostics/{incident_id}/feedback", "/api/v1/diagnostics/ask",
     "/api/v1/documents",
 }
+PHASE2_METHODS = {
+    "/api/v1/semantic/definitions": {"get"},
+    "/api/v1/semantic/definitions/{metric_code}": {"get"},
+    "/api/v1/assets/tree": {"get"},
+    "/api/v1/assets/groups": {"get", "post"},
+    "/api/v1/assets/plants": {"get", "post"},
+    "/api/v1/assets/plants/{plant_id}": {"patch"},
+    "/api/v1/assets/workshops": {"get", "post"},
+    "/api/v1/assets/workshops/{workshop_id}": {"patch"},
+    "/api/v1/assets/lines": {"get", "post"},
+    "/api/v1/assets/lines/{line_id}": {"patch"},
+    "/api/v1/assets/equipment": {"get", "post"},
+    "/api/v1/assets/equipment/{equipment_id}": {"patch"},
+    "/api/v1/assets/equipment/{equipment_id}/assignments": {"get", "post"},
+    "/api/v1/assets/meters": {"get", "post"},
+    "/api/v1/assets/meters/{meter_id}": {"patch"},
+    "/api/v1/assets/meters/{meter_id}/bindings": {"get", "post"},
+    "/api/v1/assets/meters/{meter_id}/bindings/{binding_id}": {"delete"},
+    "/api/v1/plants/ranking": {"get"},
+}
 
 
 @pytest.fixture
@@ -32,11 +52,25 @@ def test_openapi_paths_and_methods(client):
     response = client.get("/openapi.json")
     assert response.status_code == 200
     paths = response.json()["paths"]
-    assert set(paths) == GET | POST
-    for path, operations in paths.items():
-        assert set(operations) == ({"get"} if path in GET else {"post"}), path
+    # All 15 legacy Phase 1 paths remain present with unchanged HTTP methods.
+    assert (GET | POST) <= set(paths)
+    assert set(paths) == GET | POST | set(PHASE2_METHODS)
+    for path in GET:
+        assert set(paths[path]) == {"get"}, path
+    for path in POST:
+        assert set(paths[path]) == {"post"}, path
+    for path, expected_methods in PHASE2_METHODS.items():
+        assert set(paths[path]) == expected_methods, path
+
     params = paths["/api/v1/metrics"]["get"]["parameters"]
-    assert {p["name"] for p in params} == {"date_from", "date_to", "workshop_code"}
+    param_names = [p["name"] for p in params]
+    assert param_names[:3] == ["date_from", "date_to", "workshop_code"]
+    assert set(param_names) == {
+        "date_from", "date_to", "workshop_code",
+        "plant_id", "workshop_id",
+        "analysis_period", "baseline_period", "comparison_period",
+    }
+    assert all(p["in"] == "query" and not p["required"] for p in params)
 
 
 def test_hidden_pages_and_report_availability(client, tmp_path, monkeypatch):
@@ -61,6 +95,7 @@ def test_core_responses(client):
         "/api/v1/anomalies": "total offset limit items generated_at",
         "/api/v1/report-summary": "totals top_workshops anomaly_count monthly_spike_count data_range generated_at",
         "/api/v1/semantic/catalog": "version source_of_truth metrics queries",
+        "/api/v1/semantic/definitions": "metric_registry_version total definitions",
     }
     results = {}
     for path, names in fields.items():
@@ -76,6 +111,7 @@ def test_core_responses(client):
         "tce": 63759.63, "tce_excluding_utility": 46400.52,
         "cost_yuan": 215364002.57, "co2_t": 156783.46,
     }
+    assert results["/api/v1/semantic/definitions"]["total"] == 47
 
 
 @pytest.mark.parametrize("path,status", [
