@@ -44,6 +44,6 @@ where = ["."]
 # directories and non-Python children (such as ml/schemas) out of discovery.
 namespaces = true
 include = [
-    "apps", "apps.api", "apps.api.routers", "apps.report",
-    "domain", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
+    "apps", "apps.api", "apps.api.repositories", "apps.api.routers", "apps.report",
+    "domain", "domain.assets", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
 ]

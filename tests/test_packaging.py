@@ -28,8 +28,8 @@ def test_explicit_package_discovery():
     assert find["namespaces"] is True
     assert not find.get("exclude")
     assert set(find["include"]) == {
-        "apps", "apps.api", "apps.api.routers", "apps.report",
-        "domain", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
+        "apps", "apps.api", "apps.api.repositories", "apps.api.routers", "apps.report",
+        "domain", "domain.assets", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
     }
     for package in find["include"]:
         assert any(ROOT.joinpath(*package.split(".")).glob("*.py")), package
