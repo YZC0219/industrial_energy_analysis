@@ -10,7 +10,7 @@
 2. 在 Docker Desktop 的 **Settings → Resources → Advanced** 检查 Docker disk image location 指向 D 盘。镜像和命名卷由 Docker Desktop 管理，不要手动移动其虚拟磁盘文件。
 3. 在 PowerShell 项目目录运行 `docker compose config --quiet`，检查配置能否解析；如需容器演示，再运行 `docker compose up -d --build`。
 4. 检查 `docker compose ps`，等待 `mysql`、`postgres`、`airflow-webserver`、`airflow-scheduler` 健康/运行后，再打开 Airflow。首次启动会拉取镜像和构建 Airflow 镜像，预留时间且需要网络。
-5. 准备离线展示：`output/report.html`、`output/Q*.csv`，以及阶段一/二证据 `output/spark_performance.jsonl`、`output/engine_comparison.json`、`output/lakehouse_validation.json`、`output/ml_model_metrics.json`、`output/ml_deep_metrics.json`。运行前检查这些文件与 README/论文引用的是同一版代码和数据；不要现场手工改指标。
+5. 准备离线展示：`output/report.html`、`output/Q*.csv`，以及阶段一/二证据 `evidence/phase1/warehouse/spark_performance.jsonl`、`evidence/phase1/warehouse/engine_comparison.json`、`evidence/phase1/warehouse/lakehouse_validation.json`、`output/ml_model_metrics.json`、`evidence/phase1/models/ml_deep_metrics.json`。运行前检查这些文件与 README/论文引用的是同一版代码和数据；不要现场手工改指标。
 6. 如果演示 API，另开一个 PowerShell 窗口启动 API，保持窗口运行：
 
    ```powershell
@@ -85,6 +85,6 @@ docker compose stop
 
 - 本文中的命令是仓库配置对应的操作路径；`docker compose config --quiet` 通过只证明配置可解析，不代表当前机器上的镜像、容器或端口运行正常。
 - 2026-09-28 本机先将缺表演示库备份至 `D:\industrial_energy_backups\2026-09-28\pre_recovery_industrial_energy.sql`（SHA-256 `13A0F050C26549E0D89759763895BCD3F6A107A442BB37245FB7CAF465738836`），再恢复数据库。Airflow 新镜像的依赖/导入检查、29 条 SQL 查询、31 项快照/契约测试，以及手工 DAG run `manual__mysql_recovery_20260928` 的 17 个 task 均通过。此 run 的 `LAKEHOUSE_ENABLED=0`，数仓任务是显式跳过，不代表 Spark/Hive/DataX 全链路通过，也不代表之后每夜调度必定成功。
-- Metabase 的 UI、筛选、93 行钻取和真实权限边界已在 2026-09-28 本机复验；仓库保留脱敏的 `output/metabase_runtime_20260928.json`、`output/metabase_browser_20260928.json` 与两张当日截图。9 月 25 日的 94 行截图仅为旧数据版本的历史记录；答辩现场仍应重新运行验收脚本，历史截图不能证明未来实例仍正常。
+- Metabase 的 UI、筛选、93 行钻取和真实权限边界已在 2026-09-28 本机复验；仓库保留脱敏的 `evidence/phase1/bi/metabase_runtime_20260928.json`、`evidence/phase1/bi/metabase_browser_20260928.json` 与两张当日截图。9 月 25 日的 94 行截图仅为旧数据版本的历史记录；答辩现场仍应重新运行验收脚本，历史截图不能证明未来实例仍正常。
 - FastAPI 是只读文件服务，`/health` 只确认关键文件存在；它不证明 CSV 同批次、足够新或实时。
 - 模拟数据上的预测、异常和经济估算不能被表述为生产现场实测收益或已确认故障根因。

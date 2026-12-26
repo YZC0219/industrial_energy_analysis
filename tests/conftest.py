@@ -51,14 +51,18 @@ def pytest_configure(config):
 
 def pytest_addoption(parser):
     parser.addoption("--phase1-archive", action="store_true",
-                     help="使用已归档的阶段一记录复核历史断言，缺文件时报错")
+                     help="在离线用例之外，追加阶段一历史记录复核，缺文件时报错")
+
+
+def pytest_generate_tests(metafunc):
+    if "phase1_archive" in metafunc.fixturenames and metafunc.config.getoption("--phase1-archive"):
+        metafunc.parametrize("phase1_archive", [None, Path(BASE_DIR) / "evidence" / "phase1"],
+                             ids=["offline", "archive"], scope="session")
 
 
 @pytest.fixture(scope="session")
-def phase1_archive(request):
-    """Select historical checks explicitly, never by probing the runtime directory."""
-    if request.config.getoption("--phase1-archive"):
-        return Path(BASE_DIR) / "evidence" / "phase1"
+def phase1_archive():
+    """Default to offline inputs without inspecting the runtime directory."""
     return None
 
 

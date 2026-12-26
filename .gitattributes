@@ -63,3 +63,7 @@ output/mysql_cdc_probe*.json -text
 output/mysql_cdc_hive_projection*.json -text
 output/mysql_cdc_snapshot*.json -text
 output/mysql_cdc_business*.json -text
+
+# Preserve the original captured Git bytes on every platform.
+evidence/phase1/** -text
+evidence/phase1/manifest.csv text eol=lf

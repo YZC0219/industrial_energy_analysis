@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """声明式 DuckDB 清洗必须与 src/clean_data.py 的三份产物一致。"""
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -15,8 +16,6 @@ if DUCKDB_VENDOR.exists():
 duckdb = pytest.importorskip("duckdb")
 
 SQL_PATH = ROOT / "sql" / "declarative" / "energy_clean_duckdb.sql"
-OUT_DIR = ROOT / "output" / "declarative"
-PY_OUT = ROOT / "tmp" / "declarative_clean_py"
 
 ENERGY_KEYS = ["record_date", "workshop_code", "energy_code"]
 ENERGY_NUM = ["consumption", "unit_price", "cost", "avg_temperature"]
@@ -50,48 +49,30 @@ def _assert_same(left: pd.DataFrame, right: pd.DataFrame, keys: list[str], numer
         assert bad.empty, f"{col} 不一致\n{merged.loc[a != b, keys + [f'{col}_py', f'{col}_sql']].head(8).to_string(index=False)}"
 
 
-def test_duckdb_clean_matches_python():
-    if not (ROOT / "data" / "raw_energy_data.csv").exists():
-        pytest.skip("缺少 data/raw_energy_data.csv")
+def test_duckdb_clean_matches_python(tmp_path, monkeypatch, clean_artifacts):
+    # DuckDB reads and writes relative paths. Run the original SQL in its own workspace.
+    shutil.copytree(clean_artifacts.parent / "data", tmp_path / "data")
+    sql_out = tmp_path / "output" / "declarative"
+    sql_out.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    with duckdb.connect() as connection:
+        connection.execute(SQL_PATH.read_text(encoding="utf-8"))
 
-    import clean_data as cd
-
-    PY_OUT.mkdir(parents=True, exist_ok=True)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name in (
-        "clean_energy.csv", "clean_production.csv", "dim_calendar.csv", "clean_summary.csv",
-    ):
-        target = OUT_DIR / name
-        if target.exists():
-            target.unlink()
-
-    previous_out = cd.OUT_DIR
-    previous_argv = sys.argv[:]
-    try:
-        cd.OUT_DIR = str(PY_OUT)
-        sys.argv = ["clean_data.py"]
-        cd.main()
-    finally:
-        cd.OUT_DIR = previous_out
-        sys.argv = previous_argv
-
-    duckdb.connect().execute(SQL_PATH.read_text(encoding="utf-8"))
-
-    py_energy = _read(PY_OUT / "clean_energy.csv")
-    sql_energy = _read(OUT_DIR / "clean_energy.csv")
+    py_energy = _read(clean_artifacts / "clean_energy.csv")
+    sql_energy = _read(sql_out / "clean_energy.csv")
     _assert_same(py_energy, sql_energy, ENERGY_KEYS, ENERGY_NUM)
     for col in ENERGY_TEXT:
         assert col in sql_energy.columns
 
     _assert_same(
-        _read(PY_OUT / "clean_production.csv"),
-        _read(OUT_DIR / "clean_production.csv"),
+        _read(clean_artifacts / "clean_production.csv"),
+        _read(sql_out / "clean_production.csv"),
         ["record_date", "workshop_code"],
         ["output_qty"],
     )
     _assert_same(
-        _read(PY_OUT / "dim_calendar.csv"),
-        _read(OUT_DIR / "dim_calendar.csv"),
+        _read(clean_artifacts / "dim_calendar.csv"),
+        _read(sql_out / "dim_calendar.csv"),
         ["calendar_date"],
         ["year", "quarter", "month", "day_of_week", "is_weekend", "is_holiday"],
     )

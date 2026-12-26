@@ -166,9 +166,8 @@ jobs:
           python tools/check_data_quality.py --energy output/clean_batch_energy.csv --production output/clean_batch_production.csv
           python -m ml.evaluate_attribution --sql-dir tests/baseline
 
-      # TestCleanArtifacts 在收集期检查 output/clean_energy.csv；缺失会整类 skip。
-      # 上游重建通常已写好产物；这里再兜一层，避免中间步骤弄丢后 11 条护栏被静默跳过。
-      - name: Ensure clean artifacts for offline guards
+      # 离线用例自行生成清洗数据。此处为后续 Pages 报告保留本批清洗明细。
+      - name: Ensure clean artifacts for Pages
         run: |
           if [ ! -f output/clean_energy.csv ]; then
             test -f data/raw_energy_data.csv || python src/generate_data.py
@@ -176,8 +175,8 @@ jobs:
           fi
           test -f output/clean_energy.csv
 
-      - name: Run offline and non-db regression suite
-        run: python -m pytest -q
+      - name: Run offline regressions and replay archived evidence
+        run: python -m pytest -q tests --phase1-archive
 
       - name: Upload forecasting evidence
         uses: actions/upload-artifact@v4
@@ -196,12 +195,8 @@ jobs:
       # ---- 生成 Pages 报告 ----
       - name: Generate responsive report from verified baselines
         run: |
-          mkdir -p /tmp/report-evidence
+          python -m tools.phase1_archive --report-dir /tmp/report-evidence
           cp output/ml_model_metrics.json output/attribution_eval.json /tmp/report-evidence/
-          if [ -f output/ml_deep_metrics.json ]; then cp output/ml_deep_metrics.json /tmp/report-evidence/; fi
-          if [ -f output/engine_comparison.json ]; then cp output/engine_comparison.json /tmp/report-evidence/; fi
-          if [ -f output/lakehouse_validation.json ]; then cp output/lakehouse_validation.json /tmp/report-evidence/; fi
-          cp output/pandas_daily.csv /tmp/report-evidence/
           cp output/clean_energy.csv output/clean_production.csv output/dim_calendar.csv /tmp/report-evidence/
           cp output/clean_rejects.csv output/clean_fixed.csv /tmp/report-evidence/
           rm -rf output

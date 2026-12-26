@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from tools.phase1_archive import cdc_input
 from tools.verify_mysql_cdc_probe import ROOT, mysql
 
 
@@ -15,9 +16,12 @@ def run(args, output=False):
 
 
 def main():
+    report = json.loads(cdc_input(ROOT, 'mysql_cdc_business_main_reconciliation_20261002012039.json'))
+    if not report['warehouse_projection_eligible']:
+        raise ValueError('Source reconciliation did not pass projection gate')
     stamp = datetime.now().strftime('%Y%m%d%H%M%S')
     root = ROOT / 'tmp' / ('cdc_main_deployment_' + stamp)
-    root.mkdir()
+    root.mkdir(parents=True)
     sha = run(['git', 'rev-parse', 'HEAD'], True)
     bundle = root / 'runtime.bundle'
     run(['git', 'bundle', 'create', str(bundle), 'HEAD'])
@@ -40,9 +44,6 @@ def main():
     conf.write_text('spark.hadoop.javax.jdo.option.ConnectionURL jdbc:derby:/home/yzc/industrial_energy_analysis/metastore_db;create=false\n'
                     'spark.sql.warehouse.dir hdfs://localhost:9000/user/hive/warehouse\n', encoding='utf-8')
     run(['scp', *ssh, str(conf), host + ':' + remote + '/conf/spark-defaults.conf'])
-    report = json.loads((ROOT / 'output/mysql_cdc_business_main_reconciliation_20261002012039.json').read_text(encoding='utf-8'))
-    if not report['warehouse_projection_eligible']:
-        raise ValueError('Source reconciliation did not pass projection gate')
     reader = 'cdc_main_reader_' + stamp
     password = secrets.token_hex(24)
     mysql(f"CREATE USER '{reader}'@'%' IDENTIFIED WITH mysql_native_password BY '{password}'; GRANT SELECT ON industrial_energy.* TO '{reader}'@'%';")
@@ -79,6 +80,7 @@ def main():
             'requires_approval': 'switch modifies existing main warehouse and pauses previous daily pipeline',
             'secret_handling': 'password only in ignored D drive deployment.env; never archived in this plan'}
     path = ROOT / f'output/mysql_cdc_business_main_cutover_plan_{stamp}.json'
+    path.parent.mkdir(exist_ok=True)
     with path.open('x', encoding='utf-8', newline='\n') as stream:
         json.dump(plan, stream, ensure_ascii=False, indent=2)
         stream.write('\n')
