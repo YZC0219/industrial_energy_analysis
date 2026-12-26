@@ -1,15 +1,27 @@
 <p align="center"><img src="docs/assets/energytrace-banner.svg" width="100%" alt="EnergyTrace — Industrial energy decision support. Energy use in workshop W05 rose 29.44% in November." /></p>
 
 <p align="center">
-  <a href="https://yzc0219.github.io/industrial_energy_analysis/"><strong>Live report ↗</strong></a> ·
-  <a href="#try-the-workbench">Local demo</a> ·
-  <a href="#build-the-report">Setup</a> ·
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en"><strong>Real sites ↗</strong></a> ·
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/">Demo report ↗</a> ·
+  <a href="#try-the-workbench">Local setup</a> ·
   <a href="README.md"><strong>中文版</strong></a>
 </p>
 
-**EnergyTrace** helps you read a factory's energy bill. Explore two years of simulated data in the [online report](https://yzc0219.github.io/industrial_energy_analysis/), or run the decision workbench locally to investigate an alert, compare costs and follow up on a change.
+**EnergyTrace** is an industrial energy decision support platform. Explore daily and hourly grid imports from three real sites. Switch to the simulated factory in the local app to follow an alert through to a completed review.
 
-## Energy use rose 29.44%. Did output alone explain it?
+## Which hour changed the most?
+
+[Open July 21, 2016 at Site 1](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial1&date=2016-07-21). The site imported **2,125.844 kWh** that day. The median of the four preceding Thursdays predicted just **359.000 kWh**. Expand *Forecast inputs* to see which two of those days included estimated readings.
+
+Compare that with the previous Thursday. Imports had already reached **1,768.437 kWh**, leaving a week-over-week increase of **357.407 kWh**. The largest hourly change came between **18:00 and 19:00 UTC**, when imports rose by **56.555 kWh**.
+
+[![EnergyTrace showing Site 1 imports, the daily forecast and the largest hourly change from last week](docs/assets/energytrace-opsd-en.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en)
+
+Explore [Site 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial2) and [Site 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3). Of **1,629 valid meter-days**, **1,545** support a fair forecast comparison and **1,461** have enough prior errors to screen for anomalies. The **107 flagged days** are leads for investigation.
+
+EnergyTrace aggregates and backtests [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/) in UTC. [Methods and reproduction guide](docs/opsd-meter-replay.md#english)
+
+## Did output alone explain a 29.44% increase at the simulated factory?
 
 In November 2025, the surface treatment shop (W05) used **41.92 more tonnes of coal equivalent (tce)** than in October. The shop had eight days without production in October and none in November. The surface area it treated rose from roughly 148,800 to 179,700 square metres.
 
@@ -25,7 +37,7 @@ Here are three things to try after opening this alert.
 
 ## Try the workbench
 
-Use Python 3.12 or 3.13. The demo includes a snapshot of the simulated factory.
+Use Python 3.12 or 3.13. The repository includes a simulated factory and hourly aggregates from three public meters. The demo runs without MySQL or separate data downloads.
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
@@ -34,9 +46,11 @@ python -m pip install -e ".[extensions]"
 python -m apps.platform --demo
 ```
 
-Open the [local workbench](http://127.0.0.1:8020/decisions) and choose **表面处理车间 · 2025-11**. The interface is in Chinese. The [English walkthrough](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
+Open [Real sites in English](http://127.0.0.1:8020/decisions?source=opsd&lang=en). Use the header to switch between public meters and the local demo. Windows users can also run [start_decisions.cmd](start_decisions.cmd) after installing dependencies.
 
-## What's in the online report?
+For the [simulated factory](http://127.0.0.1:8020/decisions), choose **表面处理车间 · 2025-11**. The simulated factory interface is in Chinese. The [English walkthrough](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
+
+## What’s in the simulated report?
 
 The simulation covers **8 workshops, 6 energy sources and 731 days** in 2024–2025. The data generator uses seed `20240918`.
 
@@ -56,13 +70,14 @@ I started with Python scripts to clean meter records, a MySQL star schema and 29
 |---|---|
 | From a raw reading to a reported figure | [Clean](src/clean_data.py) → [Load](src/import_mysql.py) → [Run SQL](sql/) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
+| From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Replay forecasts](domain/energy/meter_replay.py) → [Inspect hourly changes](apps/decision_ui/electricity.js) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
 The report and API still run through `src/make_report.py` and `src.api:app`.
 
 ## A separate experiment with 1.057 GB of public data
 
-I used public meter readings and grid data from Open Power System Data (OPSD) to test the cleaning and aggregation pipeline on one machine. PySpark 3.5.1 in `local[8]` mode took **56.78 seconds**, averaging **19.05 MB/s**.
+This benchmark spans more meters than the three grid import meters in the workbench. I used public meter readings and grid data from Open Power System Data (OPSD) to test the cleaning and aggregation pipeline on one machine. PySpark 3.5.1 in `local[8]` mode took **56.78 seconds**, averaging **19.05 MB/s**.
 
 The minute-level meter file went from **850.7 MB** of CSV to **100.89 MB** of Parquet, an **8.43×** compression ratio. The 24 meters yielded 55,371,192 observations, including 35,504,339 nulls. The job flagged 3 readings as `EXTREME_SPIKE` and found 35 daily outliers using the 2σ rule.
 

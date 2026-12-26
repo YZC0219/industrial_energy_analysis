@@ -1,15 +1,27 @@
 <p align="center"><img src="docs/assets/energytrace-banner.svg" width="100%" alt="能迹 EnergyTrace——工业能源智能决策平台。模拟工厂 W05 车间 11 月能耗环比上升 29.44%。" /></p>
 
 <p align="center">
-  <a href="https://yzc0219.github.io/industrial_energy_analysis/"><strong>在线报告 ↗</strong></a> ·
-  <a href="#本地试用">试用工作台</a> ·
-  <a href="#快速开始">生成报告</a> ·
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/opsd/"><strong>真实购电 ↗</strong></a> ·
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/">模拟报告 ↗</a> ·
+  <a href="#本地试用">本地试用</a> ·
   <a href="README.en.md"><strong>English</strong></a>
 </p>
 
-**能迹 EnergyTrace** 用一家模拟工厂两年的数据，帮你看懂车间的能源账单。[在线报告](https://yzc0219.github.io/industrial_energy_analysis/)可以按月份、车间和能源品种查用量和费用。在新加的[决策工作台](#本地试用)里，你还可以查用量为什么涨了，试算换个时段能省多少电费，再回头看整改有没有效果。
+**能迹 EnergyTrace——工业能源智能决策平台**。选一家工厂，先看它每天从电网买了多少电，再点进某一天，找出变化最大的时段。想试试从预警到整改复核的全过程，可以切换到模拟工厂。
 
-## 能耗涨了 29.44%，全因增产吗？
+## 哪个小时和上周差得最多？
+
+[打开工厂 1 的 2016 年 7 月 21 日](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial1&date=2016-07-21)。当天实际购电 **2,125.844 kWh**。按过去四个星期四的中位数预测，只有 **359.000 kWh**。展开「预测依据」就能看到，四个参考日里有两天的读数涉及插补。
+
+换个参照看，上一周的星期四已经买了 **1,768.437 kWh**。两天差了 **357.407 kWh**。把两条小时曲线放在一起，差异最大的是 **18:00–19:00 UTC**，这一小时多买了 **56.555 kWh**。
+
+[![能迹工作台显示工厂 1 的购电曲线、预测、上周同期与偏差最大的时段](docs/assets/energytrace-opsd.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/)
+
+可以换到[工厂 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial2)或[工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3)查看各自的历史。三块购电总表共有 **1,629 个有效表日**，其中 **1,545 个**可以比较预测误差，**1,461 个**有足够的历史误差来筛查偏差。筛出的 **107 个待查日**可以用来核对生产和计量记录。
+
+数据来自 [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/)，能迹按 UTC 汇总并回测。[数据口径和复现步骤](docs/opsd-meter-replay.md)
+
+## 模拟工厂的能耗涨了 29.44%，全因增产吗？
 
 2025 年 11 月，表面处理车间（W05）比上个月多用了 **41.92 吨标准煤（tce）**。生产记录显示，10 月停产了 8 天，11 月一天也没停。车间处理的面积从约 14.88 万平方米增至 17.97 万平方米。
 
@@ -25,7 +37,7 @@
 
 ## 本地试用
 
-工作台随主线一起发布。准备好 Python 3.12 或 3.13，在终端里运行下面四行命令。演示自带数据，装好依赖就能用。
+准备好 Python 3.12 或 3.13。主线自带模拟工厂快照和三块公开电表的小时数据，试用时无需另装 MySQL 或下载原始电表文件。
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
@@ -34,9 +46,11 @@ python -m pip install -e ".[extensions]"
 python -m apps.platform --demo
 ```
 
-打开 [本地工作台](http://127.0.0.1:8020/decisions)，选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
+Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.cmd)。打开[本地工作台](http://127.0.0.1:8020/decisions)，顶部可切换「模拟工厂」和[「真实工厂」](http://127.0.0.1:8020/decisions?source=opsd)。
 
-## 在线报告里有什么
+在「模拟工厂」里选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
+
+## 模拟工厂报告里有什么
 
 报告覆盖 **8 个车间、6 种能源、731 天**。下表汇总了模拟工厂 2024 至 2025 年的用能情况，复现时使用随机种子 `20240918`。
 
@@ -58,11 +72,14 @@ python -m apps.platform --demo
 |---|---|
 | 一条记录怎么变成报表上的数字？ | [清洗](src/clean_data.py) → [装载](src/import_mysql.py) → [SQL 分析](sql/) → [指标定义](governance/) |
 | 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
+| 公开电表怎么变成小时曲线和异常提示？ | [分钟对账](tools/opsd_meter_audit.py) → [预测和偏差筛查](domain/energy/meter_replay.py) → [工作台](apps/decision_ui/electricity.js) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
 报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
 
 ## 用 PySpark 处理 1.057 GB 公开数据
+
+工作台只分析三块购电总表。下面的压测覆盖更多测点，统计范围更大。
 
 这次用的是 Open Power System Data（OPSD）公开的电表和电网记录。我用 PySpark 3.5.1 在本机（`local[8]`）完成清洗和汇总，耗时 **56.78 秒**，平均 **19.05 MB/s**。
 
@@ -78,7 +95,7 @@ python -m apps.platform --demo
 
 [看完整排查过程和回归测试](docs/问题发现与工程复盘.md)
 
-## 快速开始
+## 从头生成模拟工厂报告
 
 如果你想从头生成在线报告，用 `main` 分支，在项目根目录准备好 Python 3.12 和 MySQL 8.0+。先[设置数据库连接](docs/项目完整说明.md)，脚本会读取 `MYSQL_USER` 和 `MYSQL_PWD`。
 
