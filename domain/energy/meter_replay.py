@@ -7,6 +7,20 @@ HOURS = [f"h{i:02}_kwh" for i in range(24)]
 FLAGS = ["missing_intervals", "counter_drops", "spikes"]
 
 
+def screen(y: pd.Series, expected: pd.Series):
+    """Use the past errors of this forecast series only, never the current error."""
+    residual = (y - expected).round(6)
+    # The day's actual use is unknown until day close. Exclude it from calibration.
+    limit = residual.abs().shift(1).rolling(56, min_periods=28).quantile(.95).round(6)
+    state = pd.Series("normal", index=y.index)
+    state[residual > limit] = "high"
+    state[residual < -limit] = "low"
+    state[limit.isna()] = "calibrating"
+    state[expected.isna()] = "insufficient_history"
+    state[y.isna()] = "unavailable"
+    return residual, limit, state
+
+
 def replay(frame):
     """Issue one Monday–Sunday forecast at the close of each Sunday."""
     if frame.empty or not frame.meter.isin(METERS).all():
@@ -30,15 +44,7 @@ def replay(frame):
                       index=dates).sort_index().asfreq("D")
         lags = pd.concat([y.shift(n) for n in (7, 14, 21, 28)], axis=1)
         expected = lags.median(axis=1, skipna=False)
-        residual = (y - expected).round(6)
-        # The day's actual use is unknown until day close. Exclude it from calibration.
-        limit = residual.abs().shift(1).rolling(56, min_periods=28).quantile(.95).round(6)
-        state = pd.Series("normal", index=y.index)
-        state[residual > limit] = "high"
-        state[residual < -limit] = "low"
-        state[limit.isna()] = "calibrating"
-        state[expected.isna()] = "insufficient_history"
-        state[y.isna()] = "unavailable"
+        residual, limit, state = screen(y, expected)
         runs.append(pd.DataFrame({
             "meter": meter, "date_utc": y.index,
             "forecast_as_of": y.index - pd.to_timedelta(y.index.weekday + 1, unit="D"),
