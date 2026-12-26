@@ -226,6 +226,7 @@ jobs:
           mkdir -p _site
           cp -R docs/. _site/
           cp output/report.html _site/index.html
+          python -m tools.export_opsd_page --output-dir _site/opsd
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4

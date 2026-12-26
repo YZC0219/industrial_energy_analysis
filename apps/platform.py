@@ -7,9 +7,10 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from apps.api.routers.decisions import router
+from apps.decisions import is_demo
 from src.api import app as legacy
 from src.api import index as application_directory
 
@@ -37,7 +38,8 @@ async def invalid_request(request, exc):
 
 @app.get("/decisions", include_in_schema=False)
 def workspace():
-    return FileResponse(UI / "index.html", headers={
+    page = (UI / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("__PLANT__", "模拟工厂" if is_demo() else "本地工厂"), headers={
         "Cache-Control": "no-store", "Referrer-Policy": "same-origin",
         "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
     })
@@ -46,10 +48,20 @@ def workspace():
 @app.get("/decisions/{asset}", include_in_schema=False)
 def asset(asset: str):
     types = {"workspace.css": "text/css", "workspace.js": "text/javascript",
-             "evidence.js": "text/javascript", "mark.svg": "image/svg+xml"}
+             "evidence.js": "text/javascript", "mark.svg": "image/svg+xml",
+             "boot.js": "text/javascript", "locale.js": "text/javascript", "electricity.js": "text/javascript",
+             "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:
         return JSONResponse({"detail": "资源不存在"}, 404)
     return FileResponse(UI / asset, media_type=types[asset], headers={"Cache-Control": "no-cache"})
+
+
+# The legacy root mount would otherwise turn method mismatches into 404 responses.
+@app.api_route("/api/v2/decisions/opsd/{site}", methods=["POST", "PUT", "PATCH", "DELETE"],
+               include_in_schema=False)
+def readonly_meter():
+    return JSONResponse({"detail": "公开电表仅支持读取 / Read-only meter data"},
+                        status_code=405, headers={"Allow": "GET"})
 
 
 # Explicit routes take precedence. Mounting does not mutate the v1 route table or schema.

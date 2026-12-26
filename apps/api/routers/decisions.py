@@ -143,3 +143,14 @@ def review(task_id: str):
 @router.post("/tasks/{task_id}/events")
 def record(task_id: str, body: Event):
     return decisions.record(task_id, body.model_dump(mode="json"))
+
+
+@router.get("/opsd/{site}", tags=["OPSD"])
+def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"]):
+    """Historical UTC grid imports, hourly readings, forecasts and candidate anomalies."""
+    from apps.opsd import site_json
+
+    try:
+        return Response(content=site_json(site), media_type="application/json")
+    except (OSError, ValueError, KeyError) as exc:
+        raise HTTPException(503, "公开电表快照缺失或校验失败，请检查 examples/opsd 数据文件") from exc

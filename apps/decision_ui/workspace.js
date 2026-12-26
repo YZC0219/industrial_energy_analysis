@@ -388,16 +388,6 @@ function taskView(t) {
   };
 }
 
-function theme(value) {
-  document.documentElement.dataset.theme=value;
-  $('theme').setAttribute('aria-pressed',String(value==='dark'));
-}
-theme(localStorage.getItem('energy-theme') || (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'));
-$('theme').onclick=()=>{
-  const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
-  localStorage.setItem('energy-theme',next);
-  theme(next);
-};
 $('toggle').onclick=()=>expanded(!$('sidebar').classList.contains('expanded'));
 $('alerts').onclick=()=>switchGroup('alerts');
 $('tasks').onclick=()=>switchGroup('tasks');

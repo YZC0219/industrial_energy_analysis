@@ -6,7 +6,8 @@
   <title>能迹 EnergyTrace——工业能源智能决策平台</title>
   <link rel="icon" href="/decisions/mark.svg">
   <link rel="stylesheet" href="/decisions/workspace.css">
-  <script type="module" src="/decisions/workspace.js"></script>
+  <link rel="stylesheet" href="/decisions/electricity.css">
+  <script type="module" src="/decisions/boot.js"></script>
 </head>
 <body>
   <header>
@@ -17,8 +18,12 @@
       </svg>
       <b>能迹</b><span>EnergyTrace</span>
     </a>
-    <span class="product">工业能源智能决策平台</span>
+    <div class="origins" role="group" aria-label="切换工厂数据源">
+      <a id="plantLink" href="/decisions">__PLANT__</a>
+      <a id="publicLink" href="/decisions?source=opsd">真实工厂</a>
+    </div>
     <nav aria-label="应用导航">
+      <button id="language" hidden>EN</button>
       <span id="source" class="badge">正在连接</span>
       <a href="/diagnostics" class="external">诊断工作台 ↗</a>
       <a href="/applications" class="external">全部应用 ↗</a>
@@ -27,7 +32,10 @@
       </button>
     </nav>
   </header>
-  <main>
+  <main id="electricity" aria-label="公开工厂购电分析" hidden>
+    <p class="loading" role="status">正在读取公开电表…</p>
+  </main>
+  <main id="plant" hidden>
     <aside aria-label="工作队列" id="sidebar">
       <div class="tabs">
         <button id="alerts" aria-pressed="true">预警 <span id="nAlerts"></span></button>

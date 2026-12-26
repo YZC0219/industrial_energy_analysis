@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="能迹公开工业购电回放 · Explore hourly grid imports, forecasts and anomaly candidates for three OPSD sites.">
+  <title>公开工厂购电 · EnergyTrace</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./electricity.css">
+  <script type="module" src="./boot.js"></script>
+</head>
+<body data-static>
+  <header>
+    <a class="brand" href="./" aria-label="能迹 EnergyTrace"><img width="34" height="34" src="./mark.svg" alt="">
+      <b>能迹</b><span>EnergyTrace</span>
+    </a>
+    <div class="origins" role="group" aria-label="数据来源">
+      <a id="plantLink" href="../">模拟报告 ↗</a>
+      <a id="publicLink" href="./">真实工厂</a>
+    </div>
+    <nav aria-label="应用导航">
+      <button id="language">EN</button>
+      <span id="source" class="badge">OPSD</span>
+      <a class="external" href="https://github.com/YZC0219/industrial_energy_analysis">GitHub ↗</a>
+      <button id="theme" class="icon" aria-label="切换深浅主题" title="切换深浅主题">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg>
+      </button>
+    </nav>
+  </header>
+  <main id="electricity" aria-label="公开工厂购电分析">
+    <p id="loading" class="loading" role="status">加载公开数据中 · Loading public data…</p>
+    <noscript>本页需要 JavaScript。 Please enable JavaScript.</noscript>
+  </main>
+</body>
+</html>
