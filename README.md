@@ -7,19 +7,31 @@
   <a href="README.en.md"><strong>English</strong></a>
 </p>
 
-**能迹 EnergyTrace——工业能源智能决策平台**。选一家工厂，先看它每天从电网买了多少电，再点进某一天，找出变化最大的时段。想试试从预警到整改复核的全过程，可以切换到模拟工厂。
+**能迹 EnergyTrace——工业能源智能决策平台**。在三家工厂的公开电表上，比较预测和实际购电量，找出变化最大的几个小时，再看哪些设备的用电也跟着变了。切换到模拟工厂，还能试算移峰电费、跟踪整改和复核效果。
 
-## 哪个小时和上周差得最多？
+## 一天比预测少买了 1,514.810 kWh，先看哪儿？
 
-[打开工厂 1 的 2016 年 7 月 21 日](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial1&date=2016-07-21)。当天实际购电 **2,125.844 kWh**。按过去四个星期四的中位数预测，只有 **359.000 kWh**。展开「预测依据」就能看到，四个参考日里有两天的读数涉及插补。
+[打开工厂 3 的 2016 年 12 月 28 日](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-12-28)。上个周日，工作台拿 **64 个可比日**检查了四种模型，岭回归的平均误差最小。这天它预测购电 2,318.060 kWh，电表实际记录了 803.250 kWh。
 
-换个参照看，上一周的星期四已经买了 **1,768.437 kWh**。两天差了 **357.407 kWh**。把两条小时曲线放在一起，差异最大的是 **18:00–19:00 UTC**，这一小时多买了 **56.555 kWh**。
+和上周三逐小时对照，降幅最集中的时段是 **07:00–10:00 UTC**。这三小时里，电网购电从 511.250 降到 101.250 kWh，通风用电也从 131.000 降到 25.250 kWh。两块表连续三个小时都比上周低，值得先查通风启停记录和当班安排。仅凭电表还无法判定设备故障。
 
-[![能迹工作台显示工厂 1 的购电曲线、预测、上周同期与偏差最大的时段](docs/assets/energytrace-opsd.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/)
+[![能迹工作台展示工厂 3 的预测、购电变化和通风分表读数](docs/assets/energytrace-opsd.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-12-28)
 
-可以换到[工厂 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial2)或[工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3)查看各自的历史。三块购电总表共有 **1,629 个有效表日**，其中 **1,545 个**可以比较预测误差，**1,461 个**有足够的历史误差来筛查偏差。筛出的 **107 个待查日**可以用来核对生产和计量记录。
+## 一家工厂适用的模型，换一家还准吗？
 
-数据来自 [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/)，能迹按 UTC 汇总并回测。[数据口径和复现步骤](docs/opsd-meter-replay.md)
+每周日，系统只用当时已有的记录，为每家工厂选择下周的模型。四个候选是上周同期、四周中位数、四周加权和岭回归。下表在各厂相同的一组日期上比较日购电量的平均绝对误差（MAE），单位是 kWh，越低越好。
+
+| 工厂 | 可比日 | 固定四周中位数 | 按周选模 | 回看误差最小的固定模型 |
+|---|---:|---:|---:|---|
+| [工厂 1](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial1) | 418 | 95.628 | 88.328 | 四周加权 |
+| [工厂 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial2&date=2017-02-07) | 379 | 9.502 | 9.560 | 四周加权 |
+| [工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-12-28) | 358 | 298.068 | 291.177 | 岭回归 |
+
+工厂 1 和 3 的误差分别下降 7.63% 和 2.31%。工厂 2 的误差反而增加了 0.62%。点击「查看依据」可以查每周的选模记录，也可以切回「四周基准」复查原来的 107 个待查日。
+
+自动选模下有 **98 个待查日**。其中 47 个能找到变化相符的分表。其余日期会说明能定位到哪个时段、哪天有插补，或为什么该先查预测依据。
+
+数据来自 [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/)。[查看回测和归因方法](docs/opsd-models.md) · [核对原四周基准](docs/opsd-meter-replay.md)
 
 ## 模拟工厂的能耗涨了 29.44%，全因增产吗？
 
@@ -37,7 +49,7 @@
 
 ## 本地试用
 
-准备好 Python 3.12 或 3.13。主线自带模拟工厂快照和三块公开电表的小时数据，试用时无需另装 MySQL 或下载原始电表文件。
+准备好 Python 3.12 或 3.13。主线自带模拟工厂快照和三块购电总表和 24 块辅助电表的小时数据，试用时无需另装 MySQL 或下载原始电表文件。
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
@@ -72,14 +84,14 @@ Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.
 |---|---|
 | 一条记录怎么变成报表上的数字？ | [清洗](src/clean_data.py) → [装载](src/import_mysql.py) → [SQL 分析](sql/) → [指标定义](governance/) |
 | 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
-| 公开电表怎么变成小时曲线和异常提示？ | [分钟对账](tools/opsd_meter_audit.py) → [预测和偏差筛查](domain/energy/meter_replay.py) → [工作台](apps/decision_ui/electricity.js) |
+| 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/decision_ui/electricity.js) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
 报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
 
 ## 用 PySpark 处理 1.057 GB 公开数据
 
-工作台只分析三块购电总表。下面的压测覆盖更多测点，统计范围更大。
+工作台以三块购电总表做预测，另查 24 块分表。下面的压测覆盖更多测点，统计范围更大。
 
 这次用的是 Open Power System Data（OPSD）公开的电表和电网记录。我用 PySpark 3.5.1 在本机（`local[8]`）完成清洗和汇总，耗时 **56.78 秒**，平均 **19.05 MB/s**。
 
