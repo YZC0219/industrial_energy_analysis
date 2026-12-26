@@ -8,7 +8,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
+from domain.energy.analysis_context import DEFAULT_CONTEXT
 from governance.consumers import read_artifact
+from governance.catalog import snapshot_context
+from governance.mysql_source import enabled as mysql_enabled
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -18,9 +21,14 @@ def output_dir() -> Path:
     return Path(os.getenv("ENERGY_OUTPUT_DIR", ROOT / "output")).resolve()
 
 
+def source_context(directory):
+    return DEFAULT_CONTEXT if mysql_enabled() else snapshot_context(directory)
+
+
 def read_csv(filename: str) -> list[dict[str, str]]:
     try:
-        return read_artifact(filename, output_dir())
+        directory = output_dir()
+        return read_artifact(filename, directory, context=source_context(directory))
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=503,

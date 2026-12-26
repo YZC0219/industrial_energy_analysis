@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from apps.report.compatibility import LEGACY, bind_period_labels, report_context
 
 SOURCES = Path(__file__).resolve().parents[2] / "src"
 DEFAULT_TEMPLATE = str(SOURCES / "report_template.html")
@@ -21,16 +22,17 @@ def render(data, *, template=DEFAULT_TEMPLATE):
     j = html.find(end, i + len(start)) if i != -1 else -1
     if i == -1 or j == -1:
         raise SystemExit(f"[错误] 模板 {template} 缺少 {start} ... {end} 占位区间")
-    html = html[:i + len(start)] + payload + html[j + len(end):]
+    context = report_context(data)
     from governance.browser import contract
-    semantic = json.dumps(contract(), ensure_ascii=False, allow_nan=False).replace('<', '\\u003c')
+    semantic_contract = contract() if context == LEGACY else contract(context=context)
+    semantic = json.dumps(semantic_contract, ensure_ascii=False, allow_nan=False).replace('<', '\\u003c')
     engine = (SOURCES / 'semantic_metrics.js').read_text(encoding='utf-8')
     marker = '/*__SEMANTIC_ENGINE__*/'
     if html.count(marker) != 1:
         raise ValueError('Semantic engine placeholder missing or duplicated')
     html = html.replace(marker, 'window.ENERGY_SEMANTIC_CONTRACT = ' + semantic + ';\n' + engine)
     from governance.analysis_report import integrate
-    html = integrate(html)
+    html = bind_period_labels(integrate(html, context=context), context)
     # Local and Pages artifacts embed the same layout and 3D scene, without a CDN.
     styles = '\n'.join((SOURCES / filename).read_text(encoding='utf-8')
                        for filename in ('report_layout.css', 'energy_scene.css'))
@@ -43,4 +45,5 @@ def render(data, *, template=DEFAULT_TEMPLATE):
         if html.count(placeholder) != 1:
             raise ValueError('Report experience placeholder missing or duplicated')
         html = html.replace(placeholder, replacement)
-    return html
+    i = html.index(start) + len(start)
+    return html[:i] + payload + html[html.index(end, i) + len(end):]

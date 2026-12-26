@@ -58,7 +58,7 @@ formulas:
   proportional_energy_scenario:
     operation: proportional_reduction
     field: tce
-    report_year: 2025
+    period_source: comparison_period
     report_rates_percent: [3, 5, 10]
     exclude_workshop: W07
     conversion: per_energy_observed_cost_and_carbon

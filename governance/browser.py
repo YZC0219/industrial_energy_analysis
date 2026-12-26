@@ -6,8 +6,8 @@ from governance.catalog import catalog
 FIELDS = {'综合能耗_tce': 'tce', '能源费用_元': 'cost', '碳排放_tCO2': 'co2', '产量': 'qty'}
 
 
-def contract():
-    config = catalog()
+def contract(*, context=None):
+    config = catalog(context=context) if context is not None else catalog()
     metrics = []
     for metric in config['metrics']:
         if metric['aggregation'] == 'sql_result':
@@ -22,5 +22,7 @@ def contract():
         metrics.append(value)
     query = next(q for q in config['queries'] if q['id'] == 'Q28')
     result = {'version': config['version'], 'source_sql_sha256': query['sql_sha256'], 'metrics': metrics}
+    if context is not None:
+        result['analysis_context'] = context.periods()
     result['sha256'] = hashlib.sha256(json.dumps(result, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return result

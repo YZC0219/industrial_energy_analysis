@@ -4,6 +4,7 @@ import collections
 import statistics
 
 from governance.analysis_formulas import dispersion, intensity_difference, convert_difference, cusum_summary
+from domain.energy.analysis_context import DEFAULT_CONTEXT, UnsupportedScope
 
 
 def f(v, default=0.0) -> float:
@@ -22,28 +23,49 @@ def opt(v):
         return None
 
 
-def production_growth(rows):
-    # ---- Q07 产量: 按 车间 x 年份 汇总, 得到各车间产量同比 ----
-    # 注意: 各车间产量单位不同(吨/件/台), 跨车间求和没有意义, 只能车间内纵向比
-    prod = {}   # (车间, 年份) -> 产量
+def production_growth(rows, *, context=None):
+    """Legacy Q07 callers use year keys. A scoped report uses Q28 calendar days."""
+    prod = {}
+    if context is None:
+        base = str(DEFAULT_CONTEXT.baseline_period.start.year)
+        current = str(DEFAULT_CONTEXT.comparison_period.start.year)
+    else:
+        base, current = "baseline", "comparison"
     for r in rows:
-        ym = r["年月"]
-        key = (r.get("车间编码") or r["车间"], ym[:4])
-        prod[key] = prod.get(key, 0.0) + f(r["产量"])
+        day = r.get("日期")
+        if context is not None and day is None:
+            if context != DEFAULT_CONTEXT:
+                raise UnsupportedScope("自定义周期需要 Q28 日期明细，不能按月分摊产量")
+            day = r["年月"] + "-01"
+        if context is None:
+            role = r["年月"][:4]
+        elif context.baseline_period and context.baseline_period.contains(day):
+            role = base
+        elif context.comparison_period.contains(day):
+            role = current
+        else:
+            continue
+        qty = opt(r["产量"])
+        if qty is not None:
+            key = (r.get("车间编码") or r["车间"], role)
+            prod[key] = prod.get(key, 0.0) + qty
     growth = {}
-    for (ws, yr), qty in prod.items():
-        if yr == "2024" and qty > 0:
-            g = (prod.get((ws, "2025"), 0.0) - qty) / qty * 100.0
+    for (ws, role), qty in prod.items():
+        if role == base and qty > 0 and (context is None or (ws, current) in prod):
+            g = (prod.get((ws, current), 0.0) - qty) / qty * 100.0
             growth[ws] = round(g, 2)
     return prod, growth
 
 
-def savings(unit_yoy, prod, totals, monthly):
+def savings(unit_yoy, prod, totals, monthly, *, context=None, comparison_tce=None):
     out = {}
-    # ---- 节能量: 把"单耗下降"翻译成 tce / tCO2 / 元 ----
-    # 口径: 以 2024 单耗为基线, 乘 2025 实际产量 = "效率不提升本该消耗多少",
-    # 再减按 2025 单耗推算的能耗。差额是历史强度的算术对照，
-    # 不能只凭这两年单耗确认改造因果或实测措施收益。
+    # 差额为基准期与对比期单耗之差乘以对比期实际产量，并非已核验的收益。
+    if context is None:
+        current = str(DEFAULT_CONTEXT.comparison_period.start.year)
+        a, b = "y" + str(DEFAULT_CONTEXT.baseline_period.start.year), "y" + current
+        comparison_tce = sum(r["tce"] for r in monthly if r["ym"].startswith(current + "-"))
+    else:
+        current, a, b = "comparison", "baseline", "comparison"
     #
     # 单位换算: Q08 的单耗是 kgce/产量单位, 产量单位随车间变(吨/件/台/平方米),
     # 所以 qty * kgce / 1000 = tce, **只在同一车间内成立**(跨车间相加无意义)。
@@ -51,31 +73,33 @@ def savings(unit_yoy, prod, totals, monthly):
     # 相加有物理意义(都是标煤吨数)。
     save_rows = []
     for u in unit_yoy:
-        q25 = prod.get((u.get("code") or u["name"], "2025"), 0.0)
-        if q25 <= 0:
+        qty = prod.get((u.get("code") or u["name"], current), 0.0)
+        if qty <= 0 or u[a] is None or u[b] is None:
             continue
         save_rows.append({
             "name": u["name"],
-            "save": round(intensity_difference(q25, u["y2024"], u["y2025"]), 1),
+            "save": round(intensity_difference(qty, u[a], u[b]), 1),
             "pct": u["pct"],
         })
+    if not save_rows and context is not None:
+        return {"savings": [], "save_total": None, "save_co2": None, "save_cost": None,
+                "save_pct": None, "save_top2_pct": None}
     total_save = sum(r["save"] for r in save_rows)
 
     # 折算系数从**全期实测**取, 不写死: 碳强度 = 总碳排/总能耗,
     # 单位能耗成本 = 总费用/总能耗。换一批数据这两个数会变, 正文跟着变。
     converted = convert_difference(total_save, totals)
-    # 年度基准: 2025 全厂能耗, 用来算节能量占全厂能耗的比例
-    tce_2025 = sum(r["tce"] for r in monthly if r["ym"].startswith("2025"))
 
     save_rows.sort(key=lambda r: -r["save"])
     out["savings"] = save_rows
     out["save_total"] = round(total_save, 1)
     out["save_co2"] = round(converted['co2'], 1) if converted['co2'] is not None else None
     out["save_cost"] = round(converted['cost'], 0) if converted['cost'] is not None else None
-    out["save_pct"] = round(total_save / tce_2025 * 100.0, 2) if tce_2025 else 0.0
+    unavailable = 0.0 if context is None else None
+    out["save_pct"] = round(total_save / comparison_tce * 100.0, 2) if comparison_tce else unavailable
     # 排名前两位的车间合计占比 —— 正文用它说明"高单耗车间杠杆最大"
     top2 = sum(r["save"] for r in save_rows[:2])
-    out["save_top2_pct"] = round(top2 / total_save * 100.0, 1) if total_save else 0.0
+    out["save_top2_pct"] = round(top2 / total_save * 100.0, 1) if total_save else unavailable
     return out
 
 
@@ -168,7 +192,7 @@ def cusum(rows):
     return cseries
 
 
-def _mom_daily_nov(monthly: list) -> dict:
+def _mom_daily_nov(monthly: list, observed_days=None) -> dict:
     """按**日均**重算 11 月的环比 —— 把月长效应除掉。
 
     Q05/Q22 的环比是"整月总量之比", 相邻两月天数不同（28~31 天）时, 天数差
@@ -189,10 +213,11 @@ def _mom_daily_nov(monthly: list) -> dict:
         prev = f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
         if prev not in bym:
             continue
-        days = calendar.monthrange(y, m)[1]
-        pdays = calendar.monthrange(*map(int, prev.split("-")))[1]
+        days = observed_days[ym] if observed_days else calendar.monthrange(y, m)[1]
+        pdays = observed_days[prev] if observed_days else calendar.monthrange(*map(int, prev.split("-")))[1]
         prev_daily = bym[prev] / pdays
-        out[ym] = (bym[ym] / days - prev_daily) / prev_daily * 100
+        if prev_daily:
+            out[ym] = (bym[ym] / days - prev_daily) / prev_daily * 100
     return out
 
 
@@ -231,11 +256,12 @@ def _cmp_named(cmp: list) -> dict:
         out[f"cmp_{short}_base"] = c["n_base"]
         out[f"cmp_{short}_both"] = c["n_both"]
         out[f"cmp_{short}_holiday"] = c["fixed_holiday"]
-    out["cmp_noise_min"] = min(c["noise_ratio"] for c in cmp) if cmp else 0
-    out["cmp_noise_max"] = max(c["noise_ratio"] for c in cmp) if cmp else 0
+    noise = [c["noise_ratio"] for c in cmp if c["noise_ratio"] is not None]
+    out["cmp_noise_min"] = min(noise, default=None)
+    out["cmp_noise_max"] = max(noise, default=None)
     # 白化降幅最大的两个车间(连续型) —— 正文要指名道姓地举例
     cut = sorted(
-        (c for c in cmp if c["s_raw"] > 0),
+        (c for c in cmp if c["s_raw"] and c["s_white"] is not None),
         key=lambda c: c["s_white"] / c["s_raw"],
     )[:2]
     for i, c in enumerate(cut):
@@ -248,9 +274,26 @@ def _cmp_named(cmp: list) -> dict:
 
 def derived(out):
     series = out["unit_series"]
+    intensities = [r["ci"] for r in out["monthly"] if r["ci"] is not None]
+    noise = [c["noise_ratio"] for c in out["cmp"] if c["noise_ratio"] is not None]
+    cuts = [1 - c["s_white"] / c["s_raw"] for c in out["cmp"]
+            if c["s_raw"] and c["s_white"] is not None and c["s_white"] < c["s_raw"] * 0.6]
+    observed = collections.Counter(day[:7] for day in {r["d"] for r in out["ws_daily"]})
+    daytypes = {r["name"]: r["tce"] for r in out["daytype"]}
+
+    def detection_ratio(numerator, denominator, scale=100.0):
+        count = sum(c[denominator] for c in out["cmp"])
+        return round(scale * sum(c[numerator] for c in out["cmp"]) / count, 1) if count else None
+
+    def relative_to_workday(name):
+        if daytypes.get("工作日") and name in daytypes:
+            return round(100.0 * daytypes[name] / daytypes["工作日"])
+        return None
+
     # ---- 由数据推出的派生结论, 供页面文案直接引用 ----
     return {
-        "utility_ratio": round(out["totals"]["tce_ex"] / out["totals"]["tce"] * 100, 1),
+        "utility_ratio": (round(out["totals"]["tce_ex"] / out["totals"]["tce"] * 100, 1)
+                          if out["totals"]["tce"] else None),
         "standby_tce": round(sum(r["tce"] for r in out["standby"]), 2),
         "standby_cost": round(sum(r["waste"] for r in out["standby"]), 2),
         "top4_pct": round(sum(w["tce_pct"] for w in out["workshops"][:4]), 1),
@@ -263,39 +306,18 @@ def derived(out):
         "bl_base": sum(c["n_base"] for c in out["cmp"]),
         "bl_both": sum(c["n_both"] for c in out["cmp"]),
         # 基线法整体把残差噪声压到原始 σ 的百分之几(按车间平均)
-        "bl_noise_pct": round(
-            sum(c["noise_ratio"] for c in out["cmp"]) / len(out["cmp"]) * 100, 1
-        ) if out["cmp"] else 0.0,
+        "bl_noise_pct": round(sum(noise) / len(noise) * 100, 1) if noise else None,
         # 固定阈值法检出中被基线法否掉的比例(按检出量加权)
-        "bl_reject_pct": round(
-            100.0 * sum(c["only_fixed"] for c in out["cmp"])
-            / max(1, sum(c["n_fixed"] for c in out["cmp"])), 1
-        ),
+        "bl_reject_pct": detection_ratio("only_fixed", "n_fixed"),
         # 节假日占检出的比例, 两法各一个 —— 对比"误报结构"的关键论据
-        "bl_fixed_holiday_pct": round(
-            100.0 * sum(c["fixed_holiday"] for c in out["cmp"])
-            / max(1, sum(c["n_fixed"] for c in out["cmp"])), 1
-        ),
-        "bl_base_holiday_pct": round(
-            100.0 * sum(c["base_holiday"] for c in out["cmp"])
-            / max(1, sum(c["n_base"] for c in out["cmp"])), 1
-        ),
+        "bl_fixed_holiday_pct": detection_ratio("fixed_holiday", "n_fixed"),
+        "bl_base_holiday_pct": detection_ratio("base_holiday", "n_base"),
         # CUSUM 把逐日散点压成持续段的效果 —— #11 的核心论据
         "cs_days": sum(c["n_cusum"] for c in out["cmp"]),
         "cs_segs": sum(c["n_seg"] for c in out["cmp"]),
-        "cs_per_seg": round(
-            sum(c["n_cusum"] for c in out["cmp"])
-            / max(1, sum(c["n_seg"] for c in out["cmp"])), 1
-        ),
-        # 同一份数据, 2σ 报 251 个散点, CUSUM 只报 11 段 —— 压缩倍数
-        "cs_compress": round(
-            sum(c["n_fixed"] for c in out["cmp"])
-            / max(1, sum(c["n_cusum"] for c in out["cmp"])), 1
-        ),
-        "cs_holiday_pct": round(
-            100.0 * sum(c["cusum_holiday"] for c in out["cmp"])
-            / max(1, sum(c["n_cusum"] for c in out["cmp"])), 1
-        ),
+        "cs_per_seg": detection_ratio("n_cusum", "n_seg", 1),
+        "cs_compress": detection_ratio("n_fixed", "n_cusum", 1),
+        "cs_holiday_pct": detection_ratio("cusum_holiday", "n_cusum"),
         # 报警方向按车间分裂: 持续偏低 / 持续偏高 各是哪几个车间。
         # 这个分裂本身就是结论 —— 连续型与间歇型车间的残差结构不同,
         # 所以列出来给文案点名, 而不是只报一个总数。
@@ -308,11 +330,7 @@ def derived(out):
         # 下界错了(实为 0.11), 而 0.86 恰好是集合里的一员, 所以看着像对的。
         **_cusum_lo_z(out["cusum"]),
         # 白化把连续型车间的累积和峰值砍掉的比例(取三个降幅最大的平均)
-        "cs_white_cut_pct": round(
-            100.0 * sum(1 - c["s_white"] / c["s_raw"] for c in out["cmp"]
-                        if c["s_white"] < c["s_raw"] * 0.6)
-            / max(1, len([c for c in out["cmp"] if c["s_white"] < c["s_raw"] * 0.6])), 1
-        ),
+        "cs_white_cut_pct": round(100.0 * sum(cuts) / len(cuts), 1) if cuts else None,
         # ---- 正文散文里引用的数字, 一律从这里取, 不在模板里手写 ----
         # 峰谷月与碳排强度极值: 正文要点名"哪个月最高", 所以连年月一起带出来,
         # 否则数字随数据变了、月份还停在旧值, 读者对不上。
@@ -320,26 +338,20 @@ def derived(out):
         "tce_peak": max(out["monthly"], key=lambda r: r["tce"])["tce"],
         "tce_trough_ym": min(out["monthly"], key=lambda r: r["tce"])["ym"],
         "tce_trough": min(out["monthly"], key=lambda r: r["tce"])["tce"],
-        "ci_max": max(out["monthly"], key=lambda r: r["ci"])["ci"],
-        "ci_min": min(out["monthly"], key=lambda r: r["ci"])["ci"],
+        "ci_max": max(intensities, default=None),
+        "ci_min": min(intensities, default=None),
         # 日型对比: 周末/节假日相对工作日的百分比, 正文用整数百分数叙述。
         # 名字取自 Q14 的 "1_法定节假日".split("_")[-1] == "法定节假日"
         # (前端 chip 上显示的 "节假日" 是缩短后的标签, 不是这里的数据键)
-        "dt_weekend_pct": round(
-            100.0 * next(r["tce"] for r in out["daytype"] if r["name"] == "周末")
-            / next(r["tce"] for r in out["daytype"] if r["name"] == "工作日")
-        ),
-        "dt_holiday_pct": round(
-            100.0 * next(r["tce"] for r in out["daytype"] if r["name"] == "法定节假日")
-            / next(r["tce"] for r in out["daytype"] if r["name"] == "工作日")
-        ),
+        "dt_weekend_pct": relative_to_workday("周末"),
+        "dt_holiday_pct": relative_to_workday("法定节假日"),
         # 告警区正文要引用"11 月全厂环比"作为背景, 两个年份各一个。
         # 按 ym 的 "-11" 后缀取, 而不是写死 2024-11/2025-11 —— 换数据区间也不用改。
         "mom_nov": {r["ym"]: r["mom"] for r in out["monthly"] if r["ym"].endswith("-11")},
         # 正文要说清"11 月环比含月长效应, 剔除后真实抬升更强", 所以把剔除后的数
         # 也一并算出来 —— 光有原始环比, 读者无法判断那 3.9pp 有多大。
         # 口径与 tools/decompose_mom.py 一致(日均环比), 两处算法必须同步修改。
-        "mom_nov_daily": _mom_daily_nov(out["monthly"]),
+        "mom_nov_daily": _mom_daily_nov(out["monthly"], observed),
         # ---- 2026-09-22 补: 三处"图表脚注/检测卡片"里漏掉的手写数字 ----
         # 这批本来该在 A 类改造里一起插值, 但当时是按"卡片"扫的, 漏了图表脚的
         # 脚注(§4 气温关系)。事后核对发现它们早已与查询对不上(相关系数三个

@@ -1,41 +1,95 @@
-"""Guard the fixed-year SQL exports before using the legacy report fields."""
-from datetime import date
+"""Keep the legacy report vocabulary at the boundary of the period model."""
+import re
 
-from domain.energy.analysis_context import AnalysisContext
+from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, UnsupportedScope
+from domain.energy.report_metrics import opt
+from governance.period_sql import PERIOD_COLUMNS
 
 
-LEGACY = AnalysisContext()
-
-
-class UnsupportedScope(ValueError):
-    """A request or snapshot cannot be represented by the current report."""
+LEGACY = DEFAULT_CONTEXT
+LEGACY_BASE = f"y{LEGACY.baseline_period.start.year}"
+LEGACY_COMPARISON = f"y{LEGACY.comparison_period.start.year}"
 
 
 def validate_scope(context: AnalysisContext):
-    for key in ("plant_id", "workshop_id", "equipment_id"):
-        if getattr(context, key) is not None:
-            raise UnsupportedScope(f"当前报告不支持 {key} 筛选")
-    if context != LEGACY:
-        raise UnsupportedScope("当前 SQL 报告仅支持 2024 全年基准期与 2025 全年对比期")
+    context.require_factory()
+
+
+def intensity_row(row, context):
+    fields = PERIOD_COLUMNS["Q08"]
+    a, b, change = fields if context == LEGACY else fields.values()
+    if not {a, b, change} <= row.keys():
+        raise UnsupportedScope("Q08 的单耗字段与分析周期不一致")
+    base, current = opt(row[a]), opt(row[b])
+    if context.baseline_period is None and base is not None:
+        raise UnsupportedScope("未指定基准期，Q08 却含有基准期单耗")
+    return {"code": row["车间编码"], "name": row["车间"], "baseline": base,
+            "comparison": current, "pct": opt(row[change]) if base and current is not None else None}
+
+
+def public_intensities(units, context):
+    if context == LEGACY:
+        return [{"name": u["name"], LEGACY_BASE: u["baseline"], LEGACY_COMPARISON: u["comparison"],
+                 "pct": u["pct"]} for u in units]
+    return units
+
+
+def report_context(data):
+    """Guard independent render(data) calls as well as the normal build path."""
+    context = (AnalysisContext.from_periods(data["analysis_context"])
+               if "analysis_context" in data else LEGACY)
+    period = context.analysis_period
+    for key in ("min_date", "max_date"):
+        if key in data.get("filter_meta", {}):
+            period.check_date(data["filter_meta"][key], key)
+    for key in ("monthly", "alerts"):
+        for row in data.get(key, ()):
+            period.check_date(row["ym"], key, monthly=True)
+    for key in ("ws_daily", "energy_daily"):
+        for day in {r["d"] for r in data.get(key, ())}:
+            period.check_date(day, key)
+    for key in ("unit_series", "baseline", "cusum"):
+        days = {point.get("d") for series in data.get(key, ()) for point in series["points"]}
+        for day in days:
+            period.check_date(day, key)
+    legacy_keys = {LEGACY_BASE, LEGACY_COMPARISON}
+    neutral_keys = {"baseline", "comparison"}
+    expected, wrong = (legacy_keys, neutral_keys) if context == LEGACY else (neutral_keys, legacy_keys)
+    for row in data.get("unit_yoy", ()):
+        if not expected <= row.keys() or wrong.intersection(row):
+            raise UnsupportedScope("报告的单耗字段与分析周期不一致")
+        if context.baseline_period is None and (row["baseline"] is not None or row.get("pct") is not None):
+            raise UnsupportedScope("未指定基准期，报告却含有基准期单耗或变化率")
+    return context
+
+
+def bind_period_labels(html, context):
+    """Substitute trusted labels in the template only, never in the data."""
+    analysis = context.analysis_period
+    base, current = context.baseline_period, context.comparison_period
+    legacy = context == LEGACY
+    labels = {
+        "range": f"{analysis.start.year} — {analysis.end.year}" if legacy else analysis.label,
+        "badge": (f"{analysis.start:%Y.%m} — {analysis.end:%Y.%m}" if legacy else analysis.label),
+        "duration": "两年" if legacy else "分析期",
+        "baseline": base.label if base else "未指定",
+        "comparison": current.label,
+        "baseline_key": LEGACY_BASE if legacy else "baseline",
+        "comparison_key": LEGACY_COMPARISON if legacy else "comparison",
+        "baseline_column": str(base.start.year) if legacy else "基准期",
+        "comparison_column": str(current.start.year) if legacy else "对比期",
+        "change": "同比" if legacy else "变化",
+        "source": "模拟数据（随机种子 20240918，可复现）" if legacy else "按分析期生成的查询快照",
+    }
+    return re.sub(r"\{\{period\.(\w+)\}\}", lambda match: labels[match[1]], html)
 
 
 def checked_reader(read, context):
     validate_scope(context)
-    period = context.analysis_period
-    first, last = period.start.isoformat(), period.end.isoformat()
 
     def checked(name):
         rows = read(name)
-        for row in rows:
-            for key, width in (("日期", 10), ("年月", 7)):
-                if key in row:
-                    value = row[key]
-                    try:
-                        day = date.fromisoformat(value if width == 10 else f"{value}-01")
-                    except (TypeError, ValueError) as exc:
-                        raise UnsupportedScope(f"{name} 的{key} {value} 无效") from exc
-                    if day.isoformat()[:width] != value or not first[:width] <= value <= last[:width]:
-                        raise UnsupportedScope(f"{name} 的{key} {value} 超出报告分析期")
+        context.analysis_period.check_rows(rows, name)
         return rows
 
     return checked

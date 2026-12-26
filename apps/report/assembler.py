@@ -1,5 +1,5 @@
 """Assemble the ordered report payload using the caller's snapshot readers."""
-from apps.report.compatibility import LEGACY, checked_reader
+from apps.report.compatibility import LEGACY, UnsupportedScope, checked_reader, intensity_row, public_intensities
 from apps.report.workshops import Workshops
 from domain.energy import report_metrics as metrics
 from domain.energy.report_metrics import f, opt
@@ -7,9 +7,17 @@ from domain.energy.report_metrics import f, opt
 
 def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -> dict:
     read = checked_reader(read, context)
-    totals = read(queries["totals"])[0]
-    totals_ex = read(queries["totals_ex"])[0]
-    corr = read(queries["temp_corr"])[0]
+
+    def summary_row(key):
+        name = queries[key]
+        rows = read(name)
+        if len(rows) != 1:
+            raise UnsupportedScope(f"{name} 应有且仅有一行分析期汇总，实际为 {len(rows)} 行")
+        return rows[0]
+
+    totals = summary_row("totals")
+    totals_ex = summary_row("totals_ex")
+    corr = summary_row("temp_corr")
 
     # ---- Q01/Q02 总览 ----
     out = {
@@ -25,11 +33,18 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     # 最近阶段的工程/模型证据。它们由阶段一真实集群验收与阶段二滚动验证生成，
     # 页面只负责展示，不在前端重新推导。文件缺失时返回 available=False，整段隐藏，
     # 这样仅用 SQL 基线生成报告的环境也不会伪造零值结论。
-    out["recent_evidence"] = recent_evidence()
+    if context != LEGACY:
+        out["analysis_context"] = context.periods()
+    # Historical model evidence and cleaning ledgers have no period provenance.
+    out["recent_evidence"] = recent_evidence() if context == LEGACY else {"available": False}
 
     # ---- Q03 车间排名 ----
     roster = sorted(read(queries["workshops"]), key=lambda row: -f(row["综合能耗_tce"]))
     daily = read(queries["daily_ws"])
+    if not daily or not out["totals"]["days"]:
+        raise UnsupportedScope("所选分析期内没有能耗记录")
+    if len({r["日期"] for r in daily}) != out["totals"]["days"]:
+        raise UnsupportedScope("Q01 统计天数与 Q28 的有数据日期不一致")
     workshops = Workshops(roster, daily)
     out["workshops"] = [
         {
@@ -64,7 +79,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     ]
 
     # ---- Q05 + Q21 月度趋势 (碳排强度按年月并入) ----
-    ci = {r["年月"]: f(r["碳排强度_tCO2每tce"]) for r in read(queries["carbon"])}
+    ci = {r["年月"]: opt(r["碳排强度_tCO2每tce"]) for r in read(queries["carbon"])}
     out["monthly"] = [
         {
             "ym": r["年月"],
@@ -72,32 +87,36 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "cost": f(r["能源费用_元"]),
             "co2": f(r["碳排放_tCO2"]),
             "mom": opt(r["环比_pct"]),
-            "ci": ci.get(r["年月"], 0.0),
+            "ci": ci.get(r["年月"]),
         }
         for r in read(queries["monthly"])
     ]
-    prod, growth = metrics.production_growth(workshops.rows(read(queries["unit_month"])))
-
-    # ---- Q08 单耗同比 ----
-    units = [
-        {
-            "code": r["车间编码"],
-            "name": r["车间"],
-            "y2024": f(r["单耗2024"]),
-            "y2025": f(r["单耗2025"]),
-            "pct": f(r["单耗同比_pct"]),
-        }
-        for r in workshops.rows(read(queries["unit_yoy"]), unique=True)
-    ]
-    out["unit_yoy"] = [{k: v for k, v in u.items() if k != "code"} for u in units]
+    if {r["ym"] for r in out["monthly"]} != {r["日期"][:7] for r in daily}:
+        raise UnsupportedScope("Q05 月份与 Q28 日记录不一致")
+    monthly_production = workshops.rows(read(queries["unit_month"]))
+    if context == LEGACY:
+        # Preserve the exact monthly rounding of the published report.
+        production = monthly_production
+        comparison_tce = sum(r["tce"] for r in out["monthly"]
+                             if context.comparison_period.contains(r["ym"] + "-01"))
+    else:
+        # Two periods can even share one calendar month. Never apportion Q07.
+        production = daily
+        comparison_tce = sum(f(r["综合能耗_tce"]) for r in daily
+                             if context.comparison_period.contains(r["日期"]))
+    prod, growth = metrics.production_growth(production, context=context)
+    units = [intensity_row(r, context)
+             for r in workshops.rows(read(queries["unit_yoy"]), unique=True)]
+    out["unit_yoy"] = public_intensities(units, context)
 
     # ---- 增速差图: 同一批车间、同一单位(%), 产量同比 vs 单耗同比 ----
     out["deco"] = [
         {"name": u["name"], "a": growth[u["code"]], "b": u["pct"]}
         for u in units
-        if u["code"] in growth
+        if u["code"] in growth and u["pct"] is not None
     ]
-    out.update(metrics.savings(units, prod, out["totals"], out["monthly"]))
+    out.update(metrics.savings(units, prod, out["totals"], out["monthly"],
+                               context=context, comparison_tce=comparison_tce))
 
     # ---- Q11/Q12 气温 ----
     out["temp_bins"] = [
@@ -113,9 +132,9 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     ]
     out["temp_corr"] = {
         "n": int(f(corr["样本天数"])),
-        "elec": f(corr["电力_r"]),
-        "gas": f(corr["天然气_r"]),
-        "steam": f(corr["蒸汽_r"]),
+        "elec": opt(corr["电力_r"]),
+        "gas": opt(corr["天然气_r"]),
+        "steam": opt(corr["蒸汽_r"]),
     }
 
     # ---- Q13 待机损耗: 只保留真正有停产日的车间 ----
@@ -125,7 +144,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "days": int(f(r["停产天数"])),
             "tce": f(r["待机能耗_tce"]),
             "total": f(r["综合能耗_tce"]),
-            "pct": f(r["待机占比_pct"]),
+            "pct": opt(r["待机占比_pct"]),
             "waste": f(r["待机浪费_元"]),
         }
         for r in workshops.rows(read(queries["standby"]), unique=True)
@@ -161,8 +180,15 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
         for r in workshops.rows(read(queries["alerts"]))
     ]
 
-    out["unit_series"] = metrics.unit_series(workshops.rows(read(queries["unit_series"])))
-    out["baseline"] = metrics.baseline(workshops.rows(read(queries["baseline"])))
+    def estimable_rows(key, required):
+        rows = workshops.rows(read(queries[key]))
+        # Short intervals may not support a fit. Keep the entire affected
+        # workshop out of the chart instead of plotting SQL NULLs as zero.
+        unavailable = {r["车间编码"] for r in rows if opt(r[required]) is None}
+        return [r for r in rows if r["车间编码"] not in unavailable]
+
+    out["unit_series"] = metrics.unit_series(estimable_rows("unit_series", "标准差"))
+    out["baseline"] = metrics.baseline(estimable_rows("baseline", "期望单耗_kgce"))
 
     # ---- Q26 三法对比(逐车间一行) ----
     out["cmp"] = [
@@ -179,23 +205,23 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
             "n_both": int(f(r["两法一致"])),
             "only_fixed": int(f(r["仅固定阈值"])),
             "only_base": int(f(r["仅产量基线"])),
-            "fixed_reject_pct": f(r["固定阈值中基线不认_pct"]),
+            "fixed_reject_pct": opt(r["固定阈值中基线不认_pct"]),
             "fixed_holiday": int(f(r["固定_节假日"])),
             "base_holiday": int(f(r["基线_节假日"])),
             "cusum_holiday": int(f(r["累计和_节假日"])),
-            "fixed_holiday_pct": f(r["固定_节假日占比_pct"]),
-            "base_holiday_pct": f(r["基线_节假日占比_pct"]),
-            "cusum_holiday_pct": f(r["累计和_节假日占比_pct"]),
-            "sd_fixed": f(r["固定阈值σ"]),
-            "sd_res": f(r["残差σ"]),
-            "noise_ratio": f(r["噪声压低比"]),
-            "s_raw": f(r["未白化最大S"]),
-            "s_white": f(r["白化最大S"]),
+            "fixed_holiday_pct": opt(r["固定_节假日占比_pct"]),
+            "base_holiday_pct": opt(r["基线_节假日占比_pct"]),
+            "cusum_holiday_pct": opt(r["累计和_节假日占比_pct"]),
+            "sd_fixed": opt(r["固定阈值σ"]),
+            "sd_res": opt(r["残差σ"]),
+            "noise_ratio": opt(r["噪声压低比"]),
+            "s_raw": opt(r["未白化最大S"]),
+            "s_white": opt(r["白化最大S"]),
         }
         for r in workshops.rows(read(queries["cmp"]), unique=True)
     ]
 
-    out["cusum"] = metrics.cusum(workshops.rows(read(queries["cusum"])))
+    out["cusum"] = metrics.cusum(estimable_rows("cusum", "白化残差Z值"))
 
     # ---- Q28/Q29 前端动态筛选用的两套序列 ----
     # #14 日期/车间筛选: 页面要在浏览器里按「日期区间 × 车间 × 日型」重算上面的图。
@@ -270,5 +296,5 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     }
 
     out["derived"] = metrics.derived(out)
-    out["derived"].update(clean_volumes())
+    out["derived"].update(clean_volumes() if context == LEGACY else {"clean_ledgers_present": False})
     return out

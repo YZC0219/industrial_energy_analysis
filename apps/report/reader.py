@@ -3,7 +3,7 @@ import csv
 import os
 
 
-def read(directory, name: str, queries):
+def read(directory, name: str, queries, *, context=None):
     """读取一条查询结果, 返回 list[dict] (utf-8-sig, 去多余空白)"""
     path = os.path.join(directory, name)
     from governance.mysql_source import enabled
@@ -11,9 +11,12 @@ def read(directory, name: str, queries):
         raise SystemExit(f"[错误] 找不到 {name}, 请先执行: python src/import_mysql.py --run-analysis")
     if name in queries.values():
         from governance.consumers import read_artifact
+        if context is None and enabled():
+            from domain.energy.analysis_context import DEFAULT_CONTEXT
+            context = DEFAULT_CONTEXT
         if name in (queries.get(k) for k in ("unit_month", "unit_yoy", "standby", "alerts")):
-            return read_artifact(name, directory, report_workshop_code=True)
-        return read_artifact(name, directory)
+            return read_artifact(name, directory, report_workshop_code=True, context=context)
+        return read_artifact(name, directory, context=context)
     with open(path, encoding="utf-8-sig", newline="") as f:
         return [
             {(k or "").strip(): (v or "").strip() for k, v in row.items()}
