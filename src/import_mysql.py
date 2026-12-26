@@ -44,10 +44,29 @@ if hasattr(sys.stdout, "reconfigure"):
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+from domain.assets.context_resolver import resolve_plant_context
 from domain.energy.analysis_context import DEFAULT_CONTEXT, PERIOD_KEYS, add_period_arguments, context_from_args
 from governance.period_sql import bind_query, view_bodies
+from tools.migrate_db import apply_migrations
 SQL_DIR = os.path.join(BASE_DIR, "sql")
 OUT_DIR = os.path.join(BASE_DIR, "output")
+
+_SQL_IDENT_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_PLANT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$")
+_MULTI_PLANT_TABLES = frozenset({"fact_energy_consumption", "fact_production"})
+
+
+def _validate_sql_ident(name: str, label: str = "identifier") -> str:
+    if not isinstance(name, str) or not _SQL_IDENT_RE.fullmatch(name):
+        raise ValueError(f"{label} must be a simple SQL identifier")
+    return name
+
+
+def validate_plant_id(plant_id: str) -> str:
+    """Validate plant_id business identifier (VARCHAR(16))."""
+    if not isinstance(plant_id, str) or not _PLANT_ID_RE.fullmatch(plant_id):
+        raise ValueError("plant_id 必须为 1~16 字符的字母/数字/下划线/短横线编码")
+    return plant_id
 
 # CSV 列顺序必须与建表顺序一致 (dim_calendar 的列名与表头一致)
 ENERGY_COLS = ["record_date", "workshop_code", "energy_code", "consumption", "unit",
@@ -140,15 +159,49 @@ def split_sql(script: str):
     return statements
 
 
+def _drop_post_migration_workshop_fks(cur, target_db: str) -> None:
+    """Drop child FKs referencing dim_workshop(workshop_id) before create_table.sql recreates dim_workshop."""
+    _validate_sql_ident(target_db, "database")
+    cur.execute(
+        "SELECT DISTINCT TABLE_NAME, CONSTRAINT_NAME "
+        "FROM information_schema.KEY_COLUMN_USAGE "
+        "WHERE TABLE_SCHEMA = %s "
+        "  AND REFERENCED_TABLE_NAME = 'dim_workshop' "
+        "  AND REFERENCED_COLUMN_NAME = 'workshop_id'",
+        (target_db,),
+    )
+    for tbl, cname in cur.fetchall():
+        _validate_sql_ident(tbl, "table")
+        _validate_sql_ident(cname, "constraint")
+        cur.execute(f"ALTER TABLE `{target_db}`.`{tbl}` DROP FOREIGN KEY `{cname}`")
+
+
 def run_script(conn, path: str, use_db: str | None) -> None:
+    if use_db is not None:
+        _validate_sql_ident(use_db, "database")
     with open(path, encoding="utf-8") as f:
         script = f.read()
     statements = split_sql(script)
+    disable_fk = os.path.basename(path).lower() == "create_table.sql"
     with conn.cursor() as cur:
         if use_db:
             cur.execute(f"USE `{use_db}`")
-        for stmt in statements:
-            cur.execute(stmt)
+        if disable_fk:
+            target_db = use_db
+            if target_db is None:
+                m = re.search(r"\bUSE\s+`?([A-Za-z0-9_]+)`?\s*;", script, re.IGNORECASE)
+                target_db = m.group(1) if m else None
+            # Allow create_table.sql to recreate base dimension/fact tables even
+            # when Phase 2 tables (dim_line, rel_equipment_assignment, dim_meter, etc.) exist.
+            cur.execute("SET FOREIGN_KEY_CHECKS=0")
+            if target_db:
+                _drop_post_migration_workshop_fks(cur, target_db)
+        try:
+            for stmt in statements:
+                cur.execute(stmt)
+        finally:
+            if disable_fk:
+                cur.execute("SET FOREIGN_KEY_CHECKS=1")
     conn.commit()
 
 
@@ -156,6 +209,7 @@ def ensure_soft_delete_column(conn, db: str) -> None:
     """Idempotently upgrade pre-existing MySQL fact tables for soft-delete CDC."""
     if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", db):
         raise ValueError("database must be a simple SQL identifier")
+    has_plant_id = False
     with conn.cursor() as cur:
         cur.execute(
             "SELECT COUNT(*) FROM information_schema.COLUMNS "
@@ -168,8 +222,16 @@ def ensure_soft_delete_column(conn, db: str) -> None:
                 "ADD COLUMN `is_deleted` TINYINT(1) NOT NULL DEFAULT 0 "
                 "COMMENT '软删除标记; 增量 CDC tombstone' AFTER `updated_at`"
             )
+        cur.execute(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=%s AND TABLE_NAME='fact_energy_consumption' "
+            "AND COLUMN_NAME='plant_id'", (db,)
+        )
+        has_plant_id = cur.fetchone()[0] > 0
     conn.commit()
-    run_script(conn, os.path.join(SQL_DIR, "migrations", "001_soft_delete_view.sql"), db)
+    # Do not downgrade a Phase 2 multi-plant v_energy_enriched view with legacy 001 SQL.
+    if not has_plant_id:
+        run_script(conn, os.path.join(SQL_DIR, "migrations", "001_soft_delete_view.sql"), db)
 
 
 def build_upsert_sql(table: str, columns, db: str, key: str = "updated_at") -> str:
@@ -187,15 +249,27 @@ def build_upsert_sql(table: str, columns, db: str, key: str = "updated_at") -> s
     为什么 updated_at 用 GREATEST 而不是直接赋值: 被忽略的旧行不该把它自己
     那个更早的时间戳盖上去, 否则该行的"最后修改时刻"会随重放倒退。
     """
-    cols = list(columns)
+    _validate_sql_ident(table, "table")
+    _validate_sql_ident(db, "database")
+    _validate_sql_ident(key, "key")
+    cols = [_validate_sql_ident(c, "column") for c in columns]
     new_vals = ", ".join(f"new.`{c}`" for c in cols)
     # 判新旧的条件: 显式把 NULL 当"最旧"。若某行 updated_at 为空,
     # `new.updated_at > t.updated_at` 恒为 NULL(falsy), 该行永远无法覆盖 ——
     # 这里用 COALESCE 让"空时间戳"退化为"可覆盖", 语义更接近"缺元数据不代表更新"。
     newer = (f"COALESCE(new.`{key}`, '1970-01-01') "
              f"> COALESCE(`{table}`.`{key}`, '1970-01-01')")
-    assigns = [f"`{c}` = IF({newer}, new.`{c}`, `{table}`.`{c}`)"
-               for c in cols if c != key]
+    assigns = []
+    for c in cols:
+        if c == key:
+            continue
+        if c == "workshop_id":
+            assigns.append(
+                f"`{c}` = IF({newer}, COALESCE(new.`{c}`, `{table}`.`{c}`), "
+                f"COALESCE(`{table}`.`{c}`, new.`{c}`))"
+            )
+        else:
+            assigns.append(f"`{c}` = IF({newer}, new.`{c}`, `{table}`.`{c}`)")
     assigns.append(
         f"`{key}` = GREATEST(COALESCE(`{table}`.`{key}`, '1970-01-01'), "
         f"COALESCE(new.`{key}`, '1970-01-01'))"
@@ -235,8 +309,19 @@ def _date_range_is_covered(calendar_min: str, calendar_max: str,
     return not batch_min or calendar_min <= batch_min <= batch_max <= calendar_max
 
 
+def _table_columns(cur, db: str, table: str) -> set[str]:
+    cur.execute(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
+        (db, table),
+    )
+    rows = cur.fetchall()
+    return {row[0] for row in rows} if rows else set()
+
+
 def load_csv(conn, table: str, csv_name: str, columns, db: str, upsert: bool = False,
-             commit: bool = True) -> int:
+             commit: bool = True, plant_id: str | None = None,
+             source_dir: str | None = None) -> int:
     """
     把一个 CSV 装载进指定表, 返回装载后该表的总行数。
 
@@ -248,81 +333,158 @@ def load_csv(conn, table: str, csv_name: str, columns, db: str, upsert: bool = F
     commit=False 时**不提交**, 把事务留给调用方 —— 增量装载要把"写事实表"与
     "推进水位线"放进同一个事务, 所以它传 False, 由 main() 在两步都做完后统一提交。
     默认 True 保持原有调用方的行为不变(--full 路径与 tests/ 里的调用都不受影响)。
+
+    Phase 2 多工厂兼容: 当目标事实表已通过 Migration 003 升级包含 plant_id /
+    workshop_id 列时, 自动兼容不含 plant_id 的旧版 CSV(按 plant_id 默认 'P01'
+    补齐并派生 workshop_id = CONCAT(plant_id, '-', workshop_code)), 同时兼容自带
+    plant_id 列的多工厂 CSV。
     """
-    path = os.path.join(OUT_DIR, csv_name)
+    _validate_sql_ident(table, "table")
+    _validate_sql_ident(db, "database")
+    default_cols = [_validate_sql_ident(c, "column") for c in columns]
+    effective_plant_id = validate_plant_id(plant_id or "P01")
+
+    path = os.path.join(source_dir or OUT_DIR, csv_name)
     if not os.path.exists(path):
         raise FileNotFoundError(f"找不到 {csv_name} (期望位置: {path})")
-    # 先数一遍 CSV 的数据行数(总行数减去表头), 装完用它校验
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        file_rows = max(sum(1 for _ in f) - 1, 0)
 
-    # MySQL 需要正斜杠路径
-    win_path = path.replace("\\", "/")
-    cols = ", ".join(f"@{c}" for c in columns)
-    assigns = ", ".join(f"`{c}` = NULLIF(@{c}, '')" for c in columns)
-    # LOAD DATA 的目标表: upsert 时先进临时表, 避免冲突行在灌入阶段就被丢掉
-    stage = "`%s`.`_stage`" % db if upsert else f"`{db}`.`{table}`"
-    # 先导入用户变量 @col 再 SET 到真实列: 空串经 NULLIF 变成 NULL,
-    # 否则空的 avg_temperature 会被当成 0 而不是"未知"
-    # 行终止符用 '\n' 而非 '\r\n': 上游 clean_data.py 已固定写 LF。
-    # 若换成 '\r\n', 在 LF 文件上整个文件会被当成一行, 静默装入 0 行。
-    sql = (
-        f"LOAD DATA LOCAL INFILE '{win_path}' INTO TABLE {stage} "
-        f"CHARACTER SET utf8mb4 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' "
-        f"LINES TERMINATED BY '\\n' IGNORE 1 LINES ({cols}) SET {assigns}"
-    )
+    # 读取表头并统计 CSV 数据行数(总行数减去表头)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = [h.strip() for h in next(reader, [])]
+        file_rows = sum(1 for _ in reader)
+
     with conn.cursor() as cur:
+        table_cols = _table_columns(cur, db, table)
+        is_multi_plant = table in _MULTI_PLANT_TABLES and "plant_id" in table_cols
+        has_workshop_id_col = is_multi_plant and "workshop_id" in table_cols
+
+        csv_has_plant = is_multi_plant and ("plant_id" in header)
+        csv_has_ws_id = has_workshop_id_col and ("workshop_id" in header)
+
+        if csv_has_plant:
+            csv_cols = [_validate_sql_ident(c, "column") for c in header]
+            unknown = [c for c in csv_cols if c not in table_cols]
+            if unknown:
+                raise ValueError(f"{csv_name} 包含目标表 {table} 不存在的列: {unknown}")
+        else:
+            csv_cols = list(default_cols)
+
+        # 构建 LOAD DATA SET 子句与参数 (纯参数化, 杜绝直接拼接未校验用户输入)
+        win_path = path.replace("\\", "/")
+        cols_vars = ", ".join(f"@{c}" for c in csv_cols)
+        set_parts: list[str] = []
+        sql_params: list[str] = []
+
+        for c in csv_cols:
+            if c == "plant_id" and csv_has_plant:
+                set_parts.append("`plant_id` = COALESCE(NULLIF(@plant_id, ''), %s)")
+                sql_params.append(effective_plant_id)
+            elif c == "workshop_id" and csv_has_ws_id:
+                set_parts.append(
+                    "`workshop_id` = COALESCE(NULLIF(@workshop_id, ''), "
+                    "CONCAT(COALESCE(NULLIF(@plant_id, ''), %s), '-', NULLIF(@workshop_code, '')))"
+                )
+                sql_params.append(effective_plant_id)
+            else:
+                set_parts.append(f"`{c}` = NULLIF(@{c}, '')")
+
+        target_cols = list(csv_cols)
+        if is_multi_plant and not csv_has_plant:
+            set_parts.append("`plant_id` = %s")
+            sql_params.append(effective_plant_id)
+            target_cols.append("plant_id")
+        if has_workshop_id_col and not csv_has_ws_id and "workshop_code" in csv_cols:
+            if csv_has_plant:
+                set_parts.append(
+                    "`workshop_id` = CONCAT(COALESCE(NULLIF(@plant_id, ''), %s), "
+                    "'-', NULLIF(@workshop_code, ''))"
+                )
+            else:
+                set_parts.append(
+                    "`workshop_id` = CONCAT(%s, '-', NULLIF(@workshop_code, ''))"
+                )
+            sql_params.append(effective_plant_id)
+            target_cols.append("workshop_id")
+
+        assigns = ", ".join(set_parts)
+        stage = f"`{db}`.`_stage`" if upsert else f"`{db}`.`{table}`"
+        escaped_path = win_path.replace("'", "\\'")
+        safe_path = escaped_path.replace("%", "%%") if sql_params else escaped_path
+        sql = (
+            f"LOAD DATA LOCAL INFILE '{safe_path}' INTO TABLE {stage} "
+            f"CHARACTER SET utf8mb4 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '\"' "
+            f"LINES TERMINATED BY '\\n' IGNORE 1 LINES ({cols_vars}) SET {assigns}"
+        )
+
         # 重放仍须检查业务唯一键，不能依赖输入清洗代替目标端冲突检测。
         cur.execute("SET UNIQUE_CHECKS=1")
         cur.execute("SET FOREIGN_KEY_CHECKS=0")
         if upsert:
-            # 临时表结构与事实表一致, 但它没有唯一键, 因此同业务键的多版本
-            # 都能先落进来, 留待下一步按 updated_at 挑出胜者。
             cur.execute(f"DROP TEMPORARY TABLE IF EXISTS `{db}`.`_stage`")
             cur.execute(f"CREATE TEMPORARY TABLE `{db}`.`_stage` "
                         f"LIKE `{db}`.`{table}`")
         try:
-            cur.execute(sql)
+            if sql_params:
+                cur.execute(sql, tuple(sql_params))
+            else:
+                cur.execute(sql)
             if upsert:
-                cur.execute(build_upsert_sql(table, columns, db))
+                cur.execute(build_upsert_sql(table, target_cols, db))
             loaded = "LOAD DATA + UPSERT" if upsert else "LOAD DATA"
         except pymysql.err.OperationalError as exc:
-            # 只有"服务端不允许 LOCAL INFILE"这一种情况才值得降级重试。
-            # 其它 OperationalError(比如服务端读不到文件)必须原样抛出 ——
-            # 早先这里无差别吞掉所有 pymysql 错误, 导致装载静默失败
-            # 而任务仍报 success, 后面分析查询全查空表。
-            if "local_infile" not in str(exc) and "not allowed" not in str(exc):
+            errno = exc.args[0] if exc.args else None
+            msg = str(exc).lower()
+            if (
+                errno not in (1148, 2068, 3948)
+                and "local_infile" not in msg
+                and "not allowed" not in msg
+                and "local data is disabled" not in msg
+            ):
                 raise
             log("      (服务端未开启 local_infile, 退化为批量 INSERT)")
             rows = []
+            ws_idx = csv_cols.index("workshop_code") if "workshop_code" in csv_cols else None
+            pid_idx = csv_cols.index("plant_id") if csv_has_plant else None
+            wid_idx = csv_cols.index("workshop_id") if csv_has_ws_id else None
             with open(path, encoding="utf-8-sig", newline="") as f:
-                reader = csv.reader(f)
-                next(reader)
-                for r in reader:
-                    if len(r) != len(columns):
+                csv_reader = csv.reader(f)
+                next(csv_reader, None)
+                for r in csv_reader:
+                    if len(r) != len(csv_cols):
                         continue
-                    rows.append(tuple(v if v != "" else None for v in r))
+                    vals = [v if v != "" else None for v in r]
+                    row_pid = effective_plant_id
+                    if pid_idx is not None:
+                        if not vals[pid_idx]:
+                            vals[pid_idx] = effective_plant_id
+                        row_pid = str(vals[pid_idx])
+                    if wid_idx is not None and not vals[wid_idx] and ws_idx is not None and vals[ws_idx]:
+                        vals[wid_idx] = f"{row_pid}-{vals[ws_idx]}"
+                    if is_multi_plant and not csv_has_plant:
+                        vals.append(row_pid)
+                    if has_workshop_id_col and not csv_has_ws_id and ws_idx is not None:
+                        vals.append(f"{row_pid}-{vals[ws_idx]}" if vals[ws_idx] else None)
+                    rows.append(tuple(vals))
             if upsert:
-                # 降级路径同样要 upsert: 复用 LOAD DATA 分支用的那条 ODKU,
-                # 只是把源表从临时表换成批量 INSERT 建出来的临时表。
                 loaded = "批量 INSERT + UPSERT"
                 cur.execute(f"DROP TEMPORARY TABLE IF EXISTS `{db}`.`_stage`")
                 cur.execute(f"CREATE TEMPORARY TABLE `{db}`.`_stage` "
                             f"LIKE `{db}`.`{table}`")
                 stage_insert = (
                     f"INSERT INTO `{db}`.`_stage` "
-                    f"({', '.join(f'`{c}`' for c in columns)}) "
-                    f"VALUES ({', '.join(['%s'] * len(columns))})"
+                    f"({', '.join(f'`{c}`' for c in target_cols)}) "
+                    f"VALUES ({', '.join(['%s'] * len(target_cols))})"
                 )
                 for i in range(0, len(rows), 2000):
                     cur.executemany(stage_insert, rows[i:i + 2000])
-                cur.execute(build_upsert_sql(table, columns, db))
+                cur.execute(build_upsert_sql(table, target_cols, db))
             else:
                 loaded = "批量 INSERT"
                 insert_sql = (
                     f"INSERT IGNORE INTO `{db}`.`{table}` "
-                    f"({', '.join(f'`{c}`' for c in columns)}) "
-                    f"VALUES ({', '.join(['%s'] * len(columns))})"
+                    f"({', '.join(f'`{c}`' for c in target_cols)}) "
+                    f"VALUES ({', '.join(['%s'] * len(target_cols))})"
                 )
                 for i in range(0, len(rows), 2000):
                     cur.executemany(insert_sql, rows[i:i + 2000])
@@ -332,14 +494,22 @@ def load_csv(conn, table: str, csv_name: str, columns, db: str, upsert: bool = F
         cur.execute("SET UNIQUE_CHECKS=1")
         cur.execute(f"SELECT COUNT(*) FROM `{db}`.`{table}`")
         n = cur.fetchone()[0]
+        if is_multi_plant and not csv_has_plant:
+            cur.execute(
+                f"SELECT COUNT(*) FROM `{db}`.`{table}` WHERE `plant_id` = %s",
+                (effective_plant_id,),
+            )
+            scoped_count = cur.fetchone()[0]
+        else:
+            scoped_count = n
     if commit:
         conn.commit()
 
     # 校验: 表里至少要有 CSV 那么多行。少了说明有行没进去(路径错、编码错、
     # 列数不匹配……), 必须让任务失败而不是把空表交给下游查询。
-    if n < file_rows:
+    if scoped_count < file_rows:
         raise RuntimeError(
-            f"{table} 装载不完整: CSV {file_rows:,} 行, 表中仅 {n:,} 行 "
+            f"{table} 装载不完整: CSV {file_rows:,} 行, 表中仅 {scoped_count:,} 行 "
             f"(经 {loaded})"
         )
     log(f"      ({csv_name} 经 {loaded} 装载, {table} 共 {n:,} 行)")
@@ -447,6 +617,61 @@ def parse_analysis(path: str, *, context=DEFAULT_CONTEXT):
     return queries
 
 
+def _list_active_plants(conn, db: str) -> list[str] | None:
+    """Return active plant_ids from dim_plant, or None if dim_plant has not been migrated."""
+    _validate_sql_ident(db, "database")
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM information_schema.TABLES "
+            "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'dim_plant'",
+            (db,),
+        )
+        if cur.fetchone()[0] == 0:
+            return None
+        cur.execute(
+            f"SELECT plant_id FROM `{db}`.`dim_plant` "
+            "WHERE status = 'active' ORDER BY plant_id"
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
+def _resolve_analysis_context(
+    conn,
+    db: str,
+    requested_plant_id: str | None,
+    base_context=DEFAULT_CONTEXT,
+):
+    """Resolve plant context for --run-analysis / --analysis-output-dir.
+
+    - Explicit --plant-id: validate (and check dim_plant when migrated) and bind plant_id.
+    - No --plant-id:
+      - Unmigrated DB or single default plant 'P01': keep exact Phase 1 base_context.
+      - Multi-plant or non-P01 DB: accept valid ENERGY_DEFAULT_PLANT_ID, else raise
+        PlantSelectionRequired (ValueError) refusing silent cross-plant blending.
+    """
+    active_plants = _list_active_plants(conn, db)
+    if requested_plant_id is not None:
+        validated = validate_plant_id(requested_plant_id)
+        if active_plants is not None:
+            resolved = resolve_plant_context(
+                requested_plant_id=validated,
+                active_plant_ids=active_plants,
+                env_default_plant_id=os.getenv("ENERGY_DEFAULT_PLANT_ID"),
+            )
+            return base_context.with_scope(plant_id=resolved)
+        return base_context.with_scope(plant_id=validated)
+
+    if active_plants is None or set(active_plants) == {"P01"}:
+        return base_context
+
+    resolved = resolve_plant_context(
+        requested_plant_id=None,
+        active_plant_ids=active_plants,
+        env_default_plant_id=os.getenv("ENERGY_DEFAULT_PLANT_ID"),
+    )
+    return base_context.with_scope(plant_id=resolved)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="装载能耗数据到 MySQL 并执行分析")
     ap.add_argument("--host", default=os.getenv("MYSQL_HOST", "127.0.0.1"))
@@ -465,7 +690,15 @@ def main() -> None:
                     help="增量装载: 读水位线 -> 装批次 -> 同事务推进水位线(默认行为)")
     ap.add_argument("--batch-dir", default=OUT_DIR,
                     help=f"读取 clean_batch_*.csv 的目录 (默认 {OUT_DIR})")
+    ap.add_argument("--plant-id", default=None,
+                    help="工厂业务主键（如 P01、P02）；旧版不含 plant_id 列的 CSV 装载默认归属 P01，多工厂库执行分析须显式指定")
     args = ap.parse_args()
+    if args.plant_id is not None:
+        try:
+            args.plant_id = validate_plant_id(args.plant_id)
+        except ValueError as exc:
+            ap.error(str(exc))
+    load_plant_id = args.plant_id or "P01"
     scoped = args.analysis_output_dir is not None or any(getattr(args, k) is not None for k in PERIOD_KEYS)
     if scoped:
         if not args.run_analysis or args.analysis_output_dir is None:
@@ -502,9 +735,11 @@ def main() -> None:
 
     # ---- 1. 建库建表 -----------------------------------------------------
     if args.init:
-        log("\n[1/3] 执行 sql/create_table.sql ...")
+        log("\n[1/3] 执行 sql/create_table.sql + 版本化迁移 ...")
         run_script(conn, os.path.join(SQL_DIR, "create_table.sql"), use_db=None)
-        log("      建库/建表/视图/主数据 完成")
+        applied = apply_migrations(conn, args.db)
+        log("      建库/建表/视图/主数据 完成"
+            + (f" (已应用迁移: {', '.join(applied)})" if applied else " (迁移已是最新)"))
     else:
         log("\n[1/3] 跳过建表 (未指定 --init)")
         with conn.cursor() as cur:
@@ -601,9 +836,11 @@ def main() -> None:
             raise SystemExit(4)
         # commit=False: 装载与水位线推进要落在同一个事务里。见 advance_watermark 的说明。
         n_eng = load_csv(conn, wm_table, batch_energy, ENERGY_COLS, args.db,
-                         upsert=True, commit=False)
+                         upsert=True, commit=False, plant_id=load_plant_id,
+                         source_dir=args.batch_dir)
         n_prd = load_csv(conn, "fact_production", batch_prod, PROD_COLS, args.db,
-                         commit=False)
+                         commit=False, plant_id=load_plant_id,
+                         source_dir=args.batch_dir)
         batch_id = f"inc:{datetime.now().strftime('%Y%m%dT%H%M%S')}"
         with conn.cursor() as cur:
             cur.execute(f"SELECT COUNT(*) FROM `{args.db}`.`{wm_table}` "
@@ -617,9 +854,11 @@ def main() -> None:
         reason = "--full 指定" if args.full else "水位线为空(冷启动)"
         log(f"      水位线: 无({reason}) -> 全量装载")
         n_eng = load_csv(conn, wm_table, "clean_energy.csv",
-                         ENERGY_COLS, args.db, upsert=True, commit=False)
+                         ENERGY_COLS, args.db, upsert=True, commit=False,
+                         plant_id=load_plant_id)
         n_prd = load_csv(conn, "fact_production", "clean_production.csv",
-                         PROD_COLS, args.db, commit=False)
+                         PROD_COLS, args.db, commit=False,
+                         plant_id=load_plant_id)
         # 全量装载后把水位线**重置**为表内最大值(用旧值 '1970-01-01' 作下界,
         # 于是 GREATEST 取到的就是全量最大值, 等价于重置)。
         batch_id = f"full:{datetime.now().strftime('%Y%m%dT%H%M%S')}"
@@ -639,33 +878,56 @@ def main() -> None:
     if scoped:
         from governance.export import export_all
         try:
-            manifest = export_all(conn, args.analysis_output_dir, context=context)
+            analysis_ctx = _resolve_analysis_context(
+                conn, args.db, args.plant_id, base_context=context
+            )
+            manifest = export_all(conn, args.analysis_output_dir, context=analysis_ctx)
             log(f"[3/3] 已按周期导出 {len(manifest['queries'])} 条查询到 {args.analysis_output_dir}")
         finally:
             conn.close()
         return
     if args.run_analysis:
-        log("\n[3/3] 执行 sql/analysis.sql ...")
-        queries = parse_analysis(os.path.join(SQL_DIR, "analysis.sql"), context=DEFAULT_CONTEXT)
-        ok = 0
-        for i, (name, sql) in enumerate(queries, 1):
-            try:
-                with conn.cursor() as cur:
-                    cur.execute(f"USE `{args.db}`")
-                    cur.execute(sql)
-                    cols = [d[0] for d in cur.description]
-                    rows = cur.fetchall()
-                safe = re.sub(r"[^\w\-]", "_", name)
-                out = os.path.join(OUT_DIR, f"{safe}.csv")
-                with open(out, "w", newline="", encoding="utf-8-sig") as f:
-                    w = csv.writer(f)
-                    w.writerow(cols)
-                    w.writerows(rows)
-                log(f"  [{i:>2}/{len(queries)}] {name:<46} {len(rows):>6,} 行 -> {os.path.basename(out)}")
-                ok += 1
-            except pymysql.err.Error as e:
-                log(f"  [{i:>2}/{len(queries)}] {name:<46} 失败: {e}")
-        log(f"      完成 {ok}/{len(queries)} 条查询, 结果已导出到 output/")
+        try:
+            analysis_ctx = _resolve_analysis_context(
+                conn, args.db, args.plant_id, base_context=DEFAULT_CONTEXT
+            )
+            log("\n[3/3] 执行 sql/analysis.sql ...")
+            if analysis_ctx.plant_id is not None:
+                from governance.catalog import scoped_sql
+                queries = list(scoped_sql(context=analysis_ctx).items())
+            else:
+                queries = [
+                    (name, (statement, ()))
+                    for name, statement in parse_analysis(
+                        os.path.join(SQL_DIR, "analysis.sql"), context=DEFAULT_CONTEXT
+                    )
+                ]
+            ok = 0
+            for i, (name, (sql, params)) in enumerate(queries, 1):
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute(f"USE `{args.db}`")
+                        if params:
+                            cur.execute(sql, params)
+                        else:
+                            cur.execute(sql)
+                        cols = [d[0] for d in cur.description]
+                        rows = cur.fetchall()
+                    safe = re.sub(r"[^\w\-]", "_", name)
+                    out = os.path.join(OUT_DIR, f"{safe}.csv")
+                    with open(out, "w", newline="", encoding="utf-8-sig") as f:
+                        w = csv.writer(f)
+                        w.writerow(cols)
+                        w.writerows(rows)
+                    log(f"  [{i:>2}/{len(queries)}] {name:<46} {len(rows):>6,} 行 -> {os.path.basename(out)}")
+                    ok += 1
+                except pymysql.err.Error as e:
+                    log(f"  [{i:>2}/{len(queries)}] {name:<46} 失败: {e}")
+            log(f"      完成 {ok}/{len(queries)} 条查询, 结果已导出到 output/")
+        finally:
+            conn.close()
+        log("\n[完成]")
+        return
     else:
         log("\n[3/3] 跳过分析 (未指定 --run-analysis)")
 
