@@ -1,6 +1,7 @@
-import {t, windowLabel} from './locale.js';
+import {t, hh, windowLabel} from './locale.js';
 import {esc, num} from './evidence.js';
 import {dailyCurve, hourlyCurve} from './curves.js';
+import {selection, models, basisText, backtestPanel, evidencePanel} from './model_review.js';
 
 const $ = id => document.getElementById(id);
 const view = $('electricity');
@@ -20,6 +21,7 @@ const slider = (id, label) => `<div id="${id}" class="meter-plot" tabindex="0" r
 let data, days, chosen, start, generation = 0;
 let registry = new Map();
 const cache = new Map();
+let auto = params.get('mode') !== 'baseline';
 
 view.innerHTML = `
   <aside id="meterRail" aria-label="${t('购电回放筛选','Meter filters')}">
@@ -37,6 +39,7 @@ view.innerHTML = `
       <div class="case-filter">
         <select id="kind" aria-label="${t('筛选待查类型','Filter days')}">
           <option value="flags">${t('全部异常','All flags')}</option><option value="high">${t('偏高','High')}</option><option value="low">${t('偏低','Low')}</option>
+          <option value="lead">${t('分表线索','Meter leads')}</option>
           <option value="unavailable">${t('未通过对账','Excluded')}</option><option value="estimated">${t('涉及插补','Estimates')}</option><option value="all">${t('全部日期','All dates')}</option>
         </select>
         <select id="order" aria-label="${t('列表排序','Sort records')}"><option value="delta">${t('偏差绝对值 ↓','Largest error')}</option><option value="time">${t('最近日期 ↓','Newest first')}</option></select>
@@ -56,13 +59,27 @@ view.innerHTML = `
         </div>
       </div>
       <div class="power-sheet">
+        <div class="forecast-head">
+          <div class="policies" role="group" aria-label="${t('选择预测和异常判断方式','Forecast and alert policy')}">
+            <button type="button" id="modeAuto">${models.auto}</button>
+            <button type="button" id="modeBaseline">${t('四周基准','Baseline')}</button>
+          </div>
+          <button type="button" id="showIssue" aria-expanded="false" aria-controls="issuePanel">
+            <span id="policyTitle"></span><b>${t('查看依据','How it works')}</b>
+          </button>
+        </div>
+        <section id="issuePanel" hidden></section>
         <div class="meter-numbers" id="numbers" aria-live="polite"></div>
         <section class="chart-section">
           <div class="spread curve-actions">
             <h2>${t('日购电量','Daily imports')} <small>kWh</small></h2>
             <div class="line">
               <select id="compare" aria-label="${t('选择对照曲线','Comparison series')}">
-                <option value="forecast_kwh">${t('四周中位数预测','4-week forecast')}</option><option value="last_week_kwh">${t('上周同期','Last week')}</option>
+                <option value="forecast_kwh">${t('当前预测','Active forecast')}</option>
+                <option value="last_week_kwh">${models.last_week}</option>
+                <option value="median4">${models.median4}</option>
+                <option value="weighted4">${models.weighted4}</option>
+                <option value="ridge">${models.ridge}</option>
               </select>
               <select id="span" aria-label="${t('显示天数','Visible days')}">
                 <option value="14">${t('14 天','14 days')}</option><option value="30" selected>${t('30 天','30 days')}</option>
@@ -77,9 +94,10 @@ view.innerHTML = `
             <button id="older" aria-label="${t('上一段日期','Previous period')}">←</button><span id="period"></span>
             <button id="newer" aria-label="${t('下一段日期','Next period')}">→</button>
           </div>
-          <p class="muted" id="plot-help">${t('点选日期查看小时数据，也可以用左右键预览、回车选中。异常标记始终按四周预测判断。','Select a day for hourly details, or use arrow keys and Enter. Flags always compare against the four-week forecast.')}</p>
+          <p class="muted" id="plot-help">${t('点选日期查看小时数据，方向键预览、回车选中。切换对照曲线不改变顶部选定的异常判断方式。','Select a day or use arrow keys and Enter. Changing the comparison line keeps the alert policy selected above.')}</p>
         </section>
       </div>
+      <section id="attribution" class="power-sheet" hidden></section>
       <div class="meter-pair">
         <section class="power-sheet hour-panel">
           <div class="spread"><h2>${t('小时购电量','Hourly imports')} <small>kWh</small></h2><span class="muted" id="hourDate"></span></div>
@@ -94,11 +112,16 @@ view.innerHTML = `
         <section class="power-sheet case-detail" id="why"></section>
       </div>
       <section class="power-sheet review-panel">
-        <div class="spread"><h2>${t('整段历史的预测表现','Forecasts across the full record')}</h2><button class="secondary" id="csv">${t('导出逐日数据 ↓','Export daily CSV ↓')}</button></div>
-        <div id="comparison"></div>
+        <div class="spread"><h2>${t('多模型回测','Forecast backtest')}</h2><button class="secondary" id="csv">${t('导出逐日数据 ↓','Export daily CSV ↓')}</button></div>
+        <div id="backtestPanel"></div>
+        <p id="screenSummary" class="muted"></p>
+        <details id="legacyCheck">
+          <summary>${t('四周基准与上周同期的原始对比','Original baseline comparison')}</summary>
+          <div id="comparison"></div>
+        </details>
         <details><summary>${t('数据来源与计算方法','Data and methods')}</summary>
-          <p>${t('只用各站点的电网购电总表。光伏自用、储能和设备分表都不叠加。数据按 UTC 自然日统计，原始数据含发布方插补值。橙色短线表示该小时有分钟区间使用了插补读数。', 'Only the grid import meter is used. On-site generation, storage and device meters are excluded. Dates use UTC. Orange underlines mark hours where a minute interval uses an estimate from the source.')}</p>
-          <p>${t('每周日结束后，取此前四周各对应星期几的中位数，预测下一周。每天结束后，把当日绝对误差与此前 56 天内绝对误差的第 95 百分位比较。至少需要 28 个有效误差。偏差只是排查线索，故障需要另找证据。', 'Each Sunday the previous four matching weekdays give a median forecast for each day of the new week. Daily absolute errors above the 95th percentile of the prior 56 days are flagged, with at least 28 valid errors. A flag is a lead to investigate.')}</p>
+          <p>${t('预测只使用本站的电网购电总表。光伏、储能和设备分表只用于核对变化，不累加到购电总量。数据按 UTC 自然日统计，原始数据含发布方插补值。橙色短线表示该小时有分钟区间使用了插补读数。', 'Forecasts use only the site\'s grid imports. Solar, battery and equipment meters are checked separately for corroboration. Dates use UTC. Orange underlines mark hours where a minute interval uses an estimate from the source.')}</p>
+          <p>${t('每周日为本厂选定下周的模型，也可固定使用四周中位数。两种模式按各自的历史误差判断异常。每天结束后，把当日绝对误差与此前 56 天内绝对误差的第 95 百分位比较。至少需要 28 个有效误差。偏差只是排查线索，故障需要另找证据。', 'Each site selects a model on Sunday for the next week. The fixed baseline uses the four preceding matching weekdays. Each policy uses its own error history. Daily absolute errors above the 95th percentile of the prior 56 days are flagged, with at least 28 valid errors. A flag is a lead to investigate.')}</p>
           <p>${t('本页为只读历史回放。整改任务与节能核验在本地工作台单独处理。','Read-only historical replay. The local app handles tasks and savings reviews separately.')}</p>
           <p><a href="https://data.open-power-system-data.org/household_data/2020-04-15/" target="_blank" rel="noopener noreferrer">Open Power System Data · Household Data 2020-04-15 ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a> · ${t('能迹按小时汇总并计算预测偏差','Hourly aggregation and forecast errors by EnergyTrace')}</p>
         </details>
@@ -120,6 +143,7 @@ function list() {
   $('cases').setAttribute('aria-label', $('kind').selectedOptions[0].text);
   const filtered = days.filter(d => {
     if (key === 'flags') return flagged(d);
+    if (key === 'lead') return !!d.attribution?.channels?.lead;
     if (key === 'estimated') return sum(d.estimated) > 0;
     return key === 'all' || d.status === key;
   });
@@ -138,6 +162,13 @@ function list() {
 
 function overview() {
   const m = data.summary;
+  const stats = auto ? data.backtest.summary : m;
+  $('backtestPanel').innerHTML = backtestPanel(data.backtest.summary);
+  const title = auto ? models.auto : models.median4;
+  $('screenSummary').textContent = t(
+    `${title}共筛查 ${stats.screened_days} 天，偏高 ${stats.high_days} 天，偏低 ${stats.low_days} 天。筛查保留并标注涉及插补的日期。`,
+    `${title} screened ${stats.screened_days} days, with ${stats.high_days} high and ${stats.low_days} low. Estimates are marked and remain in the screening history.`
+  );
   const pair = [[t('四周中位数','4-week median'), m.mae_kwh], [t('上周同期','Last week'), m.last_week_mae_kwh]];
   const max = Math.max(...pair.map(x => x[1]), .001);
   $('comparison').innerHTML = `
@@ -166,7 +197,7 @@ function explanation(day) {
   }[day.status];
   let reason;
   if (day.status === 'unavailable')
-    reason = t('这天不参与误差统计，也不用于之后的四周预测。','This day is excluded from scoring and cannot be a reference for subsequent forecasts.');
+    reason = t('这天不参与误差统计，也不作为后续模型的参考日。','This day is excluded from scoring and cannot be a reference for subsequent forecasts.');
   else if (day.status === 'insufficient_history') reason = t('前四个相同星期几至少有一天缺少有效数据，暂停预测和异常判断。','One or more of the four previous matching weekdays has no valid reading. The forecast and flag are unavailable.');
   else if (day.status === 'calibrating') reason = t('已有预测，过去 56 天内还没有 28 个有效误差，暂不判定异常。','A forecast is available. Screening needs 28 valid errors from the previous 56 days.');
   else {
@@ -198,7 +229,7 @@ function explanation(day) {
     <p>${reason}</p>
     ${quality || inspect ? `<p class="hint">${quality}${inspect}</p>` : ''}
     <details id="basis"><summary>${t('预测依据','Forecast inputs')} · ${day.forecast_kwh == null ? t('缺少历史','Incomplete') : t('截至 ','As of ')+day.forecast_as_of}</summary>
-      <p class="muted">${t('前四周相同星期几的购电量，取中位数。','Median of four matching weekdays.')}${points.some(d=>d && sum(d.estimated)) ? t(' * 涉及插补',' * Includes estimates') : ''}</p>
+      <p class="muted">${basisText(day, auto)}${points.some(d=>d && sum(d.estimated)) ? t(' * 涉及插补',' * Includes estimates') : ''}</p>
       ${points.map(d=>`<div class="spread source-row"><span>${d?.date_utc || t('记录范围外','Outside date range')}${d && sum(d.estimated) ? ' *' : ''}</span>
       <b>${fmt(d?.actual_kwh)} kWh</b></div>`).join('')}
     </details>`;
@@ -216,7 +247,7 @@ function drawCurves() {
   $('gapKey').hidden = !rows.some(d=>d.status==='unavailable');
   $('older').disabled = start === 0;
   $('newer').disabled = start + rows.length === days.length;
-  dailyCurve($('trend'), rows, $('compare').value, chosen-start, i=>choose(start+i));
+  dailyCurve($('trend'), rows, $('compare').value, chosen-start, i=>choose(start+i), $('reference').textContent);
   if (day.hours) hourlyCurve($('hourly'), day, weekAgo);
 }
 
@@ -228,6 +259,7 @@ function choose(index, recenter=false) {
   if (recenter || !(chosen >= start && chosen < start+count))
     start = Math.max(0, Math.min(days.length-count, chosen-Math.floor(count/2)));
   const url = new URL(location.href);
+  url.searchParams.set('mode', auto ? 'auto' : 'baseline');
   url.searchParams.set('site', data.site);
   url.searchParams.set('date', day.date_utc);
   history.replaceState(null, '', url);
@@ -235,8 +267,13 @@ function choose(index, recenter=false) {
   $('prevDay').disabled = chosen === 0;
   $('nextDay').disabled = chosen === days.length-1;
   markChoice();
+  const selectionInfo = selection(data, day, auto);
+  $('policyTitle').textContent = selectionInfo.title;
+  $('issuePanel').innerHTML = selectionInfo.detail;
+  $('attribution').hidden = !day.attribution;
+  $('attribution').innerHTML = evidencePanel(day);
   const numbers = [
-    [t('实际购电','Imported'),fmt(day.actual_kwh)], [t('四周预测','Forecast'),fmt(day.forecast_kwh)],
+    [t('实际购电','Imported'),fmt(day.actual_kwh)], [auto ? t('自动预测','Auto forecast') : t('四周预测','Forecast'),fmt(day.forecast_kwh)],
     [t('预测偏差','Forecast error'),signed(day.error_kwh)], [t('上周同期','Last week'),fmt(day.last_week_kwh)]
   ];
   $('numbers').innerHTML = numbers.map(([label, value], i) =>
@@ -249,7 +286,9 @@ function choose(index, recenter=false) {
     $('prior').textContent = ref?.hours ? t('上周 ','Last week ')+ref.date_utc : t('无上周同期','No prior week');
     $('estKey').hidden = !sum(day.estimated);
     const peak = day.hours.indexOf(Math.max(...day.hours));
-    $('hourNote').textContent = t('最高时段','Peak')+' '+windowLabel(peak)+' UTC · '+fmt(day.hours[peak])+' kWh';
+    const block = day.attribution?.window;
+    $('hourNote').textContent = t('最高时段','Peak')+' '+windowLabel(peak)+' UTC · '+fmt(day.hours[peak])+' kWh'
+      + (block ? t(' · 虚线框为核查时段 ', ' · Outlined window ')+hh(block.start_hour)+'–'+hh(block.end_hour)+' UTC' : '');
   } else {
     $('noHours').textContent = invalidReason(day);
     $('hourly').replaceChildren();
@@ -268,13 +307,45 @@ function pageBy(sign) {
 function download() {
   const cols = ['date_utc','actual_kwh','forecast_as_of','forecast_kwh','last_week_kwh','error_kwh','limit_kwh','status'];
   const flags = ['missing_intervals','counter_drops','spikes'];
-  const csv = [['meter', ...cols,'estimated_intervals',...flags].join(','),
-    ...days.map(d=>[data.meter, ...cols.map(key=>d[key]),sum(d.estimated),...flags.map(k=>d.quality[k])].join(','))];
+  const extra = ['mode','model','evaluated','median4_kwh','weighted4_kwh','ridge_kwh','attribution',
+    'prior_grid_delta_kwh','reference_gap_kwh','start_hour_utc','end_hour_utc','grid_window_delta_kwh',
+    'meter_lead','channel_window_delta_kwh','matching_hours'];
+  const csv = [['meter', ...cols,'estimated_intervals',...flags,...extra].join(','),
+    ...days.map(d=>{
+      const a = d.attribution, w = a?.window, lead = a?.channels?.lead;
+      return [data.meter, ...cols.map(key=>d[key]),sum(d.estimated),...flags.map(k=>d.quality[k]),
+        auto?'auto':'baseline',auto?d.auto.model:'median4',d.auto.evaluated,d.median4,d.weighted4,d.ridge,
+        a?.reason,a?.grid_delta_kwh,a?.reference_gap_kwh,w?.start_hour,w?.end_hour,w?.delta_kwh,
+        lead?.meter,lead?.delta_kwh,lead?.matching_hours].join(',');
+    })];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\ufeff'+csv.join('\r\n')], {type:'text/csv;charset=utf-8'}));
-  link.download = 'OPSD-'+data.meter+'-UTC.csv';
+  link.download = 'OPSD-'+data.meter+(auto?'-auto':'')+'-UTC.csv';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+}
+
+function setPolicy(date) {
+  $('modeAuto').setAttribute('aria-pressed',String(auto));
+  $('modeBaseline').setAttribute('aria-pressed',String(!auto));
+  $('compare').value = 'forecast_kwh';
+  $('issuePanel').hidden = true;
+  $('showIssue').setAttribute('aria-expanded','false');
+  days = data.days.map(d=>({
+    ...d, ...d.auto.predictions,
+    ...(auto ? d.auto : {})
+  }));
+  registry = new Map(days.map((d,i)=>[d.date_utc,i]));
+  list();
+  overview();
+  const first = $('cases').querySelector('[data-day]');
+  // Prefer a scored flag with real inputs when the URL has no selected date.
+  const selected = auto && Array.from($('cases').children)
+    .find(button=>days[button.dataset.day]?.auto.evaluated);
+  const fallback = selected || first;
+  choose(registry.get(date) ?? (fallback ? Number(fallback.dataset.day) : days.length-1),true);
+  const current = $('cases').querySelector('[aria-current="date"]');
+  if (current) $('cases').scrollTop = Math.max(0, current.offsetTop - $('cases').offsetTop - 8);
 }
 
 async function load(site, date) {
@@ -296,26 +367,22 @@ async function load(site, date) {
       const response = await fetch(document.body.hasAttribute('data-static') ? './'+site+'.json' : '/api/v2/decisions/opsd/'+site);
       if (!response.ok) throw new Error(t('无法读取公开电表。请检查项目中的 OPSD 小时数据文件。','Meter data unavailable. Check the OPSD snapshot and try again.'));
       result = await response.json();
-      if (result.site !== site || !result.days?.length) throw new Error(t('电表数据不匹配。','Unexpected meter data.'));
+      if (result.site !== site || !result.days?.length || !result.backtest || !result.days[0].auto)
+        throw new Error(t('电表或回测数据不匹配，请重新读取。','Unexpected meter or backtest data. Try reloading.'));
       cache.set(site,result);
     }
     if (ticket !== generation) return;
     data = result;
-    days = data.days;
-    registry = new Map(days.map((d,i)=>[d.date_utc,i]));
+    const source = data.days;
     $('site').value = site;
     $('code').textContent = data.meter;
     $('title').textContent = t('工厂 ','Site ')+site.slice(-1)+t(' · 电网购电',' · Grid imports');
-    $('extent').textContent = days[0].date_utc+t(' 至 ',' – ')+days.at(-1).date_utc;
-    $('date').min = days[0].date_utc;
-    $('date').max = days.at(-1).date_utc;
+    $('extent').textContent = source[0].date_utc+t(' 至 ',' – ')+source.at(-1).date_utc;
+    $('date').min = source[0].date_utc;
+    $('date').max = source.at(-1).date_utc;
     $('loadState').hidden = true;
     $('meterArticle').hidden = false;
-    list();
-    overview();
-    const first = $('cases').querySelector('[data-day]');
-    const index = registry.get(date) ?? (first ? Number(first.dataset.day) : days.length-1);
-    choose(index,true);
+    setPolicy(date);
     if (date && !registry.has(date)) {
       $('loadState').hidden = false;
       $('loadState').textContent = t('指定日期不在这块表的记录内，已显示可用日期。','The requested date is outside this record. Showing an available day.');
@@ -330,6 +397,17 @@ async function load(site, date) {
   }
 }
 
+$('showIssue').onclick = () => {
+  $('issuePanel').hidden = !$('issuePanel').hidden;
+  $('showIssue').setAttribute('aria-expanded', String(!$('issuePanel').hidden));
+};
+for (const [id, value] of [['modeAuto',true],['modeBaseline',false]]) {
+  $(id).onclick = () => {
+    if (!data || auto === value) return;
+    auto = value;
+    setPolicy(days[chosen].date_utc);
+  };
+}
 $('site').onchange = () => load($('site').value);
 $('kind').onchange = $('order').onchange = () => {
   if (!data) return;

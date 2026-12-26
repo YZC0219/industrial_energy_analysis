@@ -50,6 +50,7 @@ def asset(asset: str):
     types = {"workspace.css": "text/css", "workspace.js": "text/javascript",
              "evidence.js": "text/javascript", "mark.svg": "image/svg+xml",
              "boot.js": "text/javascript", "locale.js": "text/javascript", "electricity.js": "text/javascript",
+             "model_review.js": "text/javascript",
              "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:
         return JSONResponse({"detail": "资源不存在"}, 404)

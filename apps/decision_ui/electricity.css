@@ -167,3 +167,82 @@
   :lang(en) .mae {grid-template-columns:92px minmax(0,1fr) 95px}
   .origins a {padding-inline:6px}
 }
+
+/* Forecast strategy, weekly inputs and matched meter observations. */
+.forecast-head {display:flex;gap:8px 18px;justify-content:space-between;align-items:center;
+  padding:13px 20px;flex-wrap:wrap;border-bottom:1px solid var(--rule)}
+.policies {display:inline-flex;gap:2px;align-items:center;padding:3px;background:var(--paper);
+  border:1px solid var(--rule);border-radius:9px}
+.policies button {min-height:32px;padding:4px 14px;font-size:13px;color:var(--sub)}
+.policies [aria-pressed=true],.policies [aria-pressed=true]:hover {background:var(--primary);color:var(--on-primary)}
+#showIssue {flex-wrap:wrap;justify-content:space-between;padding:6px;gap:5px 16px;font-size:13px}
+#policyTitle {font-weight:550}
+#showIssue b {color:var(--primary);white-space:nowrap}
+#showIssue b::after {content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;
+  border-width:0 1.6px 1.6px 0;transform:rotate(45deg);margin:0 2px 3px 9px}
+#showIssue[aria-expanded=true] b::after {transform:rotate(225deg);margin-bottom:0}
+#issuePanel {padding:16px 21px 20px;border-bottom:1px solid var(--rule)}
+#issuePanel p,#attribution p,#backtestPanel p,#screenSummary {font-size:13px;line-height:1.75;margin-top:8px}
+#issuePanel p,#attribution p {text-wrap:pretty}
+#issuePanel h3 {font-size:14px}
+.score-table {width:100%;margin-top:11px;border-spacing:0;font-size:13px;line-height:1.45}
+.score-table :is(td,th) {text-align:right;padding:8px 11px;border-bottom:1px solid var(--rule)}
+.score-table th {white-space:normal;font-size:inherit;overflow-wrap:anywhere}
+.score-table th:first-child {text-align:left}
+.score-table td {font-weight:550;white-space:nowrap}
+.score-table thead th {font-size:12px;color:var(--sub);font-weight:550}
+.score-table tbody th {font-weight:550}
+.score-table .active-score {background:var(--tint);color:var(--primary)}
+.score-table .active-score :is(th,td) {font-weight:700}
+.score-table th small {display:inline-block;margin-left:10px;font-size:11px;font-weight:450}
+.score-bar {display:flex;gap:16px;justify-content:flex-end;align-items:center;margin-left:auto}
+.score-bar svg {height:7px;min-width:0;max-width:210px;flex:1;fill:var(--ghost);margin-right:auto}
+.active-score .score-bar svg {fill:var(--chart)}
+#scores td:nth-child(2) {width:42%}
+#attribution {display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.56fr);gap:22px;
+  margin-top:17px;padding:20px 24px}
+.breakdown {border-right:1px solid var(--rule);padding-right:22px}
+.breakdown>div {display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:9px;font-size:13px}
+.breakdown>div:last-child {border-top:1px solid var(--rule);padding-top:8px;font-weight:650}
+.breakdown b {font-weight:600;white-space:nowrap}
+.breakdown>div:last-child b {color:var(--primary);font-size:16px}
+#attribution .muted {font-size:12px}
+.lead .spread {flex-wrap:wrap;gap:3px 12px}
+.lead h3 {font-size:16px;color:var(--primary)}
+.lead code {display:block;margin-top:10px;overflow-wrap:anywhere}
+#attribution details {border:0;margin-top:8px;padding:0}
+#evidenceTable {margin-top:6px}
+#evidenceTable :is(th,td) {padding:5px 8px}
+#evidenceTable :is(th,td):last-child {padding-right:0}
+#evidenceTable th:first-child {padding-left:0}
+#evidenceTable tbody tr:last-child :is(th,td) {border:0}
+#screenSummary {color:var(--sub)}
+@media(max-width:1140px) {
+  #attribution {grid-template-columns:minmax(0,1fr);gap:14px}
+  .breakdown {border:0;padding:0}
+  .breakdown>div {margin-top:5px}
+  .lead {border-top:1px solid var(--rule);padding-top:13px}
+  #scores td:nth-child(2) {width:36%}
+}
+@media(max-width:710px) {
+  .forecast-head {padding:11px 14px 8px;gap:4px}
+  .policies,#showIssue {width:100%}
+  .policies button {flex:1}
+  #showIssue {font-size:12px;padding:4px 0}
+  #attribution,#issuePanel {padding:14px}
+  #attribution {margin-top:12px}
+  .score-table {font-size:12px}
+  .score-table :is(th,td),#evidenceTable :is(th,td) {padding:7px 4px}
+  .score-table thead th {font-size:11px}
+  #scores td:nth-child(2) {width:auto}
+  .score-table th small {display:block;margin-left:0}
+  .score-bar svg {display:none}
+  .curve-actions .line select {min-width:0}
+}
+@media(max-width:380px) {
+  .score-table {font-size:11px}
+  .score-table :is(th,td),#evidenceTable :is(th,td) {padding-inline:3px}
+  #attribution,#issuePanel,.review-panel {padding:12px}
+  .breakdown>div {gap:6px;font-size:12px}
+  .curve-actions .line {gap:5px}
+}

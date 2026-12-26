@@ -27,7 +27,7 @@ function scale(peak) {
   return Array.from({length:5}, (_, i) => i * step);
 }
 
-function draw(box, actual, reference, labels, initial, describe, select, marks) {
+function draw(box, actual, reference, labels, initial, describe, select, marks, span) {
   const bars = !select;
   const width = Math.max(200, Math.floor(box.getBoundingClientRect().width));
   const height = bars ? 185 : width < 500 ? 200 : 222;
@@ -64,8 +64,11 @@ function draw(box, actual, reference, labels, initial, describe, select, marks) 
   const guide = bars ? '' : `<line x1="${x(initial)}" x2="${x(initial)}" y1="${top}" y2="${floor}" stroke="var(--sub)" stroke-dasharray="3 4"/>`;
   const pin = !bars && actual[initial] != null
     ? `<circle cx="${x(initial)}" cy="${y(actual[initial])}" r="6" stroke="var(--surface)" stroke-width="2" fill="var(--ink)"/>` : '';
+  const shade = span ? `<rect class="review-hours" x="${x(span.start_hour)-stride/2}" y="${top}"
+    width="${stride*(span.end_hour-span.start_hour)}" height="${floor-top}"
+    fill="var(--blue)" fill-opacity=".09" stroke="var(--blue)" stroke-dasharray="3 4"/>` : '';
   box.innerHTML = `<svg aria-hidden="true" width="100%" height="${height}" viewBox="0 0 ${width} ${height}">
-    ${base}${xLabels}${guide}${shape}${line(reference, x, y, color('compare'), true)}${symbols}${pin}
+    ${base}${shade}${xLabels}${guide}${shape}${line(reference, x, y, color('compare'), true)}${symbols}${pin}
     <g class="pointer"></g></svg>`;
   const cursor = box.querySelector('.pointer');
   let pos = initial;
@@ -103,8 +106,7 @@ function draw(box, actual, reference, labels, initial, describe, select, marks) 
   inspect(pos);
 }
 
-export function dailyCurve(box, rows, choice, initial, select) {
-  const comparison = choice === 'forecast_kwh' ? t('预测','Forecast') : t('上周同期','Last week');
+export function dailyCurve(box, rows, choice, initial, select, comparison) {
   draw(box, rows.map(d => d.actual_kwh), rows.map(d => d[choice]), rows.map(rows.length > 365 ? month : shortDay), initial,
     i => {
       const d = rows[i];
@@ -118,5 +120,5 @@ export function hourlyCurve(box, day, weekAgo) {
   draw(box, day.hours, ref, day.hours.map((_, i) => hour(i)), peak,
     i => `${hour(i)}　${t('当日','Actual')} ${fmt(day.hours[i])}　${t('上周','Last week')} ${fmt(ref[i])} kWh` +
       (day.estimated[i] ? `　${day.estimated[i]} ${t('个分钟区间涉及插补','estimated intervals')}` : ''),
-    null, day.estimated);
+    null, day.estimated, day.attribution?.window);
 }
