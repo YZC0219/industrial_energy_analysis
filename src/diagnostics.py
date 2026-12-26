@@ -14,10 +14,21 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from apps.api.auth import (
+    Principal,
+    authorize_plant,
+    get_current_principal,
+    require_writer,
+    resolve_principal,
+)
+from apps.api.dependencies import resolve_request_context
+from domain.assets.models import DEFAULT_PLANT_ID
+from domain.energy.analysis_context import UnsupportedScope
+from governance.catalog import snapshot_context
 from ml.attribution_assistant import (GroundingError, analyze, load_evidence,
                                      openai_compatible_llm, validate_grounding,
                                      SUMMARY_GROUNDED, SUMMARY_INSUFFICIENT, CAUSAL_WORDS)
@@ -54,7 +65,8 @@ def model_status():
 
 
 @router.get('/api/v1/diagnostics-model')
-def get_model_status():
+def get_model_status(principal: Principal = Depends(get_current_principal)):
+    resolve_principal(principal)
     # Read configuration only: opening the page never triggers a paid model call.
     return model_status()
 
@@ -84,13 +96,16 @@ def history(incident_id):
     return [dict(row) for row in rows]
 
 
-def incidents(date_from=None, date_to=None, workshop_code=None):
+def incidents(date_from=None, date_to=None, workshop_code=None, *, principal=None):
     from src.api import anomalies
+    active_principal = resolve_principal(principal)
     # Read every page to avoid truncating evidence or feedback lookups.
-    first = anomalies(date_from, date_to, workshop_code, 1000, 0)
+    first = anomalies(date_from, date_to, workshop_code, 1000, 0, principal=active_principal)
     rows = first["items"]
     for offset in range(1000, first["total"], 1000):
-        rows.extend(anomalies(date_from, date_to, workshop_code, 1000, offset)["items"])
+        rows.extend(
+            anomalies(date_from, date_to, workshop_code, 1000, offset, principal=active_principal)["items"]
+        )
     for item in rows:
         key = "|".join(str(item.get(k) or "") for k in
                        ("event_date", "period", "workshop_code", "workshop", "alert_type"))
@@ -106,8 +121,8 @@ def incidents(date_from=None, date_to=None, workshop_code=None):
     return rows, first["generated_at"]
 
 
-def find_incident(incident_id):
-    rows, _ = incidents()
+def find_incident(incident_id, *, principal=None):
+    rows, _ = incidents(principal=principal)
     item = next((row for row in rows if row["id"] == incident_id), None)
     if item is None:
         raise HTTPException(404, "异常记录不存在或已不在当前分析批次")
@@ -137,9 +152,12 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
                    status: Literal["pending", "confirmed", "false_positive", "resolved"] | None = None,
                    priority_only: bool = False,
                    sort: Literal["recent", "priority"] = "recent",
-                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                   principal: Principal = Depends(get_current_principal)):
     from src.api import read_csv
-    rows, updated = incidents(date_from, date_to, workshop_code)
+    active_principal = resolve_principal(principal)
+    ctx = resolve_request_context(principal=active_principal)
+    rows, updated = incidents(date_from, date_to, workshop_code, principal=active_principal)
     with connection() as db:
         latest = {row["incident_id"]: dict(row) for row in db.execute(
             "SELECT * FROM feedback WHERE id IN (SELECT MAX(id) FROM feedback GROUP BY incident_id)")}
@@ -160,19 +178,21 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
     return {"items": rows[offset:offset+limit], "total": len(rows), "generated_at": updated,
             "summary": summary,
             "workshops": [{"code": r["车间编码"], "name": r["车间"]}
-                          for r in read_csv("Q03_各车间综合能耗排名.csv")],
+                          for r in read_csv("Q03_各车间综合能耗排名.csv", context=ctx)],
             "llm_configured": model_status()['configured'], "model_status": model_status()}
 
 
 @router.get("/api/v1/diagnostics/{incident_id}")
-def incident_detail(incident_id: str):
+def incident_detail(incident_id: str, principal: Principal = Depends(get_current_principal)):
     from src.api import read_csv
-    item = find_incident(incident_id)
-    source_rows = read_csv(item["evidence_source"])
+    active_principal = resolve_principal(principal)
+    ctx = resolve_request_context(principal=active_principal)
+    item = find_incident(incident_id, principal=active_principal)
+    source_rows = read_csv(item["evidence_source"], context=ctx)
     key = "日期" if item["period"] == "day" else "年月"
     value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
     evidence = [r for r in source_rows if r.get(key) == value and r.get("车间") == item["workshop"]]
-    all_daily = read_csv("Q28_各车间日度能耗与产量.csv")
+    all_daily = read_csv("Q28_各车间日度能耗与产量.csv", context=ctx)
     daily = [r for r in all_daily
              if r.get("车间编码") == item["workshop_code"] and
              (r.get("日期") == value if item["period"] == "day" else r.get("日期", "").startswith(value))]
@@ -195,8 +215,10 @@ class Feedback(BaseModel):
 
 
 @router.post("/api/v1/diagnostics/{incident_id}/feedback")
-def save_feedback(incident_id: str, body: Feedback):
-    find_incident(incident_id)
+def save_feedback(incident_id: str, body: Feedback, principal: Principal = Depends(get_current_principal)):
+    active_principal = resolve_principal(principal)
+    require_writer(active_principal)
+    find_incident(incident_id, principal=active_principal)
     if not body.operator.strip():
         raise HTTPException(422, "请填写处理人")
     if body.status in ("confirmed", "false_positive", "resolved") and not body.reason.strip():
@@ -275,15 +297,28 @@ def answer_metrics(question, result):
 
 
 @router.post("/api/v1/diagnostics/ask")
-def ask(body: Question):
+def ask(body: Question, principal: Principal = Depends(get_current_principal)):
     from src.api import output_dir
+    active_principal = resolve_principal(principal)
     if not body.question.strip():
         raise HTTPException(422, "问题不能为空")
+    target_dir = output_dir()
+    if active_principal.allowed_plant_ids is not None:
+        try:
+            snap_ctx = snapshot_context(target_dir)
+        except (UnsupportedScope, ValueError, OSError) as exc:
+            raise HTTPException(503, "分析快照清单缺失或无效") from exc
+        snapshot_plant = (
+            snap_ctx.plant_id
+            if snap_ctx is not None and snap_ctx.plant_id is not None
+            else DEFAULT_PLANT_ID
+        )
+        authorize_plant(active_principal, snapshot_plant)
     try:
-        evidence = load_evidence(ROOT / "docs/指标字典.md", output_dir())
+        evidence = load_evidence(ROOT / "docs/指标字典.md", target_dir)
         item = None
         if body.incident_id:
-            item = find_incident(body.incident_id)
+            item = find_incident(body.incident_id, principal=active_principal)
             period_key = "日期" if item["period"] == "day" else "年月"
             period_value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
             # A selected incident cannot silently retrieve another workshop or date.

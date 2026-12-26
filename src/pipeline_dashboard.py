@@ -6,8 +6,10 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
+
+from apps.api.auth import Principal, get_current_principal, resolve_principal
 
 ROOT = Path(__file__).resolve().parents[1]
 router = APIRouter()
@@ -228,10 +230,14 @@ _last_pull_attempt = None
 
 
 @router.get('/api/v1/pipeline', tags=['运行状态'])
-def pipeline_status(refresh: bool = False):
+def pipeline_status(
+    refresh: bool = False,
+    principal: Principal = Depends(get_current_principal),
+):
     # refresh=1 pulls from the scheduler when the saved snapshot is older than
     # the collector interval, so one server works without a collector thread.
     # A failed pull backs off for a full interval instead of retrying every poll.
+    resolve_principal(principal)
     global _last_pull_attempt
     collected = last_collected_at()
     now = datetime.now(timezone.utc)

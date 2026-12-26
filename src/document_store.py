@@ -8,8 +8,17 @@ import re
 import xml.etree.ElementTree as ET
 
 import pymysql
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+
+from apps.api.auth import (
+    GENERIC_FORBIDDEN_PLANT_DETAIL,
+    Principal,
+    get_current_principal,
+    require_group_admin,
+    require_writer,
+    resolve_principal,
+)
 
 router = APIRouter(prefix='/api/v1/documents', tags=['多格式数据'])
 LIMIT = 5 * 1024 * 1024
@@ -83,7 +92,16 @@ def store(filename, text):
 
 
 @router.post('')
-async def import_document(request: Request, filename: str):
+async def import_document(
+    request: Request,
+    filename: str,
+    principal: Principal = Depends(get_current_principal),
+):
+    active_principal = resolve_principal(principal)
+    require_writer(active_principal)
+    require_group_admin(active_principal)
+    if active_principal.allowed_plant_ids is not None:
+        raise HTTPException(403, GENERIC_FORBIDDEN_PLANT_DETAIL)
     if not filename or len(filename) > 255 or '/' in filename or '\\' in filename:
         raise HTTPException(400, '文件名无效')
     body = bytearray()
@@ -100,7 +118,14 @@ async def import_document(request: Request, filename: str):
 
 
 @router.get('/{document_id}')
-def read_document(document_id: int):
+def read_document(
+    document_id: int,
+    principal: Principal = Depends(get_current_principal),
+):
+    active_principal = resolve_principal(principal)
+    require_group_admin(active_principal)
+    if active_principal.allowed_plant_ids is not None:
+        raise HTTPException(403, GENERIC_FORBIDDEN_PLANT_DETAIL)
     try:
         conn = connect()
         try:

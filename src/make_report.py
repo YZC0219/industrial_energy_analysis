@@ -23,7 +23,14 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 from apps.report import assembler, evidence, reader
-from apps.report.compatibility import LEGACY, UnsupportedScope, validate_scope
+from apps.report.compatibility import (
+    LEGACY,
+    UNSUPPORTED_REPORT_SCOPES,
+    UnsupportedScope,
+    is_legacy_periods,
+    validate_scope,
+)
+from domain.assets.models import validate_identifier
 from domain.energy.analysis_context import AnalysisContext, Period, add_period_arguments, context_from_args
 from domain.energy.report_metrics import (
     f, opt, _mom_daily_nov, _cusum_lo_z, _cmp_named, clean_volumes,
@@ -137,54 +144,75 @@ def main(argv=None) -> None:
     parser.add_argument('--input-dir', type=Path, default=Path(OUT_DIR), help='Existing analysis artifact directory')
     parser.add_argument('--output', type=Path, default=Path(TARGET), help='Generated HTML destination')
     add_period_arguments(parser)
-    for key in ("plant_id", "workshop_id", "equipment_id"):
-        parser.add_argument("--" + key.replace("_", "-"), help="当前快照不支持此筛选")
+    parser.add_argument(
+        "--plant-id",
+        default=None,
+        help="可选工厂业务标识（如 P01、P02）；未指定时保持默认单厂口径",
+    )
+    for key in UNSUPPORTED_REPORT_SCOPES:
+        parser.add_argument("--" + key.replace("_", "-"), default=None, help="当前快照不支持此筛选")
     args = parser.parse_args(argv)
     try:
+        if args.plant_id is not None:
+            validate_identifier(args.plant_id, "plant_id")
         context = context_from_args(args)
         validate_scope(context)
     except ValueError as exc:
         parser.error(str(exc))
+    original_out_dir = OUT_DIR
     OUT_DIR = str(args.input_dir)
     try:
-        data = build(context=context) if context != LEGACY else build()
-        html = render(data)
-    except UnsupportedScope as exc:
-        parser.error(str(exc))
+        try:
+            data = build(context=context) if context != LEGACY else build()
+            html = render(data)
+        except UnsupportedScope as exc:
+            message = str(exc)
+            if context.plant_id is not None and "plant_id" not in message:
+                message = f"{message} (plant_id={context.plant_id})"
+            parser.error(message)
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("w", encoding="utf-8") as fh:
-        fh.write(html)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("w", encoding="utf-8") as fh:
+            fh.write(html)
 
-    d = data["derived"]
+        d = data["derived"]
 
-    def display(key, suffix=""):
-        return f"{d[key]}{suffix}" if d[key] is not None else "—"
+        def display(key, suffix=""):
+            return f"{d[key]}{suffix}" if d[key] is not None else "—"
 
-    print(f"[完成] 报告已生成 -> {os.path.relpath(args.output, BASE_DIR)}")
-    period = (f"{data['monthly'][0]['ym']} ~ {data['monthly'][-1]['ym']}"
-              if context == LEGACY else context.analysis_period.label)
-    print(f"       期间      {period} ({data['totals']['days']} 天)")
-    print(f"       综合能耗  {data['totals']['tce']:,.2f} tce"
-          f" (剔除公用工程 {data['totals']['tce_ex']:,.2f} tce, "
-          f"{display('utility_ratio', '%')})")
-    print(f"       能源费用  ¥{data['totals']['cost']:,.2f}")
-    print(f"       碳排放    {data['totals']['co2']:,.2f} tCO2")
-    print(f"       图表数据  {len(data['workshops'])} 车间 / {len(data['energy_mix'])} 能源 / "
-          f"{len(data['monthly'])} 月 / {len(data['temp_bins'])} 气温档 / "
-          f"{len(data['standby'])} 待机车间 / {len(data['alerts'])} 条预警")
-    print(f"       单耗序列  {len(data['unit_series'])} 车间 / {d['us_pts']} 个日点 / "
-          f"{d['us_total']} 个超限点 (变异系数最大: {d['us_cv_top']})")
-    print(f"       产量基线  固定阈值检出 {d['bl_fixed']} / 基线检出 {d['bl_base']} / "
-          f"两法一致 {d['bl_both']} (残差噪声压到 {display('bl_noise_pct', '%')})")
-    print(f"       误报结构  固定阈值检出中节假日占 {display('bl_fixed_holiday_pct', '%')}, "
-          f"基线法占 {display('bl_base_holiday_pct', '%')}")
-    print(f"       CUSUM     报警 {d['cs_days']} 天 / {d['cs_segs']} 段 "
-          f"(平均 {display('cs_per_seg')} 天/段, 相对 2σ 的 {d['bl_fixed']} 个散点压缩 "
-          f"{display('cs_compress')} 倍)")
-    print(f"       报警方向  持续偏低 {d['cs_n_lo']} 个 ({d['cs_lo_names']}) / "
-          f"持续偏高 {d['cs_n_hi']} 个 ({d['cs_hi_names']}); "
-          f"白化把累积和峰值平均砍掉 {display('cs_white_cut_pct', '%')}")
+        try:
+            output_display = os.path.relpath(args.output, BASE_DIR)
+        except ValueError:
+            output_display = str(args.output)
+
+        print(f"[完成] 报告已生成 -> {output_display}")
+        if context.plant_id is not None:
+            print(f"       工厂      {context.plant_id}")
+        period = (f"{data['monthly'][0]['ym']} ~ {data['monthly'][-1]['ym']}"
+                  if is_legacy_periods(context) else context.analysis_period.label)
+        print(f"       期间      {period} ({data['totals']['days']} 天)")
+        print(f"       综合能耗  {data['totals']['tce']:,.2f} tce"
+              f" (剔除公用工程 {data['totals']['tce_ex']:,.2f} tce, "
+              f"{display('utility_ratio', '%')})")
+        print(f"       能源费用  ¥{data['totals']['cost']:,.2f}")
+        print(f"       碳排放    {data['totals']['co2']:,.2f} tCO2")
+        print(f"       图表数据  {len(data['workshops'])} 车间 / {len(data['energy_mix'])} 能源 / "
+              f"{len(data['monthly'])} 月 / {len(data['temp_bins'])} 气温档 / "
+              f"{len(data['standby'])} 待机车间 / {len(data['alerts'])} 条预警")
+        print(f"       单耗序列  {len(data['unit_series'])} 车间 / {d['us_pts']} 个日点 / "
+              f"{d['us_total']} 个超限点 (变异系数最大: {d['us_cv_top']})")
+        print(f"       产量基线  固定阈值检出 {d['bl_fixed']} / 基线检出 {d['bl_base']} / "
+              f"两法一致 {d['bl_both']} (残差噪声压到 {display('bl_noise_pct', '%')})")
+        print(f"       误报结构  固定阈值检出中节假日占 {display('bl_fixed_holiday_pct', '%')}, "
+              f"基线法占 {display('bl_base_holiday_pct', '%')}")
+        print(f"       CUSUM     报警 {d['cs_days']} 天 / {d['cs_segs']} 段 "
+              f"(平均 {display('cs_per_seg')} 天/段, 相对 2σ 的 {d['bl_fixed']} 个散点压缩 "
+              f"{display('cs_compress')} 倍)")
+        print(f"       报警方向  持续偏低 {d['cs_n_lo']} 个 ({d['cs_lo_names']}) / "
+              f"持续偏高 {d['cs_n_hi']} 个 ({d['cs_hi_names']}); "
+              f"白化把累积和峰值平均砍掉 {display('cs_white_cut_pct', '%')}")
+    finally:
+        OUT_DIR = original_out_dir
 
 
 if __name__ == "__main__":
