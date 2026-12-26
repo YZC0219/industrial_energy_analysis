@@ -7,19 +7,31 @@
   <a href="README.md"><strong>中文版</strong></a>
 </p>
 
-**EnergyTrace** is an industrial energy decision support platform. Explore daily and hourly grid imports from three real sites. Switch to the simulated factory in the local app to follow an alert through to a completed review.
+**EnergyTrace** is an industrial energy decision support platform. Compare forecasts with grid imports at three real sites, find the hours that changed most and check individual meters. The simulated factory lets you try load shifting, assign an action and review its outcome.
 
-## Which hour changed the most?
+## Imports fell 1,514.810 kWh short of the forecast. Where would you look first?
 
-[Open July 21, 2016 at Site 1](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial1&date=2016-07-21). The site imported **2,125.844 kWh** that day. The median of the four preceding Thursdays predicted just **359.000 kWh**. Expand *Forecast inputs* to see which two of those days included estimated readings.
+[Open Site 3 on December 28, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-12-28). The previous Sunday, ridge regression had the lowest mean absolute error across **64 comparable days**. It predicted 2,318.060 kWh. The meter recorded 803.250 kWh.
 
-Compare that with the previous Thursday. Imports had already reached **1,768.437 kWh**, leaving a week-over-week increase of **357.407 kWh**. The largest hourly change came between **18:00 and 19:00 UTC**, when imports rose by **56.555 kWh**.
+The largest three-hour drop from the previous Wednesday was **07:00–10:00 UTC**. Grid imports fell from 511.250 to 101.250 kWh. Ventilation consumption fell from 131.000 to 25.250 kWh. Both meters were lower in all three hours. Check the ventilation schedule and shift logs first. The readings alone cannot establish a fault.
 
-[![EnergyTrace showing Site 1 imports, the daily forecast and the largest hourly change from last week](docs/assets/energytrace-opsd-en.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en)
+[![Site 3 forecast, grid imports and ventilation readings in EnergyTrace](docs/assets/energytrace-opsd-en.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-12-28)
 
-Explore [Site 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial2) and [Site 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3). Of **1,629 valid meter-days**, **1,545** support a fair forecast comparison and **1,461** have enough prior errors to screen for anomalies. The **107 flagged days** are leads for investigation.
+## Does the same model work at every site?
 
-EnergyTrace aggregates and backtests [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/) in UTC. [Methods and reproduction guide](docs/opsd-meter-replay.md#english)
+Every Sunday the workbench uses the history available at that site to choose between last week's reading, a four-week median, a weighted mean and ridge regression. Each row compares daily mean absolute error (MAE) on identical dates in kWh. Lower is better.
+
+| Site | Scored days | Fixed 4-week median | Weekly choice | Best fixed model in hindsight |
+|---|---:|---:|---:|---|
+| [Site 1](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial1) | 418 | 95.628 | 88.328 | Weighted mean |
+| [Site 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial2&date=2017-02-07) | 379 | 9.502 | 9.560 | Weighted mean |
+| [Site 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-12-28) | 358 | 298.068 | 291.177 | Ridge |
+
+Weekly selection reduced MAE by 7.63% at Site 1 and 2.31% at Site 3. At Site 2 it increased MAE by 0.62%. Open *How it works* to inspect the choice on any date. Switch to *Baseline* to review the original 107 flags.
+
+The automatic policy flagged **98 meter-days**. Of these, 47 showed a matching change on another meter. Other flags point to a time window, estimated readings or a forecast reference that warrants a closer look.
+
+Data from [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/). [Backtest and evidence guide](docs/opsd-models.md#english) · [Original baseline](docs/opsd-meter-replay.md#english)
 
 ## Did output alone explain a 29.44% increase at the simulated factory?
 
@@ -37,7 +49,7 @@ Here are three things to try after opening this alert.
 
 ## Try the workbench
 
-Use Python 3.12 or 3.13. The repository includes a simulated factory and hourly aggregates from three public meters. The demo runs without MySQL or separate data downloads.
+Use Python 3.12 or 3.13. The repository includes a simulated factory and hourly data from three grid meters and 24 auxiliary meters. The demo runs without MySQL or separate data downloads.
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
@@ -70,14 +82,14 @@ I started with Python scripts to clean meter records, a MySQL star schema and 29
 |---|---|
 | From a raw reading to a reported figure | [Clean](src/clean_data.py) → [Load](src/import_mysql.py) → [Run SQL](sql/) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
-| From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Replay forecasts](domain/energy/meter_replay.py) → [Inspect hourly changes](apps/decision_ui/electricity.js) |
+| From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/decision_ui/electricity.js) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
 The report and API still run through `src/make_report.py` and `src.api:app`.
 
 ## A separate experiment with 1.057 GB of public data
 
-This benchmark spans more meters than the three grid import meters in the workbench. I used public meter readings and grid data from Open Power System Data (OPSD) to test the cleaning and aggregation pipeline on one machine. PySpark 3.5.1 in `local[8]` mode took **56.78 seconds**, averaging **19.05 MB/s**.
+This broader benchmark includes more points than the three grid meters and 24 auxiliary meters in the workbench. I used public meter readings and grid data from Open Power System Data (OPSD) to test the cleaning and aggregation pipeline on one machine. PySpark 3.5.1 in `local[8]` mode took **56.78 seconds**, averaging **19.05 MB/s**.
 
 The minute-level meter file went from **850.7 MB** of CSV to **100.89 MB** of Parquet, an **8.43×** compression ratio. The 24 meters yielded 55,371,192 observations, including 35,504,339 nulls. The job flagged 3 readings as `EXTREME_SPIKE` and found 35 daily outliers using the 2σ rule.
 

@@ -1,6 +1,6 @@
-# 三块工业购电表 / Industrial grid import meters
+# 三块购电总表与 24 块辅助电表 / Three grid meters and 24 auxiliary meters
 
-[打开工作台 / Explore the data](https://yzc0219.github.io/industrial_energy_analysis/opsd/) · [分析方法 / Methods](../../docs/opsd-meter-replay.md)
+[打开工作台 / Explore the data](https://yzc0219.github.io/industrial_energy_analysis/opsd/) · [回测与归因 / Backtest and evidence](../../docs/opsd-models.md) · [原四周基准 / Original baseline](../../docs/opsd-meter-replay.md)
 
 来源 / Source · Open Power System Data. 2020. [Data Package Household Data, version 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/). [DOI 10.25832/household_data/2020-04-15](https://doi.org/10.25832/household_data/2020-04-15). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [下载记录 / Download record](../../bigdata_benchmark/data/provenance.json).
 
@@ -16,6 +16,16 @@ EnergyTrace selected three cumulative industrial grid import meters from the min
 | `daily_kwh`, `h00_kwh` … `h23_kwh` | 日购电量与逐小时购电量。Daily and hourly energy in kWh. Excluded days have empty cells. Measured zeros stay zero. |
 | `h00_estimated` … `h23_estimated` | 每小时涉及来源插补的分钟区间数。A minute interval counts once if either endpoint was marked as interpolated for that meter by OPSD. |
 
+## 同厂分表 / Related meters
+
+[context_hourly_wh.csv](context_hourly_wh.csv) 由能迹从同一份 OPSD 分钟文件汇总。每行是一块辅助表在一个 UTC 日的记录，工厂 1 有 2 块光伏表，工厂 2 有 3 块光伏及储能表，工厂 3 有 19 块区域、设备及光伏表。辅助表只用于解释变化，不作预测特征，也不累加到购电量里。
+
+EnergyTrace aggregated 24 auxiliary channels from the same minute file. These support comparisons only. They are excluded from the forecasting inputs and grid totals. The 13,923 complete meter-days include 265 with upstream estimates. Meter comparisons reject those dates.
+
+- `site`、`date_utc`、`channel` 唯一定位一条记录，原列名为 `DE_KN_{site}_{channel}`。These fields identify the original channel and UTC date.
+- `h00_wh` … `h23_wh` 为 24 个小时的整数瓦时，除以 1,000 得 kWh。Values are integer Wh. Divide by 1,000 to obtain kWh.
+- `estimated_intervals` 是读数端点涉及插补的分钟区间总数。只保留通过总表相同完整性检查的日期。未收录的日期不作零处理。This counts one-minute intervals with an estimated endpoint. Excluded days remain absent.
+
 ## 从原始读数重算 / Rebuild from source
 
 只在重算时需要[原始分钟文件](https://data.open-power-system-data.org/household_data/2020-04-15/household_data_1min_singleindex.csv)。将它放到 `bigdata_benchmark/data/`，也可用 `--input` 指定其他位置。在仓库根目录运行，选择不存在的输出文件。
@@ -24,10 +34,12 @@ To rebuild, put the original `household_data_1min_singleindex.csv` in `bigdata_b
 
 ```powershell
 python -m tools.opsd_meter_audit --output tmp/opsd-01/meters.csv
-Get-FileHash -Algorithm SHA256 tmp/opsd-01/meters.csv
+python -m tools.opsd_context_audit --output tmp/opsd-01/channels.csv
+Get-FileHash -Algorithm SHA256 tmp/opsd-01/meters.csv, tmp/opsd-01/channels.csv
 ```
 
 - 原文件 / Source SHA-256 · `4f460aa6f43916d602672571926336b08ff6e48a92230bbd922999c844a74d2e`
 - 小时汇总 / Derived CSV SHA-256 (UTF-8, LF) · `8d58ee7d95a8a74ef6cb33d6130f220557b7ffe57199727945f89304b1bb4156`
+- 辅助表 / Channel CSV SHA-256 (UTF-8, LF) · `1fc3090ce5d6deeb13da28af190349d099575f88ffcb1e16932432b1912a125a`
 
-[工作台读取层](../../apps/opsd.py)会校验文件内容。文件缺失或校验失败时，公开数据页面会提示重试。If validation fails, the public view reports an error and offers a retry. Each local factory keeps its own data source.
+[工作台读取层](../../apps/opsd.py)会校验文件内容。购电总表不可用时，页面提示重试。若只有辅助文件不可用，保留购电回测，暂停分表判断。Missing grid data triggers a retry. A missing or invalid auxiliary file disables meter leads while grid forecasts remain available.
