@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "scale": 100,
+  "source_rows": 19006,
+  "source_cost": "215364002.57",
+  "master": "local[2]",
+  "layers": {
+    "ods": {
+      "rows": 1900600,
+      "cost": "21536400257.00",
+      "write_seconds": 10.697
+    },
+    "dwd": {
+      "rows": 1900600,
+      "cost": "21536400257.00",
+      "write_seconds": 18.267
+    },
+    "dws": {
+      "rows": 584800,
+      "cost": "21536400257.00",
+      "write_seconds": 5.224
+    },
+    "ads": {
+      "rows": 73100,
+      "cost": "21536400257.00",
+      "write_seconds": 4.231
+    }
+  }
+}

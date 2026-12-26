@@ -1,0 +1,186 @@
+<p align="center"><img src="docs/assets/energytrace-banner.svg" width="100%" alt="能迹 EnergyTrace——工业能源智能决策平台。模拟工厂 W05 车间 11 月能耗环比上升 29.44%。" /></p>
+
+<p align="center">
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/opsd/"><strong>真实购电 ↗</strong></a> ·
+  <a href="https://yzc0219.github.io/industrial_energy_analysis/">模拟报告 ↗</a> ·
+  <a href="#本地试用">本地试用</a> ·
+  <a href="README.en.md"><strong>English</strong></a>
+</p>
+
+**能迹 EnergyTrace——工业能源智能决策平台**。选一家工厂，先看它每天从电网买了多少电，再点进某一天，找出变化最大的时段。想试试从预警到整改复核的全过程，可以切换到模拟工厂。
+
+## 哪个小时和上周差得最多？
+
+[打开工厂 1 的 2016 年 7 月 21 日](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial1&date=2016-07-21)。当天实际购电 **2,125.844 kWh**。按过去四个星期四的中位数预测，只有 **359.000 kWh**。展开「预测依据」就能看到，四个参考日里有两天的读数涉及插补。
+
+换个参照看，上一周的星期四已经买了 **1,768.437 kWh**。两天差了 **357.407 kWh**。把两条小时曲线放在一起，差异最大的是 **18:00–19:00 UTC**，这一小时多买了 **56.555 kWh**。
+
+[![能迹工作台显示工厂 1 的购电曲线、预测、上周同期与偏差最大的时段](docs/assets/energytrace-opsd.png)](https://yzc0219.github.io/industrial_energy_analysis/opsd/)
+
+可以换到[工厂 2](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial2)或[工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3)查看各自的历史。三块购电总表共有 **1,629 个有效表日**，其中 **1,545 个**可以比较预测误差，**1,461 个**有足够的历史误差来筛查偏差。筛出的 **107 个待查日**可以用来核对生产和计量记录。
+
+数据来自 [Open Power System Data · Household Data 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/)，能迹按 UTC 汇总并回测。[数据口径和复现步骤](docs/opsd-meter-replay.md)
+
+## 模拟工厂的能耗涨了 29.44%，全因增产吗？
+
+2025 年 11 月，表面处理车间（W05）比上个月多用了 **41.92 吨标准煤（tce）**。生产记录显示，10 月停产了 8 天，11 月一天也没停。车间处理的面积从约 14.88 万平方米增至 17.97 万平方米。
+
+如果每平方米的能耗跟 10 月一样，多处理的这部分面积就需要多用 **29.51 tce**。剩下的 **12.41 tce** 来自每平方米能耗的上升。要排查浪费，我会先从这部分查起。
+
+[![决策工作台截图。W05 月能耗从 142.376 增至 184.296 tce，右侧分别列出产量和单耗变化的影响。](docs/assets/energytrace-decisions.png)](docs/工业能源智能决策平台.md)
+
+查完这条预警，还可以在工作台里试试下面三步。
+
+- **看下周用量。** 打开「7 日预测」，对照上周预测和实际用量差了多少，再看下周的能耗和费用。
+- **换个时段算电费。** 在「移峰试算」里载入示例电价和负荷。每天产量和用电量都一样，调整开工时段后，电费从 3,610 元降到 2,750 元。省下的 860 元来自电价差。
+- **回头看整改效果。** 建一张任务，记下负责人、措施和实施日期。按示例走完，系统会对照基准期和实施后各 28 天的数据。把产量差异算进去，节能量是 **−21.714601 tce**。这次复核发现，每平方米的能耗反而更高了。
+
+## 本地试用
+
+准备好 Python 3.12 或 3.13。主线自带模拟工厂快照和三块公开电表的小时数据，试用时无需另装 MySQL 或下载原始电表文件。
+
+```bash
+git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
+cd energytrace-demo
+python -m pip install -e ".[extensions]"
+python -m apps.platform --demo
+```
+
+Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.cmd)。打开[本地工作台](http://127.0.0.1:8020/decisions)，顶部可切换「模拟工厂」和[「真实工厂」](http://127.0.0.1:8020/decisions?source=opsd)。
+
+在「模拟工厂」里选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
+
+## 模拟工厂报告里有什么
+
+报告覆盖 **8 个车间、6 种能源、731 天**。下表汇总了模拟工厂 2024 至 2025 年的用能情况，复现时使用随机种子 `20240918`。
+
+| 综合能耗 | 能源费用 | 碳排放 |
+|---:|---:|---:|
+| **63,759.63 tce** | **约 2.15 亿元** | **156,783.46 tCO₂** |
+
+从停产日看，4 个间歇生产车间在 58 个停产日里仍花了约 **79.39 万元**。从全年看，按 2024 年的单耗和 2025 年的产量估算，2025 年节能量约 **731 tce**，对应约 **247 万元**毛收益，尚未扣除改造投入。
+
+[查看各项指标怎么算](docs/指标字典.md) · [打开在线报告](https://yzc0219.github.io/industrial_energy_analysis/)
+
+## 从清洗数据到跟踪整改
+
+最初，我用 Python 清洗原始记录，装入 MySQL，再用 29 组 SQL 回答各车间用了多少能源、花了多少钱。做完报告后，我想继续追问，看到一条预警，下一步能做什么？
+
+工作台沿用了报告里的数据和指标。它把查明细、算方案和记任务放在同一个应用里。想读代码，可以沿着下面这条线看。
+
+| 想知道什么 | 从哪里读起 |
+|---|---|
+| 一条记录怎么变成报表上的数字？ | [清洗](src/clean_data.py) → [装载](src/import_mysql.py) → [SQL 分析](sql/) → [指标定义](governance/) |
+| 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
+| 公开电表怎么变成小时曲线和异常提示？ | [分钟对账](tools/opsd_meter_audit.py) → [预测和偏差筛查](domain/energy/meter_replay.py) → [工作台](apps/decision_ui/electricity.js) |
+| 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
+
+报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
+
+## 用 PySpark 处理 1.057 GB 公开数据
+
+工作台只分析三块购电总表。下面的压测覆盖更多测点，统计范围更大。
+
+这次用的是 Open Power System Data（OPSD）公开的电表和电网记录。我用 PySpark 3.5.1 在本机（`local[8]`）完成清洗和汇总，耗时 **56.78 秒**，平均 **19.05 MB/s**。
+
+其中，分钟级电表文件从 **850.7 MB** 的 CSV 转成 **100.89 MB** 的 Parquet，压缩比 **8.43 倍**。展开 24 块电表后，55,371,192 个观测单元里有 35,504,339 个空值。按分钟查出 3 次 `EXTREME_SPIKE`，按日汇总后标出 35 个 2σ 异常日。
+
+[复现实验](bigdata_benchmark/README.md) · [查看原始运行记录](bigdata_benchmark/output/bigdata_run_report.json) · [查看 HTML 报告文件](bigdata_benchmark/output/bigdata_report.html)
+
+## 两次让我改了代码的排查
+
+**清洗完，为什么预警反而多了？** 一条记录里只有一个读数异常，我却把整行删了，导致按车间和日期汇总时，有 34 组记录少了一种能源。后来只把有问题的值置空，再按车间、能源和月份补齐。再跑一遍，缺少能源品种的记录从 34 组降到了 0 组。
+
+**新数据已经入库，为什么报告没变？** 我从报表往回查，发现日期维表还停在旧日期。视图做 `INNER JOIN` 时，新记录全被过滤了。现在清洗时会按数据范围扩展日期维表，装载时再检查一次。
+
+[看完整排查过程和回归测试](docs/问题发现与工程复盘.md)
+
+## 从头生成模拟工厂报告
+
+如果你想从头生成在线报告，用 `main` 分支，在项目根目录准备好 Python 3.12 和 MySQL 8.0+。先[设置数据库连接](docs/项目完整说明.md)，脚本会读取 `MYSQL_USER` 和 `MYSQL_PWD`。
+
+首次运行请用空的练习库。`--init --full` 会重建表，后续增量更新只需运行 `python src/import_mysql.py`。
+
+```bash
+python -m pip install -r requirements.txt -r requirements-extensions.txt
+python src/generate_data.py
+python src/clean_data.py
+python src/import_mysql.py --init --full --run-analysis
+python src/make_report.py
+```
+
+### 可视化：一条命令启动全部视图
+
+```powershell
+start_viz.cmd
+```
+
+或不用脚本：`python -m uvicorn src.api:app --host 127.0.0.1 --port 8010`。服务起来后打开 <http://127.0.0.1:8010/>，入口页列出报告、数据大屏、操作台、运行看板、数据探索；各页面顶栏也能互相跳转。
+
+| 地址 | 内容 |
+|---|---|
+| `/` | 可视化入口（数据源 / 报告 / 模型状态一览） |
+| `/report` | 分析报告；页内可切「数据大屏」「操作台」 |
+| `/diagnostics` | 诊断工作台：异常筛选、证据问答、人工处置 |
+| `/pipeline` | 管道运行看板：批次步骤、启动延迟、逐字段对账 |
+| `/data-explorer` | 导入 JSON / XML / CSV 自动出图，可存回 MySQL |
+
+报告也直接放在了 `output/report.html`，可离线打开；但「操作台」要同源嵌入诊断页，必须从 8010 访问。
+
+<details>
+<summary><strong>单独运行各部分</strong></summary>
+
+诊断工作台与运行看板都挂在同一个服务上，`start_viz.cmd` 会一并带起。若需要后台持续采集管道状态，可另开进程运行 `python -m tools.collect_pipeline_status --serve`；不运行也可以——看板打开时会自行按需采集。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
+
+模型配置需设置进程环境变量或 `.env`；未配置时使用证据检索模式。本地入口尚无身份认证，人工反馈不自动成为已验证训练标签。GitHub Pages 只托管静态报告；问答与反馈需要本机服务。详见[工作台说明](docs/智能诊断工作台.md)。
+</details>
+
+<details>
+<summary><strong>Docker / Airflow · 调度与结果检查</strong></summary>
+
+```powershell
+docker compose up -d --build
+```
+
+访问 <http://localhost:8080>，在 Airflow 中触发 `energy_pipeline`。Docker 数据位置按本机环境配置。详见[Windows 运行手册](docs/Windows_Docker_故障排查与答辩演示.md)。
+
+```powershell
+python -m pytest -q --basetemp D:/industrial_energy_analysis/tmp/pytest
+# MySQL 已启动时，显式运行数据库测试
+$env:MYSQL_PORT = "3307"
+python -m pytest -m db -q --basetemp D:/industrial_energy_analysis/tmp/pytest_db
+# 已生成报告时核验前端聚合
+node tools/verify_filter.mjs
+```
+
+默认测试跳过 MySQL `db` 测试。项目保留了 29 组 SQL 的查询快照，方便改完代码后逐项对照。[查看流程](docs/测试文档.md)。
+
+</details>
+
+## 继续探索
+
+| 想试什么 | 代码与说明 |
+|---|---|
+| 换一种方法清洗相同的 CSV | [DuckDB、Spark SQL 与 Flink SQL 对照](sql/declarative/README.md) |
+| 让报告、API 和 BI 对同一指标算出相同结果 | [报告与 API](docs/语义层消费迁移_报告与API.md) · [Metabase](docs/Metabase语义层迁移.md) · [前端公式](docs/分析公式接入原报告入口.md) |
+| 看告警服务中断后怎样恢复 | [Kafka、Redis 与告警重试](docs/告警与整体验收复验_20261004.md) |
+| 查看历史快照，试算设备排程 | [快照审计与排程](docs/工业数据生命周期_四方向扩展.md) |
+
+<details>
+<summary><strong>数据工程、预测和实时处理实验</strong></summary>
+
+- 在 Ubuntu 单节点用 Hive、Spark 和 DataX 对照查询结果，补入迟到的数据，再看哪些指标发生了变化。10 倍和 100 倍数据量的实验选了部分核心指标。
+- 预测实验按时间顺序滚动验证，用模拟数据比较季节基线、树模型和深度学习模型。
+- Kafka 和 Flink 的单机实验覆盖时间窗口和故障恢复。CDC 实验还检验了源记录删除后，Hive 侧的数据能否跟着更新。
+- [各项实验的环境、结果和后续计划](docs/项目交付与剩余事项.md)
+
+</details>
+
+## 文档导航
+
+| 了解设计 | 查看实验 | 学习与复现 |
+|---|---|---|
+| [系统设计](docs/系统设计文档.md) | [阶段一 · 分层数仓](docs/阶段一_分层数仓与分布式计算.md) | [完整运行说明](docs/项目完整说明.md) |
+| [指标字典](docs/指标字典.md) | [阶段二 · 预测与归因](docs/阶段二_预测与智能归因.md) | [学习计划](docs/两个月项目学习计划.md) |
+| [工程复盘](docs/问题发现与工程复盘.md) | [阶段三 · 实时管道](docs/阶段三_数据质量与实时管道.md) | [阶段四 · 服务化交付](docs/阶段四_服务化与可视化交付.md) |
+| [交付边界](docs/项目交付与剩余事项.md) | [阶段五 · 能效情景](docs/阶段五_能效基线与节能情景.md) | [真实数据展示页](docs/phase5.html) |

@@ -1,0 +1,32 @@
+{
+  "success": true,
+  "faults_sent_before_watermark": true,
+  "alert_latency_reference": "watermark_publish_started",
+  "alert": {
+    "event_count": 3,
+    "total_cost": 155
+  },
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json"
+    },
+    {
+      "quality_error": "invalid_utf8"
+    },
+    {
+      "quality_error": "unsupported_schema_version"
+    },
+    {
+      "quality_error": "invalid_numeric_field"
+    },
+    {
+      "quality_error": "invalid_event_time"
+    },
+    {
+      "quality_error": "invalid_updated_at"
+    },
+    {
+      "quality_error": "invalid_record_date"
+    }
+  ]
+}

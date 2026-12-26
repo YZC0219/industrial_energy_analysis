@@ -1,0 +1,91 @@
+{
+  "success": true,
+  "completed_checkpoint_before_restart": "14",
+  "restored_checkpoint_id": "14",
+  "invalid_op_quarantine_tested": true,
+  "invalid_event_id_quarantine_tested": true,
+  "invalid_unit_quarantine_tested": true,
+  "invalid_late_op_blocked": true,
+  "invalid_temporal_delete_blocked": true,
+  "seconds_level_alert": true,
+  "alert": {
+    "event_count": 3,
+    "total_cost": 155
+  },
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json",
+      "source_partition": 0,
+      "source_offset": 207
+    },
+    {
+      "quality_error": "invalid_utf8",
+      "source_partition": 0,
+      "source_offset": 208
+    },
+    {
+      "quality_error": "unsupported_schema_version",
+      "source_partition": 0,
+      "source_offset": 209
+    },
+    {
+      "quality_error": "invalid_numeric_field",
+      "source_partition": 0,
+      "source_offset": 210
+    },
+    {
+      "quality_error": "invalid_event_time",
+      "source_partition": 0,
+      "source_offset": 211
+    },
+    {
+      "quality_error": "invalid_updated_at",
+      "source_partition": 0,
+      "source_offset": 212
+    },
+    {
+      "quality_error": "invalid_record_date",
+      "source_partition": 0,
+      "source_offset": 213
+    },
+    {
+      "quality_error": "invalid_business_key",
+      "source_partition": 0,
+      "source_offset": 214
+    },
+    {
+      "quality_error": "invalid_business_key",
+      "source_partition": 0,
+      "source_offset": 215
+    },
+    {
+      "quality_error": "invalid_op",
+      "source_partition": 0,
+      "source_offset": 216,
+      "payload_base64": "eyJvcCI6Ik1FUkdFIiwiZXZlbnRfaWQiOiJjOTYyNTQwNy1iYWQtb3AifQ=="
+    },
+    {
+      "quality_error": "invalid_event_id",
+      "source_partition": 0,
+      "source_offset": 217,
+      "payload_base64": "eyJldmVudF9pZCI6IiJ9"
+    },
+    {
+      "quality_error": "invalid_unit",
+      "source_partition": 0,
+      "source_offset": 218,
+      "payload_base64": "eyJ1bml0IjoiIn0="
+    },
+    {
+      "quality_error": "invalid_updated_at",
+      "source_partition": 0,
+      "source_offset": 223
+    },
+    {
+      "quality_error": "invalid_op",
+      "source_partition": 0,
+      "source_offset": 224,
+      "payload_base64": "eyJvcCI6Ik1FUkdFIiwiZXZlbnRfaWQiOiJjOTYyNTQwNy1iYWQtbGF0ZS1vcCJ9"
+    }
+  ]
+}

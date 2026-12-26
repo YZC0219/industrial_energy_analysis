@@ -1,0 +1,21 @@
+{
+  "late_correction": {
+    "before": {
+      "dwd_consumption": 7227.234,
+      "dws_tce": 18.9287,
+      "ads_tce": 96.2502
+    },
+    "corrected": {
+      "dwd_consumption": 7237.234,
+      "dws_tce": 18.942,
+      "ads_tce": 96.2635
+    },
+    "restored": {
+      "dwd_consumption": 7227.234,
+      "dws_tce": 18.9287,
+      "ads_tce": 96.2502
+    },
+    "quality_gates_passed_after_correction": true,
+    "quality_gates_passed_after_restore": true
+  }
+}

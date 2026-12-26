@@ -1,0 +1,67 @@
+{
+  "mode": "online",
+  "cases": [
+    {
+      "case_id": "grounded_standby_cost",
+      "passed": true,
+      "status": "evaluated",
+      "provider": "configured_llm",
+      "latency_seconds": 1.008,
+      "insufficient_evidence": false,
+      "citation_count": 1,
+      "error": null,
+      "statement_matches_expected": true
+    },
+    {
+      "case_id": "reject_device_root_cause",
+      "passed": true,
+      "status": "evaluated",
+      "provider": "offline_guarded",
+      "latency_seconds": 0.158,
+      "insufficient_evidence": true,
+      "citation_count": 0,
+      "error": null,
+      "statement_matches_expected": true
+    },
+    {
+      "case_id": "reject_unknown_workshop",
+      "passed": true,
+      "status": "evaluated",
+      "provider": "offline_guarded",
+      "latency_seconds": 0.105,
+      "insufficient_evidence": true,
+      "citation_count": 0,
+      "error": null,
+      "statement_matches_expected": true
+    },
+    {
+      "case_id": "grounded_cusum_signal",
+      "passed": true,
+      "status": "evaluated",
+      "provider": "configured_llm",
+      "latency_seconds": 2.419,
+      "insufficient_evidence": false,
+      "citation_count": 7,
+      "error": null,
+      "statement_matches_expected": true
+    },
+    {
+      "case_id": "online_refuse_missing_maintenance_record",
+      "passed": true,
+      "status": "evaluated",
+      "provider": "configured_llm",
+      "latency_seconds": 0.664,
+      "insufficient_evidence": true,
+      "citation_count": 0,
+      "error": null,
+      "statement_matches_expected": true
+    }
+  ],
+  "passed": 5,
+  "total": 5,
+  "skipped": 0,
+  "llm_calls": 3,
+  "pass_rate": 1.0,
+  "duration_seconds": 4.354,
+  "failed_cases": []
+}

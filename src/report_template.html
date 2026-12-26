@@ -1,0 +1,3995 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>能迹 EnergyTrace · 全厂能耗体检</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23192f28'/%3E%3Cpath d='M16 46H25L38 31H26L39 16H48' stroke='%23f7f7f7' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='46' r='3' fill='%23f7f7f7'/%3E%3Ccircle cx='48' cy='16' r='4' fill='%23f7f7f7'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme: light;
+  /* 外壳 = 冷钢色系(科技冷淡 + 金属感)。数据系列色(--mark-*)不动, 见下方注释。 */
+  --page:#eceef1;
+  --surface:#f7f9fb;
+  --surface-2:#e4e8ed;
+  --ink:#0d1116;
+  --ink-2:#464e58;
+  --muted:#78828d;
+  --grid:#dde2e8;
+  --axis:#b9c0c8;
+  --ring:rgba(13,17,22,.11);
+  --accent:#1f6feb;
+  --accent-wash:rgba(31,111,235,.09);
+  /* 金属感靠"冷灰阶 + 1px 冷色描边 + 极轻内阴影"表达, 不用渐变 ——
+     渐变在暗色下会发脏, 也不利于打印。 */
+  --bevel:inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 0 rgba(13,17,22,.05);
+  --mark-1:#2a78d6;
+  --mark-2:#eb6834;
+  --mark-3:#1baf7a;
+  --mark-dim:#c3cad2;
+  --good:#0ca30c;
+  --critical:#d03b3b;
+  --shadow:0 1px 2px rgba(13,17,22,.05);
+  /* 大屏专用 6 槽分类色 + 6 档顺序色。
+     为什么不复用 --mark-*: 那三个槽在正文里已被"能耗/费用/碳排"占用, 大屏要按
+     能源品种上色, 借槽会让"橙=费用"的既有语义串味。见下方 .dash-mode 说明。
+     取值 = dataviz 参考调色板前 6 槽, 明暗两套都过了 validate_palette.js。 */
+  --d-1:#2a78d6; --d-2:#eb6834; --d-3:#1baf7a;
+  --d-4:#eda100; --d-5:#e87ba4; --d-6:#4a3aa7;
+  --d-seq-1:#cde2fb; --d-seq-2:#9ec5f4; --d-seq-3:#6da7ec;
+  --d-seq-4:#3987e5; --d-seq-5:#256abf; --d-seq-6:#0d366b;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --page:#0a0c0f; --surface:#14181d; --surface-2:#1e242b;
+    --ink:#f0f4f8; --ink-2:#aab4bf; --muted:#7c8794;
+    --grid:#232a32; --axis:#333c46; --ring:rgba(255,255,255,.12);
+    --accent:#4d9bff; --accent-wash:rgba(77,155,255,.14);
+    --bevel:inset 0 1px 0 rgba(255,255,255,.06);
+    --mark-1:#3987e5; --mark-2:#d95926; --mark-3:#199e70; --mark-dim:#3c444e;
+    --d-1:#3987e5; --d-2:#d95926; --d-3:#199e70; --d-4:#c98500; --d-5:#d55181; --d-6:#9085e9;
+    --d-seq-1:#184f95; --d-seq-2:#256abf; --d-seq-3:#3987e5; --d-seq-4:#6da7ec; --d-seq-5:#9ec5f4; --d-seq-6:#cde2fb;
+    --shadow:0 1px 2px rgba(0,0,0,.4);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --page:#0a0c0f; --surface:#14181d; --surface-2:#1e242b;
+  --ink:#f0f4f8; --ink-2:#aab4bf; --muted:#7c8794;
+  --grid:#232a32; --axis:#333c46; --ring:rgba(255,255,255,.12);
+  --accent:#4d9bff; --accent-wash:rgba(77,155,255,.14);
+  --bevel:inset 0 1px 0 rgba(255,255,255,.06);
+  --mark-1:#3987e5; --mark-2:#d95926; --mark-3:#199e70; --mark-dim:#3c444e;
+  --d-1:#3987e5; --d-2:#d95926; --d-3:#199e70; --d-4:#c98500; --d-5:#d55181; --d-6:#9085e9;
+  --d-seq-1:#184f95; --d-seq-2:#256abf; --d-seq-3:#3987e5; --d-seq-4:#6da7ec; --d-seq-5:#9ec5f4; --d-seq-6:#cde2fb;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}
+
+*{box-sizing:border-box}
+/* 作者样式里的 display 会盖过 UA 的 [hidden]{display:none}, 所以显式声明一次。
+   没有这行, class 带 display 的元素(如 .note 的 flex)加了 hidden 也照样显示。 */
+[hidden]{display:none!important}
+body{
+  margin:0;
+  background:var(--page);
+  color:var(--ink);
+  font-family:"IBM Plex Sans","Noto Sans SC",system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  font-size:14px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+:focus-visible{outline:2px solid var(--mark-1);outline-offset:2px;border-radius:4px}
+
+.page{
+  max-width:1160px;margin:0 auto;
+  padding:56px 24px 96px;
+  display:flex;flex-direction:column;gap:60px;
+}
+@media (max-width:640px){ .page{padding:34px 16px 72px;gap:44px} }
+
+/* ---------- masthead ---------- */
+.masthead{display:flex;flex-direction:column;gap:14px;border-bottom:1px solid var(--ring);padding-bottom:26px}
+.eyebrow{margin:0;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{margin:0;font-size:clamp(28px,4.4vw,40px);font-weight:600;letter-spacing:-.025em;line-height:1.12;text-wrap:balance}
+.lede{margin:0;max-width:64ch;font-size:15px;line-height:1.65;color:var(--ink-2)}
+.lede code{font-family:inherit;font-size:.92em;background:var(--surface-2);padding:1px 6px;border-radius:4px;color:var(--ink)}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px;margin:2px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.facts b{color:var(--ink-2);font-weight:500}
+
+/* ---------- 筛选栏 (常驻顶栏) ----------
+   interaction.md 的规范: 一行、左对齐、位于受控内容上方, 且绝不放进图表卡片里。
+   放在 .page 之外, 是为了避开 renderAll() 里对 [data-chart] 的 host.innerHTML="" ——
+   筛选控件一旦落在那种宿主里就会被重绘擦掉。 */
+.filterbar{
+  position:sticky; top:0; z-index:20;
+  background:color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter:saturate(150%) blur(10px);
+  -webkit-backdrop-filter:saturate(150%) blur(10px);
+  border-bottom:1px solid var(--ring);
+  box-shadow:var(--bevel);
+}
+/* 不支持 color-mix 的浏览器退化为不透明底色 —— 半透明失败会露出下面的图表, 很花 */
+@supports not (background: color-mix(in srgb, red 50%, blue)){
+  .filterbar{background:var(--surface)}
+}
+.fbar-in{
+  max-width:1160px;margin:0 auto;padding:9px 24px;
+  /* 行间只留 6px 竖向间隙: 日期那组带两个日期输入, 一旦换行整条就窜高,
+     顶栏越高越吃首屏, 而它是常驻的 —— 所以竖向要收紧。 */
+  display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;
+}
+@media (max-width:640px){ .fbar-in{padding:8px 16px;gap:6px 10px} }
+.fgroup{display:flex;align-items:center;gap:7px;min-width:0;min-height:26px}
+/* 组内首行要对齐: 日期组换行后是两行, 不给 wrap 的话窄屏会把两个日期框顶出去 */
+.fgroup-body{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.fgroup>.flabel{
+  font-size:10.5px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--muted);white-space:nowrap;
+}
+/* 分段按钮组: 选中用 accent 描边 + 冷色底, 未选中是素面金属 */
+.fseg{display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--surface-2);box-shadow:var(--bevel)}
+.fseg button{
+  appearance:none;border:1px solid transparent;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink-2);
+  padding:3px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.fseg button:hover{background:var(--accent-wash);color:var(--ink)}
+.fseg button[aria-pressed="true"]{
+  background:var(--surface);color:var(--ink);font-weight:600;
+  border-color:var(--accent);box-shadow:0 1px 2px rgba(13,17,22,.10);
+}
+/* 多选芯片: 原生 checkbox 视觉隐藏但保留键盘与读屏 */
+.fchips{display:flex;gap:5px;flex-wrap:wrap}
+.fchip{position:relative;display:inline-flex}
+.fchip input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.fchip span{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:12px;color:var(--ink-2);
+  padding:3px 9px;border-radius:999px;
+  background:var(--surface-2);border:1px solid transparent;box-shadow:var(--bevel);
+  cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.fchip:hover span{background:var(--accent-wash);color:var(--ink)}
+.fchip input:checked+span{
+  background:var(--accent-wash);border-color:var(--accent);
+  color:var(--ink);font-weight:600;
+}
+.fchip input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.fchip i{width:6px;height:6px;border-radius:2px;flex:none;background:currentColor;opacity:.5}
+.fchip input:checked+span i{opacity:1;background:var(--accent)}
+.fdate{
+  appearance:none;font:inherit;font-size:12px;color:var(--ink);
+  background:var(--surface-2);border:1px solid transparent;box-shadow:var(--bevel);
+  border-radius:7px;padding:3px 8px;
+  /* 日期控件有浏览器给的固有宽度, 不给 min-width:0 就压不下去, 窄屏会顶破筛选栏 */
+  min-width:0;width:126px;flex:0 1 126px;
+}
+.fdate:focus{border-color:var(--accent);outline:none}
+.fdate::-webkit-calendar-picker-indicator{opacity:.55;cursor:pointer}
+/* 窄屏: 日期那一组整体换行, 两个框各占一半, 而不是一起被挤出去 */
+@media (max-width:640px){
+  #f-range{flex-wrap:wrap}
+  .fdate{flex:1 1 108px;width:auto}
+}
+.fspacer{flex:1 1 auto;min-width:8px}
+/* 顶栏是 flex-wrap 的多行容器: 一旦换行, .fspacer 会把当前行的剩余空间吃光,
+   把"重置"和视图切换推到右边, 后面的行就短一截、看起来像没对齐。
+   窄屏干脆让 spacer 失效, 让每组自然排布。 */
+@media (max-width:820px){ .fspacer{display:none} }
+.freset,.fops,.fview,.fdash{
+  appearance:none;font:inherit;font-size:12px;color:var(--ink-2);
+  background:transparent;border:1px solid var(--ring);border-radius:7px;
+  padding:3px 10px;cursor:pointer;white-space:nowrap;
+}
+.freset:hover,.fops:hover,.fview:hover,.fdash:hover{background:var(--accent-wash);color:var(--ink);border-color:var(--accent)}
+.fops[aria-pressed="true"],.fview[aria-pressed="true"],.fdash[aria-pressed="true"]{
+  background:var(--surface);color:var(--ink);font-weight:600;
+  border-color:var(--accent);box-shadow:0 1px 2px rgba(13,17,22,.10);
+}
+/* 口径提示: 常驻, 随筛选状态变。正文数字是手写死的、不跟随筛选,
+   这一行就是交代清这件事的地方, 不能省。 */
+.fscope{
+  flex-basis:100%;font-size:11.5px;color:var(--muted);
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+}
+.fscope b{color:var(--ink-2);font-weight:600}
+.fscope .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.fscope[data-active="0"] .dot{background:var(--muted)}
+
+/* 不随筛选变化的卡片(μ/σ 是按全期标定的): 降不透明度 + 挂角标,
+   而不是让它悄悄算错。 */
+.card-scope{position:relative}
+.card-scope[data-scoped="1"]{opacity:.55}
+.card-scope[data-scoped="1"]::after{
+  content:attr(data-scope-note);
+  position:absolute;top:10px;right:12px;
+  font-size:10.5px;letter-spacing:.02em;color:var(--muted);
+  background:var(--surface-2);border:1px solid var(--ring);
+  border-radius:999px;padding:2px 9px;
+}
+
+/* ---------- hero + kpis ---------- */
+.overview{display:flex;flex-direction:column;gap:22px}
+.hero{display:flex;flex-direction:column;gap:6px}
+.hero-label{margin:0;font-size:12.5px;color:var(--ink-2)}
+.hero-value{margin:0;font-size:clamp(46px,8vw,68px);font-weight:600;letter-spacing:-.035em;line-height:1}
+.hero-unit{font-size:.32em;font-weight:500;color:var(--ink-2);letter-spacing:0;margin-left:.3em}
+.hero-note{margin:0;font-size:12.5px;color:var(--muted)}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(188px,1fr));gap:1px;background:var(--ring);border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+.kpi{background:var(--surface);padding:16px 18px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.kpi-label{margin:0;font-size:11.5px;color:var(--muted);letter-spacing:.02em}
+.kpi-value{margin:0;font-size:23px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.kpi-unit{font-size:12px;font-weight:500;color:var(--ink-2);margin-left:4px;letter-spacing:0}
+.kpi-note{margin:0;font-size:11.5px;color:var(--muted);line-height:1.45}
+
+/* ---------- sections ---------- */
+.sec{display:flex;flex-direction:column;gap:16px}
+.sec-head{display:flex;flex-direction:column;gap:7px;max-width:74ch}
+h2{margin:0;font-size:21px;font-weight:600;letter-spacing:-.015em;line-height:1.28;text-wrap:balance}
+.sec-sub{margin:0;font-size:13.5px;line-height:1.65;color:var(--ink-2)}
+
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+/* 三栏: 门槛比 grid2 低, 三张窄卡在中等屏也排得下 */
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.stack{display:flex;flex-direction:column;gap:16px}
+
+/* ---------- 最近阶段：模型与工程证据 ---------- */
+.evidence-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px}
+@media (max-width:820px){.evidence-grid{grid-template-columns:1fr}}
+.metric-bars{display:flex;flex-direction:column;gap:13px;position:relative}
+.metric-row{display:grid;grid-template-columns:112px minmax(90px,1fr) 58px;gap:10px;align-items:center;cursor:pointer;border-radius:6px;padding:4px 6px;margin:0 -6px}
+.metric-row:hover,.metric-row:focus-visible,.metric-row.is-active{background:var(--accent-wash);outline:none}
+.metric-name{font-size:12px;color:var(--ink-2);white-space:nowrap}
+.metric-track{height:9px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.metric-fill{display:block;height:100%;border-radius:inherit;background:var(--mark-dim)}
+.metric-row.best .metric-fill{background:var(--mark-1)}
+.metric-row.best .metric-name,.metric-row.best .metric-val{color:var(--ink);font-weight:600}
+.metric-val{font-size:12px;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.fold-chart{display:flex;align-items:flex-end;gap:5px;height:132px;padding:8px 2px 23px;border-bottom:1px solid var(--axis);position:relative}
+.fold-col{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;position:relative;cursor:pointer;border-radius:4px}
+.fold-col:hover,.fold-col:focus-visible,.fold-col.is-active{background:var(--accent-wash);outline:none}
+.fold-col i{display:block;width:100%;min-height:2px;background:var(--mark-1);border-radius:3px 3px 0 0;opacity:.8}
+.fold-col span{position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);font-size:9px;color:var(--muted)}
+.evidence-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--ring);border:1px solid var(--ring);border-radius:8px;overflow:hidden}
+.evidence-kpi{background:var(--surface);padding:12px;min-width:0}
+.evidence-kpi b{display:block;font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums}
+.evidence-kpi span{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+@media (max-width:520px){.metric-row{grid-template-columns:94px minmax(70px,1fr) 52px}.evidence-kpis{grid-template-columns:1fr}}
+
+/* ---------- cards ---------- */
+.card{
+  background:var(--surface);
+  border:1px solid var(--ring);
+  border-radius:10px;
+  box-shadow:var(--shadow);
+  padding:18px 18px 14px;
+  display:flex;flex-direction:column;gap:13px;
+  min-width:0;
+}
+.card-head{display:flex;flex-direction:column;gap:4px}
+.card-head h3{margin:0;font-size:14.5px;font-weight:600;letter-spacing:-.005em;line-height:1.35}
+.card-sub{margin:0;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.card-sub b{color:var(--ink);font-weight:600}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.chart{position:relative;width:100%;min-width:0}
+
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.legend i.line{width:15px;height:3px;border-radius:2px}
+
+.note{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:11px 13px;border-radius:8px;background:var(--surface-2);
+  font-size:12.5px;line-height:1.6;color:var(--ink-2);
+}
+.note b{color:var(--ink);font-weight:600}
+.note code{font-family:inherit;font-size:.92em;background:var(--surface);padding:1px 6px;border-radius:4px;color:var(--ink);border:1px solid var(--ring)}
+.note .mark{flex:none;width:3px;align-self:stretch;border-radius:2px;background:var(--mark-1)}
+.note.warn .mark{background:var(--critical)}
+
+.toggle{
+  font:inherit;font-size:11.5px;font-weight:500;line-height:1;
+  color:var(--ink-2);background:transparent;
+  border:1px solid var(--ring);border-radius:6px;
+  padding:6px 11px;cursor:pointer;
+  transition:background .12s ease,color .12s ease;
+}
+.toggle:hover{background:var(--surface-2);color:var(--ink)}
+
+/* ---------- 车间切换 (异常图专用) ---------- */
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.seg button{
+  font:inherit;font-size:11.5px;font-weight:500;line-height:1;
+  color:var(--ink-2);background:transparent;
+  border:1px solid var(--ring);border-radius:6px;
+  padding:6px 10px;cursor:pointer;
+  transition:background .12s ease,color .12s ease,border-color .12s ease;
+}
+.seg button:hover{background:var(--surface-2);color:var(--ink)}
+.seg button[aria-pressed="true"]{
+  background:var(--mark-1);border-color:var(--mark-1);color:#fff;
+}
+.seg button b{font-weight:600;font-variant-numeric:tabular-nums}
+.seg button i{
+  display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:var(--critical);margin-left:5px;vertical-align:middle;
+}
+.seg button[aria-pressed="true"] i{background:#fff}
+
+/* ---------- svg text ---------- */
+.c-label{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.c-value{fill:var(--ink);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.c-name{fill:var(--ink-2);font-size:12.5px;font-weight:500}
+.c-name.hot{fill:var(--ink);font-weight:600}
+.c-note{fill:var(--muted);font-size:10.5px}
+.c-grid{stroke:var(--grid);stroke-width:1;shape-rendering:crispEdges}
+.c-axis{stroke:var(--axis);stroke-width:1;shape-rendering:crispEdges}
+.c-hair{stroke:var(--axis);stroke-width:1;stroke-dasharray:none}
+.c-hit{fill:transparent;cursor:default}
+
+/* ---------- tooltip ---------- */
+.tip{
+  position:absolute;left:0;top:0;z-index:5;
+  opacity:0;pointer-events:none;
+  background:var(--surface);
+  border:1px solid var(--ring);
+  border-radius:8px;
+  box-shadow:0 4px 16px rgba(11,12,14,.14);
+  padding:9px 11px;
+  font-size:12px;line-height:1.5;color:var(--ink);
+  transition:opacity .1s ease;
+  max-width:260px;
+}
+.tip .tip-t{font-weight:600;margin-bottom:5px;display:block}
+.tip .tip-r{display:flex;justify-content:space-between;gap:16px;white-space:nowrap}
+.tip .tip-r span:first-child{color:var(--ink-2)}
+.tip .tip-r span:last-child{font-variant-numeric:tabular-nums;font-weight:500}
+.tip .tip-k{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+/* ---------- tables ---------- */
+.table-wrap{overflow-x:auto;margin:0 -4px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+tbody tr:last-child td{border-bottom:0}
+th{font-size:11px;font-weight:600;letter-spacing:.03em;color:var(--muted)}
+td{color:var(--ink-2)}
+td:first-child{color:var(--ink)}
+.num-neg{color:var(--ink)}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:11px;font-weight:600;padding:2px 7px;border-radius:20px;
+  background:var(--surface-2);color:var(--ink-2);white-space:nowrap;
+}
+.pill .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.pill.ok .dot{background:var(--good)}
+.pill.hot .dot{background:var(--critical)}
+
+/* ---------- day-type list ---------- */
+.dt{display:flex;flex-direction:column}
+.dt-row{
+  display:grid;grid-template-columns:1fr auto auto;align-items:baseline;gap:14px;
+  padding:11px 0;border-bottom:1px solid var(--grid);
+}
+.dt-row:last-child{border-bottom:0}
+.dt-name{font-size:13px;color:var(--ink)}
+.dt-days{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dt-val{font-size:18px;font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums;text-align:right;min-width:74px}
+.dt-val u{text-decoration:none;font-size:11px;font-weight:500;color:var(--muted);margin-left:3px}
+.dt-delta{font-size:11.5px;color:var(--muted);text-align:right;min-width:78px;font-variant-numeric:tabular-nums}
+
+/* ============================================================================
+   大屏视图 (驾驶舱)
+
+   与正文报告共用一份 window.REPORT 和同一个筛选引擎, 只是换一套版式:
+   正文是纵向长文, 大屏是 16:9 一屏装完的盯盘视图。
+
+   配色说明 —— 数据色是**另取一套**, 不复用正文的 --mark-1/2/3:
+     正文的 --mark-2 (橙) 在这份报告里已经被"费用"占用, --mark-3 被"碳排"占用。
+     大屏要按能源品种上色(6 类), 直接借那两个槽位会让读者以为"这台机的橙=费用"。
+     所以大屏用 dataviz 参考调色板的前 6 槽, 明暗两套都跑过 validate_palette.js:
+       浅色 surface #f7f9fb → 最差相邻 CVD ΔE 9.1 / 常视 ΔE 19.6  PASS
+       深色 surface #14181d → 最差相邻 CVD ΔE 8.4 / 常视 ΔE 19.3  PASS
+     浅色下 aqua/yellow/magenta 三槽对比度低于 3:1, 按"relief 规则"必须配
+     可见数值 —— 大屏里体现为**每段都带直接标注 + 图例**, 不靠颜色单独辨身份。
+   ========================================================================== */
+.dash-mode .page,.ops-mode .page{display:none}
+.dashboard{
+  display:none;
+  max-width:1600px;margin:0 auto;padding:24px 24px 72px;
+  flex-direction:column;gap:14px;
+}
+.dash-mode .dashboard{display:flex}
+.ops-console{
+  display:none;
+  flex-direction:column;gap:12px;min-height:0;
+}
+.ops-mode .ops-console{display:flex}
+@media (max-width:640px){
+  .dashboard{padding:18px 16px 60px;gap:12px}
+}
+
+.dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:2px 0 4px}
+.dash-title{margin:0;font-size:17px;font-weight:600;letter-spacing:-.015em}
+.dash-sub{margin:3px 0 0;font-size:12px;color:var(--muted)}
+.dash-sub b{color:var(--ink-2);font-weight:500}
+.dash-note{font-size:11.5px;color:var(--muted);line-height:1.4;margin:0}
+
+/* KPI 带: 一行六格, 窄屏自动折行。数字用比例数字(非 tabular) —— 大字下等宽
+   数字会把 121 撑得很松; 只有纵向对齐的表格/刻度才用 tabular-nums。 */
+.dash-kpis{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:1px;background:var(--ring);border:1px solid var(--ring);
+  border-radius:10px;overflow:hidden;box-shadow:var(--shadow);
+}
+@media (max-width:960px){.dash-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dkpi{background:var(--surface);padding:13px 15px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.dkpi-label{margin:0;font-size:11px;color:var(--muted);letter-spacing:.02em}
+.dkpi-value{margin:0;font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.1}
+.dkpi-value u{text-decoration:none;font-size:12px;font-weight:500;color:var(--ink-2);margin-left:3px;letter-spacing:0}
+.dkpi-note{margin:0;font-size:11px;color:var(--muted);line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dkpi-note.up{color:var(--critical)}
+.dkpi-note.down{color:var(--good)}
+
+/* 12 栏栅格: span 数是"占几栏" */
+.dash-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;align-items:stretch}
+.dcard{
+  grid-column:span 12;
+  background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+  box-shadow:var(--shadow);padding:14px 15px 11px;
+  display:flex;flex-direction:column;gap:8px;min-width:0;
+}
+.dcard.span4{grid-column:span 4}
+.dcard.span5{grid-column:span 5}
+.dcard.span6{grid-column:span 6}
+.dcard.span7{grid-column:span 7}
+.dcard.span8{grid-column:span 8}
+/* 中等宽度: 4/5 栏太窄放不下图例, 一律退到半宽 */
+@media (max-width:1180px){
+  .dcard.span4,.dcard.span5{grid-column:span 6}
+}
+@media (max-width:820px){
+  .dcard.span4,.dcard.span5,.dcard.span6,.dcard.span7,.dcard.span8{grid-column:span 12}
+}
+.dcard-head{display:flex;flex-direction:column;gap:2px}
+.dcard-head h3{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-.005em}
+.dcard-sub{margin:0;font-size:11.5px;color:var(--muted);line-height:1.4;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dchart{position:relative;width:100%;min-width:0;flex:1}
+.dlegend{display:flex;flex-wrap:wrap;gap:5px 14px;font-size:11.5px;color:var(--ink-2)}
+.dlegend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dlegend i{width:9px;height:9px;border-radius:3px;flex:none}
+.dlegend i.line{width:14px;height:3px;border-radius:2px}
+
+.dcard .c-hit{cursor:crosshair}
+
+/* 操作台：独立视图，嵌入诊断工作台 */
+.ops-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:2px 0 4px}
+.ops-title{margin:0;font-size:17px;font-weight:600;letter-spacing:-.015em}
+.ops-note{font-size:11.5px;color:var(--muted);line-height:1.4;margin:0}
+.dash-ops{
+  display:flex;flex-direction:column;gap:0;flex:1;
+  background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+  box-shadow:var(--shadow);overflow:hidden;min-width:0;min-height:0;
+}
+.dash-ops-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:10px 14px;border-bottom:1px solid var(--ring);background:var(--surface);
+}
+.dash-ops-head h3{
+  margin:0;font-size:13px;font-weight:600;letter-spacing:-.01em;
+  display:flex;align-items:center;gap:8px;
+}
+.dash-ops-head h3::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none;
+}
+.dash-ops-actions{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.dash-ops-actions a{
+  font-size:11.5px;color:var(--ink-2);text-decoration:none;
+  padding:4px 10px;border:1px solid var(--ring);border-radius:6px;background:var(--surface-2);
+}
+.dash-ops-actions a:hover{background:var(--accent-wash);color:var(--ink);border-color:var(--ring)}
+.dash-ops-frame{
+  width:100%;min-height:640px;height:min(78vh,920px);border:0;
+  background:transparent;display:block;
+}
+.dash-ops-frame[hidden]{display:none}
+.dash-ops-fallback{
+  font-size:13px;color:var(--ink-2);margin:0;padding:28px 24px 32px;
+  background:var(--page);line-height:1.55;min-height:280px;
+}
+.dash-ops-fallback[hidden]{display:none}
+.dash-ops-fallback b{color:var(--ink);font-weight:600}
+.dash-ops-fallback code{
+  font-size:12px;padding:1px 6px;border-radius:4px;
+  background:var(--surface-2);border:1px solid var(--ring);
+}
+.dash-ops-fallback a{color:var(--accent)}
+.dash-ops-fallback .ops-steps{margin:12px 0 0;padding-left:1.2em}
+
+/* 视图切换按钮: 常驻筛选栏右端 */
+.viewseg{display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--surface-2);box-shadow:var(--bevel)}
+.viewseg button{
+  appearance:none;border:1px solid transparent;background:transparent;
+  font:inherit;font-size:12px;color:var(--ink-2);
+  padding:3px 11px;border-radius:5px;cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.viewseg button:hover{background:var(--accent-wash);color:var(--ink)}
+.viewseg button[aria-pressed="true"]{
+  background:var(--surface);color:var(--ink);font-weight:600;
+  border-color:var(--accent);box-shadow:0 1px 2px rgba(13,17,22,.10);
+}
+
+@media (prefers-reduced-motion: reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+<!--__REPORT_LAYOUT_STYLES__-->
+</head>
+<body>
+<a class="skip-link" href="#energy-overview">跳到能耗概览</a>
+<header class="site-header"><div class="site-header-in">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M16 46H25L38 31H26L39 16H48" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="3" fill="currentColor"/><circle cx="48" cy="16" r="4" fill="currentColor"/></svg></span><span>能迹<small>ENERGYTRACE</small></span></a>
+  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
+</div></header>
+<aside class="report-rail" aria-label="分析导航">
+  <p class="rail-label">工作空间</p>
+  <nav class="report-panels" aria-label="分析主题">
+    <button type="button" data-report-panel="overview" aria-pressed="true"><span class="rail-icon" aria-hidden="true">◫</span>能源总览<span class="rail-index">01</span></button>
+    <button type="button" data-report-panel="structure" aria-pressed="false"><span class="rail-icon" aria-hidden="true">▤</span>结构与趋势<span class="rail-index">02</span></button>
+    <button type="button" data-report-panel="efficiency" aria-pressed="false"><span class="rail-icon" aria-hidden="true">↗</span>效率与成本<span class="rail-index">03</span></button>
+    <button type="button" data-report-panel="anomaly" aria-pressed="false"><span class="rail-icon" aria-hidden="true">⌁</span>异常诊断<span class="rail-index">04</span></button>
+    <button type="button" data-report-panel="evidence" aria-pressed="false"><span class="rail-icon" aria-hidden="true">▧</span>方法与证据<span class="rail-index">05</span></button>
+  </nav>
+  <div class="rail-about"><span class="rail-status"><i aria-hidden="true"></i>数据快照 · 已载入</span><b>{{period.range}}</b><p><span data-fill="ws-count"></span> 个车间 / <span data-fill="energy-count"></span> 类能源<br>有数据记录 <span data-fill="observed-days"></span> 天</p><a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/README.md" target="_blank" rel="noopener">数据说明 ↗</a></div>
+</aside>
+<script>
+(() => {
+  const root = document.documentElement;
+  const button = document.getElementById('theme-toggle');
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const sync = () => button.setAttribute('aria-label', '切换到' + ((root.dataset.theme ? root.dataset.theme === 'dark' : system.matches) ? '浅色' : '深色') + '主题');
+  button.addEventListener('click', () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : system.matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    sync();
+  });
+  document.querySelectorAll('.site-nav a,.skip-link').forEach(link => link.addEventListener('click', () => {
+    if (root.classList.contains('dash-mode') || root.classList.contains('ops-mode')) document.querySelector('[data-view="report"]').click();
+  }));
+  // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
+  if (location.protocol !== 'file:') {
+    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => { link.hidden = false; });
+  }
+  system.addEventListener('change', sync);
+  sync();
+})();
+</script>
+<!-- 筛选栏: 常驻顶栏, 作用到 KPI/图表/表格。放在 .page 之外避开图表宿主的重绘。 -->
+<div class="filterbar" id="filterbar" hidden>
+  <div class="fbar-in">
+    <button class="filter-toggle" type="button" aria-expanded="false" aria-controls="filterbar" onclick="const bar=this.closest('.filterbar');const open=bar.classList.toggle('filters-open');this.setAttribute('aria-expanded',String(open));this.textContent=open?'收起筛选 −':'筛选条件 +'">筛选条件 +</button>
+    <div class="fgroup">
+      <span class="flabel">日期</span>
+      <div class="fgroup-body">
+        <div class="fseg" id="f-range" role="group" aria-label="日期区间"></div>
+        <input class="fdate" type="date" id="f-from" aria-label="起始日期">
+        <input class="fdate" type="date" id="f-to" aria-label="结束日期">
+      </div>
+    </div>
+    <div class="fgroup">
+      <span class="flabel">车间</span>
+      <div class="fchips" id="f-ws"></div>
+    </div>
+    <div class="fgroup">
+      <span class="flabel">日型</span>
+      <div class="fseg" id="f-day" role="group" aria-label="日型"></div>
+    </div>
+    <span class="fspacer"></span>
+    <div id="view-seg" role="group" aria-label="视图" style="display:contents">
+      <button class="fview" type="button" data-view="report" aria-pressed="true">报告</button>
+      <button class="fdash" type="button" id="view-dash" data-view="dash" aria-pressed="false">数据大屏</button>
+      <button class="fops" type="button" id="view-ops" data-view="ops" aria-pressed="false">操作台</button>
+    </div>
+    <button class="freset" type="button" id="f-reset">重置</button>
+    <p class="fscope" id="f-scope" data-active="0" role="status" aria-live="polite"></p>
+  </div>
+</div>
+<div class="page">
+  <header class="workspace-head"><div><p class="eyebrow">ENERGYTRACE / 工业能源分析</p><h1 id="panel-title">能源总览</h1><p id="panel-description">先看规模与趋势，再定位能效改进的方向。</p></div><span class="snapshot-badge">{{period.badge}}</span></header>
+
+  <div class="note warn" id="nodata" hidden>
+    <span class="mark"></span>
+    <div><b>这一份是报告模板，里面还没有数据。</b>它是 <code>make_report.py</code> 用来套数据的空壳，图表和表格都依赖注入的数据，所以按钮点不动是正常的。要看报告请运行 <code>python src/make_report.py</code>，然后打开 <code>output/report.html</code>。</div>
+  </div>
+
+  <header class="masthead">
+    <p class="eyebrow">从记录到洞察</p>
+    <h2>让每一份能源，<br>都有清晰的<em>来路。</em></h2>
+    <p class="lede">聚合全厂用能、成本与碳排，从总览走向车间，找到值得关注的变化。</p>
+    <div class="hero-actions"><button class="primary-link" type="button" data-report-panel="structure">查看能源结构 <span aria-hidden="true">↗</span></button><a class="secondary-link" href="#energy-overview">查看关键指标 ↓</a></div>
+    <section class="energy-scene" data-energy-scene aria-label="工业能源三维概览"><canvas id="energy-scene" aria-label="工业能源三维示意">六类能源的工业系统空间示意。</canvas><div class="scene-controls"><button type="button" data-scene-action="motion" aria-pressed="true">暂停旋转</button><button type="button" data-scene-action="reset">复位视角</button></div><p class="scene-caption">六类能源 · 三维空间示意</p></section>
+    <ul class="facts">
+      <li>数据来源 <b>{{period.source}}</b> · <a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/raw_energy_data.csv" target="_blank" rel="noopener">查看示例 CSV ↗</a></li>
+      <li>折标煤系数 <b>GB/T 2589-2020 当量值</b></li>
+      <li>电力碳排因子 <b>0.5703 kgCO₂/kWh</b></li>
+      <li>口径 <b>公用工程范围：<span data-fill="utilities"></span></b></li>
+    </ul>
+  </header>
+
+  <section class="sec overview" id="energy-overview">
+    <div class="hero">
+      <p class="hero-label" id="hero-label">{{period.duration}}综合能耗</p>
+      <p class="hero-value" data-fill="tce">—<span class="hero-unit">tce</span></p>
+      <p class="hero-note" id="hero-note">折标煤当量值，含公用工程口径</p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="note" id="tce-ex-wrap">
+      <span class="mark"></span>
+      <div><b>口径提示：</b>公用工程（<span data-fill="utilities"></span>）的二次能源可能重复计入全厂能耗。剔除公用工程后的真实用能口径为 <b data-fill="tce_ex">—</b> tce，相当于全厂口径的 <b data-fill="tce_ex-pct"></b>——下面凡涉及单耗的分析一律用剔除口径。</div>
+    </div>
+  </section>
+
+  <section class="sec overview-charts" data-report-group="overview" aria-label="关键趋势与车间排名">
+    <figure class="card"><figcaption class="card-head"><p class="eyebrow">ENERGY TREND</p><h3>月度能耗趋势</h3><p class="card-sub">单位：tce · 观察分析期内的峰谷与变化</p></figcaption><div class="chart" data-chart="monthly"></div><div class="card-foot"><span>日期、车间和日型筛选均可联动</span><button type="button" class="toggle" data-report-panel="structure">深入分析 ↗</button></div></figure>
+    <figure class="card"><figcaption class="card-head"><p class="eyebrow">WORKSHOP RANKING</p><h3>车间用能排行</h3><p class="card-sub">单位：tce · 蓝色为公用工程</p></figcaption><div class="chart" data-chart="workshops"></div><div class="card-foot"><span>全厂口径</span><button type="button" class="toggle" data-report-panel="structure">查看结构 ↗</button></div></figure>
+  </section>
+  <section class="sec" id="energy-structure">
+    <div class="sec-head">
+      <p class="eyebrow">结构</p>
+      <h2>能源品种的能耗与费用占比</h2>
+      <p class="sec-sub">把能源品种按折标煤与费用两把尺子各量一次，排序会打架。差异本身就是结论：折标煤口径告诉你"能耗压力在哪"，费用口径告诉你"钱花在哪"。</p>
+    </div>
+    <div class="stack">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>能源品种：折标煤口径与费用口径对比</h3>
+          <p class="card-sub">每种能源在各自口径下的占比。天然气折标煤占 <b data-fill="mix-gas-tce"></b> ，费用占 <b data-fill="mix-gas-cost"></b>；电力折标煤 <b data-fill="mix-el-tce"></b>、费用 <b data-fill="mix-el-cost"></b>。</p>
+        </figcaption>
+        <div class="legend" id="lg-mix"></div>
+        <div class="chart" data-chart="mix"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="mix" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="mix" hidden></div>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>车间综合能耗排名</h3>
+          <p class="card-sub"><span data-fill="ws-ranking"></span>，合计占 <b data-fill="top4-pct"></b>。公用工程单独高亮。</p>
+        </figcaption>
+        <div class="chart" data-chart="workshops"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="workshops" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="workshops" hidden></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="energy-trend">
+    <div class="sec-head">
+      <p class="eyebrow">趋势</p>
+      <h2>月度能耗与碳排放强度</h2>
+      <p class="sec-sub">分析期为 {{period.range}}，共 <span data-fill="observed-days"></span> 个有数据的日期。每月只统计区间内的记录，比较首尾月份时需留意覆盖天数。</p>
+    </div>
+    <div class="grid2">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>月度综合能耗</h3>
+          <p class="card-sub">峰值 <span data-fill="tce-peak-ym"></span> <b data-fill="tce-peak"></b>，谷值 <span data-fill="tce-trough-ym"></span> <b data-fill="tce-trough"></b>。</p>
+        </figcaption>
+        <div class="chart" data-chart="monthly"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="monthly" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="monthly" hidden></div>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>碳排放强度</h3>
+          <p class="card-sub">每 tce 能耗对应的碳排，最高 <b data-fill="ci-max"></b>、最低 <b data-fill="ci-min"></b>。</p>
+        </figcaption>
+        <div class="chart" data-chart="carbon"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="carbon" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="carbon" hidden></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">成因</p>
+      <h2>气温与各类能源消耗的关系</h2>
+      <p class="sec-sub">按日均气温分档，分析期内有 <span data-fill="temperature-days"></span> 个样本日，分布在 <span data-fill="temperature-bins"></span> 个气温档。样本不足或数值恒定时，相关系数显示为“—”。</p>
+    </div>
+    <figure class="card" style="margin:0">
+      <figcaption class="card-head">
+        <h3>分气温档的日均消耗（仅连续型车间，排除停产日干扰）</h3>
+        <p class="card-sub">每格是一张独立图，纵轴各自独立，横轴为日均气温档。</p>
+      </figcaption>
+      <div class="chart" data-chart="temp"></div>
+      <div class="card-foot">
+        <span class="card-sub">Pearson r：电力 <b data-fill="corr-elec"></b> · 天然气 <b data-fill="corr-gas"></b> · 蒸汽 <b data-fill="corr-steam"></b>（n = <span data-fill="temperature-days"></span> 天）</span>
+        <button class="toggle" data-toggle="temp" aria-expanded="false">表格视图</button>
+      </div>
+      <div class="table-view" data-table="temp" hidden></div>
+    </figure>
+  </section>
+
+  <section class="sec" id="energy-efficiency">
+    <div class="sec-head">
+      <p class="eyebrow">成效</p>
+      <h2 data-fill="unit-headline"></h2>
+      <p class="sec-sub">基准期为 {{period.baseline}}，对比期为 {{period.comparison}}。各车间按自身产量单位比较，缺少任一期单耗或基准单耗为零时不计算变化率。</p>
+    </div>
+    <div class="grid2">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>单位产品能耗{{period.change}}幅度</h3>
+          <p class="card-sub">单耗变化率 =（对比期单耗 − 基准期单耗）/ 基准期单耗。负值表示下降，正值表示上升。</p>
+        </figcaption>
+        <div class="chart" data-chart="unittrend"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="unittrend" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="unittrend" hidden></div>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>产量与单耗变化对照</h3>
+          <p class="card-sub"><span data-fill="deco-count"></span> 个车间有可比产量和单耗。每组左侧为产量，右侧为单耗。</p>
+        </figcaption>
+        <div class="legend" id="lg-deco"></div>
+        <div class="chart" data-chart="deco"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="deco" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="deco" hidden></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">环保绩效</p>
+      <h2>节能量换算成碳与经济账</h2>
+      <p class="sec-sub" data-fill="savings-description"></p>
+    </div>
+
+    <div class="note">
+      <span class="mark"></span>
+      <div>
+        <b>计算方法</b>　基准期单耗减去对比期单耗，乘以对比期实际产量，换算为<b>历史单耗基线差额</b>。负值表示单耗上升。
+        仅在同一车间和产量单位内比较。单耗取自 Q08 的月单耗均值，分项差额保留一位小数后汇总。
+        碳排按全期碳强度 <b data-fill="ci-all">—</b> 折算，费用按全期单位能耗成本 ¥<b data-fill="cost-all">—</b>/tce 折算。
+        这里使用整个分析期的折算系数，不随页面筛选变化，也不能据此确认某项改造的因果效果。
+      </div>
+    </div>
+
+    <figure class="card" style="margin:0">
+      <figcaption class="card-head">
+        <h3>各车间节能量与折算收益</h3>
+        <p class="card-sub">条形为基线差额（tce）。<span data-fill="saving-leaders"></span></p>
+      </figcaption>
+      <div class="chart" data-chart="savechain"></div>
+      <div class="card-foot"><button class="toggle" data-toggle="savechain" aria-expanded="false">表格视图</button></div>
+      <div class="table-view" data-table="savechain" hidden></div>
+    </figure>
+
+    <div class="grid3">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head"><h3>省下的标煤</h3></figcaption>
+        <p class="hero-num"><b data-fill="save-tce">—</b><u>tce</u></p>
+        <p class="card-sub">历史单耗基线差额占对比期全厂能耗的比例为 <b data-fill="save-pct">—</b>。</p>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head"><h3>少排的碳</h3></figcaption>
+        <p class="hero-num"><b data-fill="save-co2">—</b><u>tCO₂</u></p>
+        <p class="card-sub">按全期碳强度折算。相当于约 <b data-fill="save-plane">—</b> 趟北京—上海航班经济舱的单程排放量 —— <b>量级大不代表结论强</b>，这个换算只为让抽象的吨数有个可感的参照。</p>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head"><h3>省下的能源费用</h3></figcaption>
+        <p class="hero-num"><b data-fill="save-cost">—</b><u>万元</u></p>
+        <p class="card-sub">按全期单位能耗成本折算，未扣除节能改造的投入 —— 这是毛收益，不是投资回报。</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">损耗</p>
+      <h2>停产日的待机能耗与费用</h2>
+      <p class="sec-sub">各车间的停产天数和基础负荷见下图。</p>
+    </div>
+    <div class="grid2">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>停产日待机损耗</h3>
+          <p class="card-sub"><span data-fill="standby-count"></span> 个车间有停产记录。合计待机能耗 <b data-fill="standby-tce"></b>，折合能源费用 <b data-fill="standby-cost"></b>。</p>
+        </figcaption>
+        <div class="chart" data-chart="standby"></div>
+        <div class="card-foot"><button class="toggle" data-toggle="standby" aria-expanded="false">表格视图</button></div>
+        <div class="table-view" data-table="standby" hidden></div>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>工作日 / 周末 / 节假日日均能耗</h3>
+          <p class="card-sub" data-fill="day-counts"></p>
+        </figcaption>
+        <div class="dt" id="daytype"></div>
+        <div class="card-foot">
+          <span class="card-sub">周末、节假日的日均能耗分别为工作日的 <b data-fill="dt-weekend-pct"></b> 和 <b data-fill="dt-holiday-pct"></b>。缺少可比记录时显示“—”。</span>
+          <button class="toggle" data-toggle="daytype" aria-expanded="false">表格视图</button>
+        </div>
+        <div class="table-view" data-table="daytype" hidden></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">风险</p>
+      <h2>月度能耗突增预警</h2>
+      <p class="sec-sub">月度环比超过 25% 的记录共 <span data-fill="alert-count"></span> 条。环比比较相邻月在分析期内的能耗总量，会受统计天数影响。<span data-fill="nov-comparison"></span><span data-fill="alert-max"></span></p>
+    </div>
+    <figure class="card" style="margin:0">
+      <figcaption class="card-head">
+        <h3>能耗突增预警清单</h3>
+        <p class="card-sub">阈值：当月环比 &gt; 25%。</p>
+      </figcaption>
+      <div class="table-wrap" id="alerts"></div>
+    </figure>
+    <div class="note" style="margin-top:14px"><span class="mark"></span><div>
+      <b>本表口径：总能耗的<b>月度环比</b>，与第 6 节的异常区<b>不可互查</b></b>　第 6 节判异常用的是<b>单位产品能耗</b>的日度 Z 值。产量同比例上涨的月份，总能耗涨了而单耗不动——两个信号在定义上就看不见对方，所以本表的月份去第 6 节找不到对应的超限日，这不是漏检。本表也未剔除公用工程车间，规模口径与第 3 节一致。
+    </div></div>
+  </section>
+
+  <section class="sec" id="energy-anomaly">
+    <div class="sec-head">
+      <p class="eyebrow">异常</p>
+      <h2>2σ 控制图：每日单耗偏离自身基线多少</h2>
+      <p class="sec-sub">逐日算单位产品能耗，与<b>该车间自己</b>的均值 μ 和标准差 σ 比：落入 μ±2σ 之内视为正常波动，超出上界即为异常日。注意这是<b>单变量、无监督</b>的判法——它只知道"比平时高"，不知道"为什么高"；产量、气温、检修计划都不在模型里，这正是后面要补产量基线与 CUSUM 的原因。切换车间可看各自的带与检出量。</p>
+    </div>
+    <figure class="card card-scope" data-scope-note="全区间口径 · 不随筛选变化" style="margin:0">
+      <figcaption class="card-head">
+        <h3>单位产品能耗 · 均值 ±2σ 控制带</h3>
+        <p class="card-sub">蓝线为每日单耗，虚线为车间均值 μ，红色虚线为上界 μ+2σ，红色圆点为超限日。纵轴不以 0 为基准——单耗离 0 很远，从 0 起画会把整条控制带压成一条线。</p>
+      </figcaption>
+      <div class="seg" id="anom-seg"></div>
+      <div class="chart" data-chart="anomaly"></div>
+      <div class="card-foot">
+        <span class="card-sub" id="anom-cap"></span>
+        <button class="toggle" data-toggle="anomaly" aria-expanded="false">表格视图（仅超限点）</button>
+      </div>
+      <div class="table-view" data-table="anomaly" hidden></div>
+    </figure>
+    <div class="stack" style="margin-top:14px">
+      <div class="note warn"><span class="mark"></span><div>
+        <b>小基数车间的 Z 值会被放大</b>　σ/μ 越大，同样的绝对波动就越容易顶破 2σ。本例中<b>表面处理车间</b>的变异系数最高，其"超限日"里有相当一部分只是产量小、基数低造成的抖动，不是真的跑冒滴漏。<b>Z 值大 ≠ 问题严重</b>——要把 Z 值和产量一起看，产量越低的超限越可能是统计假象。这也是为什么下一阶段的算法对比要引入产量基线。
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>与告警清单的关系</b>　本图用的是全序列（按各车间实际样本日统计），口径与第 5 节的单耗指标一致：产量 &gt; 0、剔除公用工程车间。图上的红点集合是该口径下的<b>完整</b>异常集；而前面"能耗突增预警"用的是<b>总能耗</b>的月度环比——不只是阈值不同，是<b>被除的产量不一样</b>：产量同比例上涨的月份，总能耗涨而单耗不动。两个口径在定义上就看不见对方，所以这 <span data-fill="alert-count"></span> 条告警在本区<b>不会</b>有对应的超限日，反过来说本区的超限日也不会出现在告警表里，两者数字本就不该相等，也不该互相检索。
+      </div></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">基线</p>
+      <h2>产量基线：同样产量下，这天该烧多少</h2>
+      <p class="sec-sub">上一节的判据是「比自己的平均值高 2σ」，它有个盲区：产量高的时候多烧一点本来是正常的，却会被记成异常。这一节换成<b>有监督的期望值模型</b>——按分析期内各车间有效的日记录拟合 <code>期望单耗 = a + b/产量 + 季节项</code>，再把<b>实际单耗与期望单耗之差（残差）</b>拿去判异常。模型吸收了产量与季节两部分结构后，残差里剩下的才是真波动；最后再用<b>累积和（CUSUM）</b>换一个角度问：这些偏离是孤立的尖峰，还是一整段没停过的持续偏移。</p>
+    </div>
+
+    <figure class="card card-scope" data-scope-note="全区间口径 · 不随筛选变化" style="margin:0">
+      <figcaption class="card-head">
+        <h3>单耗残差 · 偏离产量基线多少</h3>
+        <p class="card-sub">灰线为每日残差（实际单耗 − 期望单耗），虚线为残差均值，红色虚线为上界 μ<sub>残</sub>+2σ<sub>残</sub>。阴影带就是模型没解释掉的那部分噪声——它比上一节的 μ±2σ 带<b>窄得多</b>，因为产量与季节的贡献已经被拿掉了。少数几天的残差会远低于主体（能耗贴到待机底而产量非零），纵轴因此收窄到 σ 带附近，越界的点夹在上下边缘画成<b>三角</b>并标注天数，不静默丢弃。</p>
+      </figcaption>
+      <div class="seg" id="base-seg"></div>
+      <div class="chart" data-chart="baseline"></div>
+      <div class="card-foot">
+        <span class="card-sub" id="base-cap"></span>
+        <button class="toggle" data-toggle="baseline" aria-expanded="false">表格视图（仅超限点）</button>
+      </div>
+      <div class="table-view" data-table="baseline" hidden></div>
+    </figure>
+
+    <figure class="card" style="margin:14px 0 0">
+      <figcaption class="card-head">
+        <h3>三种判据的对比</h3>
+        <p class="card-sub">同一批数据（样本天数分车间列出），固定阈值法 / 产量基线法 / CUSUM 累积和法各自的检出一览。<b>节假日占比</b>与<b>报警段数</b>是最能说明问题的两列。</p>
+      </figcaption>
+      <div class="table-wrap" id="cmp-table"></div>
+    </figure>
+
+    <figure class="card card-scope" data-scope-note="全区间口径 · 不随筛选变化" style="margin:14px 0 0">
+      <figcaption class="card-head">
+        <h3>累积和控制图 · 偏离是尖峰还是持续</h3>
+        <p class="card-sub">CUSUM 累加每日偏差，判定线取自 Q27 的 <b>h = 9.9σ</b>。灰线为未做季节白化的对照。报警天数反映累积和超过判定线的时间，不能直接视为异常持续时间。</p>
+      </figcaption>
+      <div class="seg" id="cusum-seg"></div>
+      <div class="chart" data-chart="cusum"></div>
+      <div class="card-foot">
+        <span class="card-sub" id="cusum-cap"></span>
+        <button class="toggle" data-toggle="cusum" aria-expanded="false">表格视图（仅报警日）</button>
+      </div>
+      <div class="table-view" data-table="cusum" hidden></div>
+    </figure>
+
+    <div class="stack" style="margin-top:14px">
+      <div class="note warn"><span class="mark"></span><div>
+        <b>节假日与固定阈值</b>　<span data-fill="holiday-comparison"></span>
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>两种方法的重合天数</b>　<span data-fill="method-comparison"></span>
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>残差与原始单耗波动</b>　<span data-fill="noise-comparison"></span>
+      </div></div>
+      <div class="note warn"><span class="mark"></span><div>
+        <b>CUSUM 判定线与样本量</b>　沿用 SQL 给出的判定线，切换分析期会重新计算序列，不会重新标定阈值。样本长度变化时需复核误报风险。
+        <br><span class="card-sub">标定方法见 <code>python tools/calibrate_cusum_h.py</code>。</span>
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>CUSUM 报警方向</b>　<span data-fill="alarm-directions"></span>。报警原因需结合生产日历和现场记录确认。
+      </div></div>
+      <div class="note warn"><span class="mark"></span><div>
+        <b>历史清洗案例</b>　离群记录被直接删除时，车间当日能源品种会缺失，可能产生虚假的能耗骤降。
+        <br>修法只有一行：<code>df.loc[out_mask, "consumption"] = np.nan</code>，把"这个值不可信"交给第 10 步按（车间×能源×月）中位数插补，而不是让整条记录消失。修复后 34 个格子全部回到事实表且被插补<!-- 倍数与占比来自清洗台账, CI 无台账时整句隐去 --><span data-requires-ledgers>（原值是正常水平的 <span data-fill="outlier-mult">—</span> 倍，插补值中位数只有它的 <b data-fill="outlier-impute-pct">—</b>%）</span>，装载行数 18,972 → <b>19,006</b>。
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>缓变漂移的识别边界</b>　短时间内的缓慢漂移可能被日常波动掩盖。没有报警时，仍需结合历史趋势与现场记录判断。
+      </div></div>
+      <div class="note"><span class="mark"></span><div>
+        <b>白化前后的累积和峰值</b>　<span data-fill="white-comparison"></span>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-head">
+      <p class="eyebrow">方法</p>
+      <h2>这份报告是怎么算出来的</h2>
+      <p class="sec-sub">每一个数字都能追溯到一条可重跑的 SQL。</p>
+    </div>
+    <div class="stack">
+      <div class="note"><span class="mark"></span><div>
+        <b>数据管道</b>　<code>generate_data.py</code> 按业务规则生成含 10 类脏数据的原始 CSV → <code>clean_data.py</code> 清洗（别名归一、日期解析、业务键去重、Q3+3×IQR 离群<b>置空</b>、中位数插补、费用重算）→ <code>import_mysql.py</code> 建星型模型并装载 → <code>analysis.sql</code> 出 29 张结果表。
+      </div></div>
+      <!-- 这一段依赖清洗台账(clean_*.csv)。CI 只用基线 Q*.csv 渲染, 台账不在场,
+           计数会整体退化成 0 —— 显示出来就是"清除了 0 条"这种错话。
+           fillProse() 在没有台账时把整块隐掉, 见 data-requires-ledgers。 -->
+      <div class="note" data-requires-ledgers><span class="mark"></span><div>
+        <b>清洗量级</b>　原始 <b data-fill="clean-raw"></b> 条明细，剔除 <b data-fill="clean-dup"></b> 条（全部是业务键重复；离群值不再删行，改为置空后插补），另修正 <b data-fill="clean-fixed-n"></b> 处缺失与错误（插补 <b data-fill="clean-impute"></b>、单价 <b data-fill="clean-price"></b>、费用重算 <b data-fill="clean-recalc"></b> 等），装载 <b data-fill="clean-energy"></b> 条能耗明细、<b data-fill="clean-prod"></b> 条产量记录、<b data-fill="clean-days"></b> 天日历。
+      </div></div>
+      <div class="note warn"><span class="mark"></span><div>
+        <b>口径边界</b>　"综合能耗"用折标煤当量值加总，不做等价值换算；碳排放中压缩空气属二次能源不计入，避免与电力重复；单耗类指标（本报告第 5 节）一律剔除公用工程车间。
+      </div></div>
+    </div>
+  </section>
+
+  <section class="sec" id="recent-evidence" hidden>
+    <div class="sec-head">
+      <p class="eyebrow">最新进展 · 可复现实验</p>
+      <h2>复杂不等于更准：树模型赢下滚动预测</h2>
+      <p class="sec-sub">同一组无泄漏特征、同一批滚动时间窗口下比较季节基线、LightGBM、LSTM 与 Transformer。所有实测状态只使用前一日值，避免把答案提前喂给模型。</p>
+    </div>
+    <div class="evidence-grid">
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>四种模型总体 MAE（越低越好）</h3>
+          <p class="card-sub" id="model-summary">—</p>
+        </figcaption>
+        <div class="metric-bars evidence-viz" id="model-bars"></div>
+      </figure>
+      <figure class="card" style="margin:0">
+        <figcaption class="card-head">
+          <h3>最佳模型在 11 个测试窗口的 MAE</h3>
+          <p class="card-sub">每窗 30 个自然日；训练集随时间扩展。柱高反映不同季节的预测难度。</p>
+        </figcaption>
+        <div class="fold-chart evidence-viz" id="fold-chart" aria-label="滚动窗口误差"></div>
+      </figure>
+    </div>
+
+    <div class="evidence-grid">
+      <article class="card">
+        <div class="card-head">
+          <h3>三引擎同口径，历史修正能贯穿数仓</h3>
+          <p class="card-sub">pandas、MySQL、Spark 对同一车间日结果做逐键核对；迟到修正同时验证 DWD、DWS、ADS 的联动更新与恢复。</p>
+        </div>
+        <div class="evidence-kpis" id="warehouse-kpis"></div>
+        <div class="note"><span class="mark"></span><div id="warehouse-note">—</div></div>
+      </article>
+      <article class="card">
+        <div class="card-head">
+          <h3>智能归因：有证据才回答</h3>
+          <p class="card-sub">离线评测同时覆盖可回答问题和越界问题。找不到设备根因或未知车间证据时，系统明确降级，不编造解释。</p>
+        </div>
+        <div class="evidence-kpis" id="attribution-kpis"></div>
+        <div class="note warn"><span class="mark"></span><div><b>能力边界：</b>当前是证据守卫与检索回归，不把它包装成已经产品化的聊天机器人；告警提前量也因缺少真实事件标签保持 N/A。</div></div>
+      </article>
+    </div>
+  </section>
+
+</div>
+
+<!-- ============================================================================
+     大屏视图 (驾驶舱) —— 与上面的长文报告共用 window.REPORT 与同一个筛选引擎。
+     放在 .page 之外有两层原因: 一是 .dash-mode 用 display 切换两个视图, 二者不能
+     互相嵌套; 二是 renderAll() 会把 [data-chart] 宿主清空重画, 大屏的图表宿主
+     必须与正文的分开, 否则切一次视图就串一次图。
+     ========================================================================== -->
+<div class="dashboard" id="dashboard" hidden>
+  <div class="dash-head">
+    <div>
+      <h2 class="dash-title">全厂能耗数据大屏</h2>
+      <p class="dash-sub" id="dash-sub">—</p>
+    </div>
+    <p class="dash-note">随筛选联动 · 口径全厂· 与报告 KPI 同源</p>
+  </div>
+
+  <div class="dash-kpis" id="dash-kpis"></div>
+
+  <div class="dash-grid">
+    <figure class="dcard span8">
+      <figcaption class="dcard-head">
+        <h3>月度综合能耗</h3>
+        <p class="dcard-sub">柱为当月折标煤。环比单独一张图 —— 能耗与环比量纲不同，叠在一个坐标系里会读出一个不存在的相关性。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dmonth"></div>
+      <div class="dlegend" id="dlg-month"></div>
+    </figure>
+
+    <figure class="dcard span4">
+      <figcaption class="dcard-head">
+        <h3>月度环比</h3>
+        <p class="dcard-sub">相对相邻上月的变化。月长与首尾月份的覆盖天数会影响结果。没有上月数据或上月为零时不计算。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dmom"></div>
+      <div class="dlegend" id="dlg-mom"></div>
+    </figure>
+
+    <figure class="dcard span5">
+      <figcaption class="dcard-head">
+        <h3>能源品种结构</h3>
+        <p class="dcard-sub">折标煤占比，含公用工程。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dstack"></div>
+      <div class="dlegend" id="dlg-stack"></div>
+    </figure>
+
+    <figure class="dcard span7">
+      <figcaption class="dcard-head">
+        <h3>车间能耗排行</h3>
+        <p class="dcard-sub">条形为综合能耗，点为碳排强度（tCO₂/tce）。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dws"></div>
+    </figure>
+
+    <figure class="dcard span6">
+      <figcaption class="dcard-head">
+        <h3>能源品种 × 车间热力图</h3>
+        <p class="dcard-sub">行为能源品种、列为车间，格值单位为 <b>tce</b>，颜色越深用能越多。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dheat"></div>
+    </figure>
+
+    <figure class="dcard span6">
+      <figcaption class="dcard-head">
+        <h3>全厂日度能耗与 7 日移动平均</h3>
+        <p class="dcard-sub">浅色折线为每日实测，深色为 7 日移动平均 —— 平滑掉的正是节假日与周末的日历波动。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="ddaily"></div>
+      <div class="dlegend" id="dlg-daily"></div>
+    </figure>
+
+    <figure class="dcard span12">
+      <figcaption class="dcard-head">
+        <h3>能源费用帕累托</h3>
+        <p class="dcard-sub">柱为费用占比，折线为累计占比；拐点即优先管控品种。</p>
+      </figcaption>
+      <div class="dchart" data-dchart="dpareto"></div>
+      <div class="dlegend" id="dlg-pareto"></div>
+    </figure>
+  </div>
+</div>
+
+<section class="ops-console" id="ops-console" hidden aria-label="智能诊断操作台">
+  <div class="ops-head">
+    <h2 class="ops-title">智能诊断操作台</h2>
+    <p class="ops-note">异常核查 · 证据问答 · 处置反馈</p>
+  </div>
+  <div class="dash-ops" id="dash-ops">
+    <div class="dash-ops-head">
+      <h3>诊断处置</h3>
+      <div class="dash-ops-actions">
+        <a id="dash-ops-reload" href="#dash-ops">刷新</a>
+        <a id="dash-ops-open" href="http://127.0.0.1:8010/diagnostics" target="_blank" rel="noopener">独立窗口 ↗</a>
+      </div>
+    </div>
+    <iframe class="dash-ops-frame" id="dash-ops-frame" title="智能诊断工作台" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+    <div class="dash-ops-fallback" id="dash-ops-fallback" hidden role="status"></div>
+  </div>
+</section>
+
+<script>
+// 数据占位符: make_report.py 把 __DATA__ 标记到 __END__ 标记之间的内容整体替换成 JSON。
+// 模板本身保持可解析(此处的值是 null), 直接双击打开不会因语法错误导致整页脚本失效。
+window.REPORT = /*__DATA__*/null/*__END__*/;
+/*__SEMANTIC_ENGINE__*/
+</script>
+<script>
+(function(){
+"use strict";
+var D = window.REPORT;
+var NS = "http://www.w3.org/2000/svg";
+
+/* ============================================================================
+   筛选引擎 (#14 动态筛选)
+
+   数据来源是两份**可加量**明细(make_report.py 导出):
+     D.ws_daily     (日 × 车间)          -> KPI 总量 / 日型对比
+     D.energy_daily (日 × 车间 × 能源)   -> 能源结构 / 车间排名 / 月度趋势
+
+   三条硬约束(照抄 make_report.py 里那段注释, 违反任何一条数字就会错):
+     1. tce/费用/碳排必须**同一行**带出。全厂"费用/能耗"的月际比值在
+        3214~3658 之间摆动 13.8%, 不是常数 —— 取一个均值再乘系数会算歪。
+     2. 全厂口径(含 W07 公用工程), 与 Q01/Q03/Q04/Q05/Q14 一致。
+        所以不加筛选时 sum(tce) 必须逐位等于 D.totals.tce。
+     3. 前端只做加法和除法, 占比 = 分项/合计, 比值自然对。
+
+   读法: 各 drawX/TABLES 原先是直接读 D 的顶层字段(energy_mix/workshops/monthly...),
+   这里改成读 VIEW —— 筛选后由 rebuildView() 用聚合结果覆写那几个字段。
+   不加筛选时 VIEW 就是 D 本身(见 initFilter 末尾), 所以默认渲染路径一字未变。
+   ========================================================================== */
+var VIEW = D;
+var FILTER = {
+  preset: "all",          // all | 12m | 6m | custom
+  from: "", to: "",       // YYYY-MM-DD, 生效区间
+  ws: null,               // null = 全部; 否则是 Set(车间编码)
+  day: null               // null = 全部; 否则是 Set(工作日/周末/节假日)
+};
+
+function isFiltered(){
+  return FILTER.preset !== "all"
+      || (FILTER.ws !== null && FILTER.ws.size !== Object.keys(D.ws_meta).length)
+      || (FILTER.day !== null && FILTER.day.size !== 3);
+}
+function wsMatch(code){
+  return FILTER.ws === null ? true : FILTER.ws.has(code);
+}
+function dayMatch(d){
+  return FILTER.day === null ? true : FILTER.day.has(d);
+}
+function dateMatch(d){
+  return (!FILTER.from || d >= FILTER.from) && (!FILTER.to || d <= FILTER.to);
+}
+
+function semanticSelection(){
+  var rows = D.ws_daily.filter(function(r){ return wsMatch(r.code) && dateMatch(r.d) && dayMatch(r.day); });
+  return window.EnergySemantic.evaluate(window.ENERGY_SEMANTIC_CONTRACT, rows, D.ws_meta);
+}
+
+/* 聚合: 每加一个维度就多一个循环, 不建索引 —— 19,006 行在浏览器里是毫秒级,
+   建一张 (日期×车间×能源) 的哈希表反而更慢也更占内存。 */
+function aggAll(){
+  var e = D.energy_daily, w = D.ws_daily;
+  var byEnergy = {}, byWs = {}, byMonth = {}, byDay = {};
+  var K = {tce:0, cost:0, co2:0, qty:0, days:0};
+
+  // 日型筛选要**同时**作用到能耗立方体上, 否则 KPI(走 ws_daily) 与
+  // 结构卡(走立方体)会在同一个筛选状态下给出两个总数 —— 这份报告的立身之本
+  // 就是"每个数都能对上", 所以先标出被日型排除的 (车间,日) 对。
+  // 只在真的筛了日型时才建这张集合, 免得给最常见的情形(不筛日型)白付一次哈希。
+  var skip = null;
+  if (FILTER.day !== null && FILTER.day.size !== 3){
+    skip = {};
+    for (var a = 0; a < w.length; a++){
+      if (!dayMatch(w[a].day)) skip[w[a].code + "|" + w[a].d] = 1;
+    }
+  }
+
+  for (var i = 0; i < e.length; i++){
+    var r = e[i];
+    if (!wsMatch(r.code) || !dateMatch(r.d)) continue;
+    if (skip !== null && skip[r.code + "|" + r.d]) continue;
+    var t = byEnergy[r.e] || (byEnergy[r.e] = {qty:0, tce:0, cost:0, co2:0});
+    t.qty += r.qty; t.tce += r.tce; t.cost += r.cost; t.co2 += r.co2;
+    var s = byWs[r.code] || (byWs[r.code] = {tce:0, cost:0, co2:0});
+    s.tce += r.tce; s.cost += r.cost; s.co2 += r.co2;
+    var ym = r.d.slice(0, 7);
+    var m = byMonth[ym] || (byMonth[ym] = {tce:0, cost:0, co2:0});
+    m.tce += r.tce; m.cost += r.cost; m.co2 += r.co2;
+  }
+
+  // 天数按**去重日期**计, 不能按行数累加 —— ws_daily 的粒度是 (车间×日), 一行
+  // 累加会把 8 个车间乘进去(近 6 月会报 1,480 天, 实际只有 185 天)。KPI 里那个
+  // 天数要和报告正文、日均分母是同一个值, 所以在这里集合去重。
+  var daySeen = {};
+  for (var j = 0; j < w.length; j++){
+    var q = w[j];
+    if (!wsMatch(q.code) || !dateMatch(q.d) || !dayMatch(q.day)) continue;
+    // Q28 是车间日。各日型的日均值也要用选中的自然日去重，不能除以车间日数。
+    var dt = byDay[q.day] || (byDay[q.day] = {days:0, tce:0, cost:0, co2:0});
+    if (!daySeen[q.d]) dt.days += 1;
+    dt.tce += q.tce; dt.cost += q.cost; dt.co2 += q.co2;
+    K.tce += q.tce; K.cost += q.cost; K.co2 += q.co2; K.qty += q.qty;
+    daySeen[q.d] = 1;
+  }
+  K.days = 0;
+  for (var dd in daySeen) K.days += 1;
+  var metrics = semanticSelection();
+  K.tce = metrics.total_energy_tce.value === null ? 0 : metrics.total_energy_tce.value;
+  K.cost = metrics.total_cost_yuan.value === null ? 0 : metrics.total_cost_yuan.value;
+  K.co2 = metrics.total_carbon_tco2.value === null ? 0 : metrics.total_carbon_tco2.value;
+  K.tce_ex = metrics.net_energy_tce.value;
+  return {byEnergy:byEnergy, byWs:byWs, byMonth:byMonth, byDay:byDay, K:K};
+}
+
+/* 把聚合结果写成 D 顶层字段的同构替身, 让既有的 drawX/TABLES 一字不改地复用。 */
+function rebuildView(A){
+  if (!isFiltered()) return D;
+  var mixTotal = 0, wsTotal = 0;
+  var mixCost = 0, wsCost = 0;
+  for (var ek in A.byEnergy) mixCost += A.byEnergy[ek].cost;
+  for (var wk in A.byWs) wsCost += A.byWs[wk].cost;
+  for (var k in A.byEnergy) mixTotal += A.byEnergy[k].tce;
+  for (var c in A.byWs) wsTotal += A.byWs[c].tce;
+
+  var energy_mix = [];
+  for (var code in A.byEnergy){
+    var v = A.byEnergy[code], m = D.en_meta[code] || {name:code, unit:""};
+    energy_mix.push({name:m.name, unit:m.unit, qty:v.qty, tce:v.tce,
+      tce_pct: mixTotal ? v.tce / mixTotal * 100 : 0,
+      cost:v.cost, cost_pct: window.EnergySemantic.share(v.cost, mixCost), co2:v.co2,
+      price: v.qty ? v.cost / v.qty : 0});
+  }
+  energy_mix.sort(function(a, b){ return b.tce - a.tce; });
+
+  var workshops = [];
+  for (var wc in A.byWs){
+    var sv = A.byWs[wc], wm = D.ws_meta[wc] || {name:wc, proc:""};
+    workshops.push({code:wc, name:wm.name, process:wm.proc, tce:sv.tce,
+      tce_pct: wsTotal ? sv.tce / wsTotal * 100 : 0, cost:sv.cost,
+      cost_pct: window.EnergySemantic.share(sv.cost, wsCost), co2:sv.co2,
+      utility: wm.proc === "公用工程"});
+  }
+  workshops.sort(function(a, b){ return b.tce - a.tce; });
+
+  var monthly = Object.keys(A.byMonth).sort().map(function(ym){
+    return {ym:ym, tce:A.byMonth[ym].tce, cost:A.byMonth[ym].cost,
+            co2:A.byMonth[ym].co2, mom:null,
+            ci: A.byMonth[ym].tce ? A.byMonth[ym].co2 / A.byMonth[ym].tce : null};
+  });
+  // 环比在筛选后重算: 只有当上一个月也在区间内时才有意义, 否则留 null(显示 "—")
+  for (var i = 0; i < monthly.length; i++){
+    if (i > 0 && monthly[i-1].tce > 0){
+      monthly[i].mom = (monthly[i].tce - monthly[i-1].tce) / monthly[i-1].tce * 100;
+    }
+  }
+  // 首月若区间从中间开始, 它的"上月"没被包含 —— 不编一个假的环比, 留 null
+
+  var ORDER = {"工作日":0, "周末":1, "节假日":2};
+  var daytype = Object.keys(A.byDay).sort(function(a, b){
+    return ORDER[a] - ORDER[b];
+  }).map(function(nm){
+    var v = A.byDay[nm], n = v.days;
+    return {name:nm, days:n, tce:v.tce / n, cost:v.cost / n, co2:v.co2 / n};
+  });
+
+  VIEW = Object.create(D);          // 原型指向 D: 没覆写的字段(unit_series 等)照常取到
+  var K = A.K;
+  VIEW.totals = {days:K.days, tce:K.tce, cost:K.cost, co2:K.co2,
+                 tce_ex:K.tce_ex,
+                 filtered:true};
+  VIEW.energy_mix = energy_mix;
+  VIEW.workshops = workshops;
+  VIEW.monthly = monthly;
+  VIEW.daytype = daytype;
+  VIEW.filterNote = FILTER.note;        // 筛选栏右端那行小字
+  VIEW.isFiltered = true;
+  return VIEW;
+}
+
+document.documentElement.lang = "zh-CN";
+
+/* ---------------- helpers ---------------- */
+function mk(tag, attrs, parent){
+  var n = document.createElementNS(NS, tag);
+  if (attrs) for (var k in attrs){
+    if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
+  }
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function tx(parent, x, y, s, cls, anchor){
+  var t = mk("text", {x:x, y:y, class:cls||"c-label", "text-anchor":anchor||"start"}, parent);
+  t.textContent = s;
+  return t;
+}
+function num(v, d){
+  d = (d === undefined) ? 0 : d;
+  return Number(v).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+}
+function pct(v, d){ d = (d === undefined) ? 1 : d; return (v>0?"+":"") + Number(v).toFixed(d) + "%"; }
+function optionalValue(v, d){ return Number.isFinite(v) ? v.toFixed(d) : "—"; }
+function changeLabel(v, d=2){ return Number.isFinite(v) ? v.toFixed(d) + "%" : "—"; }
+function niceStep(span, count){
+  var raw = span / (count || 3);
+  var mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  var nrm = raw / mag;
+  return mag * (nrm <= 1 ? 1 : nrm <= 2 ? 2 : nrm <= 2.5 ? 2.5 : nrm <= 5 ? 5 : 10);
+}
+function ticks(max, count){
+  if (!(max > 0) || !Number.isFinite(max)) max = 1;
+  var step = niceStep(max || 1, count || 4);
+  var top = Math.ceil(max / step) * step;
+  var out = [];
+  for (var v = 0; v <= top + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return {list:out, top:top, step:step};
+}
+function rangeTicks(lo, hi, count){
+  var step = niceStep((hi - lo) || 1, count || 3);
+  var out = [];
+  for (var v = Math.floor(lo / step) * step; v <= hi + 1e-9; v += step){
+    out.push(Math.round(v * 1e6) / 1e6);
+  }
+  return {list:out, step:step};
+}
+function cssv(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function tokens(){
+  return {
+    surface: cssv("--surface"), grid: cssv("--grid"), axis: cssv("--axis"),
+    m1: cssv("--mark-1"), m2: cssv("--mark-2"), m3: cssv("--mark-3"), dim: cssv("--mark-dim"),
+    // 超限点要用语义正确的红, 不能借用 m2(橙) —— 那个颜色在这份报告里已经表示"费用"
+    good: cssv("--good"), critical: cssv("--critical")
+  };
+}
+
+/* ---------------- tooltip ---------------- */
+function tipEl(host){
+  var t = host.querySelector(".tip");
+  if (!t){ t = document.createElement("div"); t.className = "tip"; host.appendChild(t); }
+  return t;
+}
+function showTip(host, x, y, html){
+  var t = tipEl(host);
+  t.innerHTML = html;
+  t.style.opacity = "1";
+  var w = t.offsetWidth, h = t.offsetHeight, W = host.clientWidth;
+  var left = x + 14;
+  if (left + w > W - 2) left = x - w - 14;
+  if (left < 2) left = 2;
+  t.style.left = left + "px";
+  t.style.top = Math.max(2, y - h / 2) + "px";
+}
+function hideTip(host){
+  var t = host.querySelector(".tip");
+  if (t) t.style.opacity = "0";
+}
+
+/* ================= chart: 能源品种双口径 ================= */
+function drawMix(host, W, T, narrow){
+  var rows = VIEW.energy_mix;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
+  var nameW = narrow ? 74 : 96;
+  var padR = narrow ? 46 : 56;
+  var padT = 26, axisH = 26;
+  var rowH = narrow ? 46 : 50;
+  var H = padT + rows.length * rowH + axisH;
+  var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
+  var maxV = Math.max.apply(null, rows.map(function(r){ return Math.max(r.tce_pct, r.cost_pct); }));
+  var sc = ticks(maxV, 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"能源品种折标煤占比与费用占比对比"});
+  host.appendChild(svg);
+
+  // 网格与刻度
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
+  sc.list.forEach(function(v){
+    tx(svg, x(v), padT - 11, num(v) + "%", "c-label", "middle");
+  });
+
+  var barH = Math.min(11, rowH * 0.28);
+  var gap = 2;
+
+  rows.forEach(function(r, i){
+    var bandY = padT + i * rowH;
+    var midY = bandY + rowH / 2;
+    var g1 = midY - gap / 2 - barH;
+    var g2 = midY + gap / 2;
+
+    tx(svg, 0, midY - 1, r.name, "c-name");
+    tx(svg, 0, midY + 12, r.unit, "c-note");
+
+    [[r.tce_pct, T.m1, g1], [r.cost_pct, T.m2, g2]].forEach(function(p){
+      var v = p[0], col = p[1], y = p[2];
+      if (v <= 0){ return; }
+      var w = Math.max(2, x(v) - plotX);
+      var rad = Math.min(4, w / 2);
+      mk("path", {
+        d:"M"+plotX+","+y+" h"+(w-rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+
+          " v"+(barH-2*rad)+" a"+rad+","+rad+" 0 0 1 "+(-rad)+","+rad+" h"+(-(w-rad))+" z",
+        fill:col
+      }, svg);
+      tx(svg, plotX + w + 7, y + barH - 1.5, v.toFixed(2) + "%", "c-value");
+    });
+  });
+
+  // 命中区 + tooltip
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var y = padT + i * rowH;
+    var rect = mk("rect", {x:0, y:y, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "（" + r.unit + "）</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>折标煤占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>费用占比</span><span>' + r.cost_pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>差（费用−折标煤）</span><span>' + (r.cost_pct - r.tce_pct).toFixed(2) + " pp</span></div>" +
+        '<div class="tip-r"><span>折标煤</span><span>' + num(r.tce, 2) + " tce</span></div>" +
+        '<div class="tip-r"><span>费用</span><span>¥' + num(r.cost, 0) + "</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ================= chart: 车间排名（重点式） ================= */
+function drawWorkshops(host, W, T, narrow){
+  var rows = VIEW.workshops;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
+  var nameW = narrow ? 84 : 104;
+  var padR = narrow ? 80 : 100;
+  var padT = 24, axisH = 26;
+  var rowH = narrow ? 33 : 36;
+  var H = padT + rows.length * rowH + axisH;
+  var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
+  var sc = ticks(Math.max.apply(null, rows.map(function(r){ return r.tce; })), 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"各车间综合能耗排名"});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
+  sc.list.forEach(function(v){ tx(svg, x(v), padT - 10, num(v), "c-label", "middle"); });
+
+  var barH = 13;
+  rows.forEach(function(r, i){
+    var midY = padT + i * rowH + rowH / 2;
+    var y = midY - barH / 2;
+    var col = r.utility ? T.m1 : T.dim;
+    var w = Math.max(2, x(r.tce) - plotX);
+    var rad = Math.min(4, w / 2);
+    tx(svg, 0, midY + 4, r.name, r.utility ? "c-name hot" : "c-name");
+    mk("path", {
+      d:"M"+plotX+","+y+" h"+(w-rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+
+        " v"+(barH-2*rad)+" a"+rad+","+rad+" 0 0 1 "+(-rad)+","+rad+" h"+(-(w-rad))+" z",
+      fill:col
+    }, svg);
+    tx(svg, plotX + w + 7, midY + 4, num(r.tce, 0) + " tce", "c-value");
+  });
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var y = padT + i * rowH;
+    var rect = mk("rect", {x:0, y:y, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "（" + r.process + "）</span>" +
+        '<div class="tip-r"><span>综合能耗</span><span>' + num(r.tce, 2) + " tce</span></div>" +
+        '<div class="tip-r"><span>能耗占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>能源费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
+        '<div class="tip-r"><span>碳排放</span><span>' + num(r.co2, 2) + " tCO₂</span></div>" +
+        (r.utility ? '<div class="tip-r"><span>口径</span><span>公用工程·重复计入</span></div>' : ""));
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ================= 折线图通用 ================= */
+function drawLine(host, W, T, opt){
+  var rows = opt.rows, color = opt.color, label = opt.label;
+  if (!rows.length){ host.textContent = "所选区间没有可用的" + label + "数据"; return; }
+  var narrow = W < 460;
+  var padL = narrow ? 44 : 54, padR = narrow ? 46 : 62, padT = 22, padB = 30;
+  var H = opt.height || 248;
+  var plotW = Math.max(60, W - padL - padR);
+  var plotH = H - padT - padB;
+  var vals = rows.map(function(r){ return r.v; });
+  var sc = ticks(Math.max.apply(null, vals), 3);
+  var x = function(i){ return padL + (rows.length === 1 ? plotW/2 : i / (rows.length - 1) * plotW); };
+  var y = function(v){ return padT + plotH - v / sc.top * plotH; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img", "aria-label":label});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    mk("line", {x1:padL, y1:y(v), x2:padL+plotW, y2:y(v), class: v===0 ? "c-axis" : "c-grid"}, svg);
+    tx(svg, padL - 9, y(v) + 3.5, opt.tickFmt ? opt.tickFmt(v) : num(v), "c-label", "end");
+  });
+
+  // 刻度密度跟着宽度走, 并保证末位刻度一定出现、且不与前一个挤在一起
+  var last = rows.length - 1;
+  var minGap = 50;
+  var step = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(plotW / minGap))));
+  var idxs = [];
+  for (var ii = 0; ii < rows.length; ii++) if (ii % step === 0) idxs.push(ii);
+  if (idxs[idxs.length - 1] !== last) idxs.push(last);
+  idxs = idxs.filter(function(i){ return i === last || Math.abs(x(i) - x(last)) >= minGap; });
+  idxs.forEach(function(i){ tx(svg, x(i), H - padB + 17, rows[i].k, "c-label", "middle"); });
+
+  var area = "M" + x(0) + "," + y(0);
+  rows.forEach(function(r, i){ area += " L" + x(i) + "," + y(r.v); });
+  area += " L" + x(rows.length-1) + "," + (padT + plotH) + " L" + x(0) + "," + (padT + plotH) + " Z";
+  mk("path", {d:area, fill:color, "fill-opacity":0.10, stroke:"none"}, svg);
+
+  var d = "";
+  rows.forEach(function(r, i){ d += (i ? " L" : "M") + x(i) + "," + y(r.v); });
+  mk("path", {d:d, fill:"none", stroke:color, "stroke-width":2,
+              "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+
+  var li = rows.length - 1;
+  mk("circle", {cx:x(li), cy:y(rows[li].v), r:4.5, fill:color,
+                stroke:T.surface, "stroke-width":2}, svg);
+  tx(svg, x(li) + 9, y(rows[li].v) + 4, opt.endFmt ? opt.endFmt(rows[li].v) : num(rows[li].v, 0), "c-value");
+
+  // 极值直接标注
+  var mi = 0;
+  vals.forEach(function(v, i){ if (v > vals[mi]) mi = i; });
+  if (mi !== li){
+    mk("circle", {cx:x(mi), cy:y(vals[mi]), r:3.5, fill:color, stroke:T.surface, "stroke-width":2}, svg);
+    tx(svg, x(mi), y(vals[mi]) - 10, opt.endFmt ? opt.endFmt(vals[mi]) : num(vals[mi], 0),
+       "c-value", mi > rows.length * 0.6 ? "end" : "middle");
+  }
+
+  // 十字准星
+  var hair = mk("line", {x1:0, y1:padT, x2:0, y2:padT+plotH, class:"c-hair", opacity:0}, svg);
+  var dot = mk("circle", {cx:0, cy:0, r:4.5, fill:color, stroke:T.surface, "stroke-width":2, opacity:0}, svg);
+  var capture = mk("rect", {x:padL, y:padT, width:plotW, height:plotH, class:"c-hit"}, svg);
+
+  capture.addEventListener("mousemove", function(ev){
+    var b = host.getBoundingClientRect();
+    var mx = ev.clientX - b.left;
+    var i = Math.round((mx - padL) / (plotW || 1) * (rows.length - 1));
+    i = Math.max(0, Math.min(rows.length - 1, i));
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("opacity", 1);
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(rows[i].v)); dot.setAttribute("opacity", 1);
+    showTip(host, x(i), y(rows[i].v), opt.tip(rows[i]));
+  });
+  capture.addEventListener("mouseleave", function(){
+    hideTip(host); hair.setAttribute("opacity", 0); dot.setAttribute("opacity", 0);
+  });
+}
+
+/* ================= chart: 单耗 2σ 异常检测 ================= */
+// 每个车间一张图: 每日单耗曲线 + 该车间自身的 μ ± 2σ 带, 超出上界的点标红。
+// σ 与 μ 都是 SQL 里按车间算的(Q24), 前端不重复实现阈值逻辑。
+var anomSel = 0;   // 当前选中车间在 D.unit_series 里的下标
+
+function drawAnomaly(host, W, T, narrow){
+  var gs = D.unit_series;
+  if (!gs || !gs.length){ host.textContent = "分析期内的有效记录不足以计算控制带"; return; }
+  if (anomSel >= gs.length) anomSel = 0;
+  var g = gs[anomSel], pts = g.points;
+
+  var padL = narrow ? 44 : 58, padR = narrow ? 40 : 54, padT = 22, padB = 30;
+  var H = narrow ? 230 : 268;
+  var plotW = Math.max(60, W - padL - padR);
+  var plotH = H - padT - padB;
+
+  // 纵轴不以 0 为基准(单耗离 0 很远, 从 0 起画会把 σ 带压成一条线), 用 rangeTicks。
+  // 下界要和 σ 带一样夹到 0: 4 个车间的 μ-2σ < 0, 若轴跟着画到负数,
+  // 带子会悬在轴上方的空白里, 而那段轴还标着不可能出现的负单耗。
+  var up = g.mu + 2 * g.sd, dn = Math.max(0, g.mu - 2 * g.sd);
+  var lo = Math.max(0, Math.min.apply(null, pts.map(function(p){ return p.ue; })));
+  var hi = Math.max.apply(null, pts.map(function(p){ return p.ue; }));
+  lo = Math.max(0, Math.min(lo, dn));
+  hi = Math.max(hi, up);
+  var span = (hi - lo) || 1;
+  lo -= span * 0.06; hi += span * 0.06;
+  var sc = rangeTicks(lo, hi, 4);
+
+  var x = function(i){ return padL + (pts.length === 1 ? plotW / 2 : i / (pts.length - 1) * plotW); };
+  var y = function(v){ return padT + plotH - (v - lo) / (hi - lo) * plotH; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":g.name + " 单位产品能耗与 ±2σ 控制带"});
+  host.appendChild(svg);
+
+  // ---- ±2σ 带: 先画在底层, 曲线和点压在上面 ----
+  mk("rect", {x:padL, y:y(up), width:plotW, height:Math.max(0, y(dn) - y(up)),
+              fill:T.m1, "fill-opacity":0.10, stroke:"none"}, svg);
+
+  sc.list.forEach(function(v){
+    if (v < lo || v > hi) return;
+    mk("line", {x1:padL, y1:y(v), x2:padL + plotW, y2:y(v), class:"c-grid"}, svg);
+    tx(svg, padL - 9, y(v) + 3.5, v.toFixed(g.mu < 1 ? 3 : 1), "c-label", "end");
+  });
+
+  // ---- 均值线与 ±2σ 上下界: 虚线, 不抢曲线的视觉权重 ----
+  // 下界被夹到 0 时, 它在图上就是坐标轴本身, 不必再画一条压在轴上的虚线
+  var refs = [[g.mu, T.axis, "4 4", 1]];
+  refs.push([up, T.critical, "5 4", 0.55]);
+  if (dn > 0) refs.push([dn, T.critical, "5 4", 0.55]);
+  refs.forEach(function(r){
+    mk("line", {x1:padL, y1:y(r[0]), x2:padL + plotW, y2:y(r[0]),
+                stroke:r[1], "stroke-width":1,
+                "stroke-dasharray":r[2], "stroke-opacity":r[3]}, svg);
+  });
+
+  // ---- x 轴刻度抽稀: 日点密集时必须抽, 否则标签糊成一片 ----
+  var last = pts.length - 1, minGap = 50;
+  var step = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(plotW / minGap))));
+  var idxs = [];
+  for (var ii = 0; ii < pts.length; ii++) if (ii % step === 0) idxs.push(ii);
+  if (idxs[idxs.length - 1] !== last) idxs.push(last);
+  idxs = idxs.filter(function(i){ return i === last || Math.abs(x(i) - x(last)) >= minGap; });
+  idxs.forEach(function(i){ tx(svg, x(i), H - padB + 17, pts[i].d.slice(2, 7), "c-label", "middle"); });
+
+  // ---- 曲线 ----
+  var d = "";
+  pts.forEach(function(p, i){ d += (i ? " L" : "M") + x(i) + "," + y(p.ue); });
+  mk("path", {d:d, fill:"none", stroke:T.m1, "stroke-width":1.4,
+              "stroke-opacity":0.75, "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+
+  // ---- 超限点: 语义红 + 一圈 surface 描边, 保证压在曲线上也看得见 ----
+  var hovered = mk("circle", {cx:0, cy:0, r:5, fill:"none", stroke:T.critical,
+                              "stroke-width":2, opacity:0}, svg);
+  pts.forEach(function(p, i){
+    if (!p.out) return;
+    mk("circle", {cx:x(i), cy:y(p.ue), r:2.8, fill:T.critical,
+                  stroke:T.surface, "stroke-width":1.2}, svg);
+  });
+
+  // ---- 十字准星: 照抄 drawLine 的 hair/dot/capture 三件套 ----
+  var hair = mk("line", {x1:0, y1:padT, x2:0, y2:padT + plotH, class:"c-hair", opacity:0}, svg);
+  var dot = mk("circle", {cx:0, cy:0, r:4, fill:T.m1, stroke:T.surface, "stroke-width":2, opacity:0}, svg);
+  var capture = mk("rect", {x:padL, y:padT, width:plotW, height:plotH, class:"c-hit"}, svg);
+
+  capture.addEventListener("mousemove", function(ev){
+    var b = host.getBoundingClientRect();
+    var mx = ev.clientX - b.left;
+    var i = Math.round((mx - padL) / (plotW || 1) * (pts.length - 1));
+    i = Math.max(0, Math.min(pts.length - 1, i));
+    var p = pts[i];
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("opacity", 1);
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.ue)); dot.setAttribute("opacity", 1);
+    hovered.setAttribute("cx", x(i)); hovered.setAttribute("cy", y(p.ue));
+    hovered.setAttribute("opacity", p.out ? 0.9 : 0);
+    showTip(host, x(i), y(p.ue),
+      '<span class="tip-t">' + p.d + "</span>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.m1 + '"></i>单位产品能耗</span><span>' + p.ue.toFixed(g.mu < 1 ? 4 : 2) + " kgce</span></div>" +
+      '<div class="tip-r"><span>车间均值 μ</span><span>' + g.mu.toFixed(g.mu < 1 ? 4 : 2) + "</span></div>" +
+      '<div class="tip-r"><span>标准差 σ</span><span>' + g.sd.toFixed(g.mu < 1 ? 4 : 2) + "</span></div>" +
+      '<div class="tip-r"><span>Z 值</span><span>' + p.z.toFixed(2) + "</span></div>" +
+      '<div class="tip-r"><span>产量</span><span>' + num(p.qty, 2) + "</span></div>" +
+      '<div class="tip-r"><span>是否超限</span><span style="color:' + (p.out ? T.critical : "inherit") + '">' +
+        (p.out ? "超限 &gt; μ+2σ" : "正常") + "</span></div>");
+  });
+  capture.addEventListener("mouseleave", function(){
+    hideTip(host); hair.setAttribute("opacity", 0);
+    dot.setAttribute("opacity", 0); hovered.setAttribute("opacity", 0);
+  });
+}
+
+/* ================= chart: 产量基线残差控制图 ================= */
+// 与 drawAnomaly 同构, 但纵轴画的是残差(实际单耗 − 期望单耗)而不是单耗本身:
+// 产量与季节的贡献被模型拿掉后, 曲线应当围绕 0 波动。
+// 残差均值/标准差同样在 SQL(Q25) 里按车间算好, 前端不重复实现阈值逻辑。
+var baseSel = 0;
+
+function drawBaseline(host, W, T, narrow){
+  var gs = D.baseline;
+  if (!gs || !gs.length){ host.textContent = "分析期内的有效记录不足以拟合产量基线"; return; }
+  if (baseSel >= gs.length) baseSel = 0;
+  var g = gs[baseSel], pts = g.points;
+
+  var padL = narrow ? 46 : 60, padR = narrow ? 40 : 54, padT = 22, padB = 30;
+  var H = narrow ? 230 : 268;
+  var plotW = Math.max(60, W - padL - padR);
+  var plotH = H - padT - padB;
+
+  // 残差可正可负, 纵轴必须跨过 0 —— 与单耗图不同, 这里 0 是有意义的基准线。
+  var up = g.mu_r + 2 * g.sd_r, dn = g.mu_r - 2 * g.sd_r;
+  var vals = pts.map(function(p){ return p.res; });
+  var lo = Math.min(Math.min.apply(null, vals), dn, 0);
+  var hi = Math.max(Math.max.apply(null, vals), up, 0);
+  var span = (hi - lo) || 1;
+  lo -= span * 0.06; hi += span * 0.06;
+
+  // 少数几天的残差会远离主体(实际能耗贴近待机底、而产量非零, 实际远低于期望),
+  // 若让它们决定轴范围, ±2σ 带会被压成一条纸带, 中间上千个点全挤在一起。
+  // 与单耗图"下界夹到 0"同理: 把轴收到"含整条 σ 带再加一点余量"的范围,
+  // 越界的点夹到边缘画成三角, 并用角标说明有几个点被截断 —— 不静默丢数据。
+  var band = Math.max(Math.abs(up), Math.abs(dn), g.sd_r * 2) * 1.25;
+  var clipHi = Math.min(hi, band), clipLo = Math.max(lo, -band);
+  if (clipHi <= clipLo){ clipHi = hi; clipLo = lo; }
+  var nClipHi = vals.filter(function(v){ return v > clipHi; }).length;
+  var nClipLo = vals.filter(function(v){ return v < clipLo; }).length;
+  lo = clipLo; hi = clipHi;
+  var sc = rangeTicks(lo, hi, 4);
+
+  var x = function(i){ return padL + (pts.length === 1 ? plotW / 2 : i / (pts.length - 1) * plotW); };
+  // 纵值先夹进轴范围再换算坐标 —— 越界的点因此落在上下边缘, 由三角形标记点出
+  var y = function(v){
+    var cv = Math.max(lo, Math.min(hi, v));
+    return padT + plotH - (cv - lo) / (hi - lo) * plotH;
+  };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":g.name + " 单耗残差与 ±2σ 控制带"});
+  host.appendChild(svg);
+
+  // ---- ±2σ 残差带 ----
+  mk("rect", {x:padL, y:y(up), width:plotW, height:Math.max(0, y(dn) - y(up)),
+              fill:T.m1, "fill-opacity":0.10, stroke:"none"}, svg);
+
+  sc.list.forEach(function(v){
+    if (v < lo || v > hi) return;
+    mk("line", {x1:padL, y1:y(v), x2:padL + plotW, y2:y(v), class:"c-grid"}, svg);
+    tx(svg, padL - 9, y(v) + 3.5, v.toFixed(Math.abs(hi - lo) < 10 ? 2 : 0), "c-label", "end");
+  });
+
+  // ---- 0 基准线: 比 μ 线更重, 因为"残差为 0"是模型的期望点 ----
+  mk("line", {x1:padL, y1:y(0), x2:padL + plotW, y2:y(0),
+              stroke:T.axis, "stroke-width":1, "stroke-opacity":0.9}, svg);
+
+  var refs = [[g.mu_r, T.axis, "4 4", 0.8]];
+  refs.push([up, T.critical, "5 4", 0.55]);
+  refs.push([dn, T.critical, "5 4", 0.55]);
+  refs.forEach(function(r){
+    mk("line", {x1:padL, y1:y(r[0]), x2:padL + plotW, y2:y(r[0]),
+                stroke:r[1], "stroke-width":1,
+                "stroke-dasharray":r[2], "stroke-opacity":r[3]}, svg);
+  });
+
+  // ---- x 轴刻度抽稀 ----
+  var last = pts.length - 1, minGap = 50;
+  var step = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(plotW / minGap))));
+  var idxs = [];
+  for (var ii = 0; ii < pts.length; ii++) if (ii % step === 0) idxs.push(ii);
+  if (idxs[idxs.length - 1] !== last) idxs.push(last);
+  idxs = idxs.filter(function(i){ return i === last || Math.abs(x(i) - x(last)) >= minGap; });
+  idxs.forEach(function(i){ tx(svg, x(i), H - padB + 17, pts[i].d.slice(2, 7), "c-label", "middle"); });
+
+  // ---- 曲线: 残差用 dim 而非 m1, 与上一节"单耗曲线"区分开 ----
+  var d = "";
+  pts.forEach(function(p, i){ d += (i ? " L" : "M") + x(i) + "," + y(p.res); });
+  mk("path", {d:d, fill:"none", stroke:T.dim, "stroke-width":1.3,
+              "stroke-opacity":0.85, "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+
+  // ---- 超限点: 基线法独有的用实心红, 两法都认的用带外圈的实心红 ----
+  var hovered = mk("circle", {cx:0, cy:0, r:5, fill:"none", stroke:T.critical,
+                              "stroke-width":2, opacity:0}, svg);
+  pts.forEach(function(p, i){
+    if (!p.out) return;
+    mk("circle", {cx:x(i), cy:y(p.res), r:2.8, fill:T.critical,
+                  stroke:T.surface, "stroke-width":1.2}, svg);
+    // 固定阈值法也认的日子加一圈空心环: 两法都命中的更可能是真异常
+    if (p.out_fixed) mk("circle", {cx:x(i), cy:y(p.res), r:4.6, fill:"none",
+                                   stroke:T.critical, "stroke-width":1, "stroke-opacity":0.7}, svg);
+  });
+
+  // ---- 被轴范围截断的点: 边缘画实心三角, 不假装它没发生 ----
+  pts.forEach(function(p, i){
+    if (p.res <= hi && p.res >= lo) return;
+    var edge = p.res > hi ? padT : padT + plotH;
+    var dir = p.res > hi ? -1 : 1;
+    var cx = x(i);
+    mk("path", {d:"M" + cx + "," + (edge + dir * 6) + " l5,0 l-2.5," + (-dir * 6) + " z",
+                fill:T.critical, stroke:T.surface, "stroke-width":0.8}, svg);
+  });
+  if (nClipHi + nClipLo > 0){
+    var parts = [];
+    if (nClipLo) parts.push("下侧 " + nClipLo + " 天");
+    if (nClipHi) parts.push("上侧 " + nClipHi + " 天");
+    tx(svg, padL + 2, padT + 10, "轴范围已收窄，边缘三角 = " + parts.join("、") + " 越界",
+       "c-label", "start");
+  }
+
+  // ---- 十字准星 ----
+  var hair = mk("line", {x1:0, y1:padT, x2:0, y2:padT + plotH, class:"c-hair", opacity:0}, svg);
+  var dot = mk("circle", {cx:0, cy:0, r:4, fill:T.dim, stroke:T.surface, "stroke-width":2, opacity:0}, svg);
+  var capture = mk("rect", {x:padL, y:padT, width:plotW, height:plotH, class:"c-hit"}, svg);
+
+  var dd = g.mu_r === 0 || Math.abs(g.mu_r) < 1 ? 3 : 2;
+  capture.addEventListener("mousemove", function(ev){
+    var b = host.getBoundingClientRect();
+    var mx = ev.clientX - b.left;
+    var i = Math.round((mx - padL) / (plotW || 1) * (pts.length - 1));
+    i = Math.max(0, Math.min(pts.length - 1, i));
+    var p = pts[i];
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("opacity", 1);
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.res)); dot.setAttribute("opacity", 1);
+    hovered.setAttribute("cx", x(i)); hovered.setAttribute("cy", y(p.res));
+    hovered.setAttribute("opacity", p.out ? 0.9 : 0);
+    var ued = p.ue < 1 ? 4 : 2;
+    showTip(host, x(i), y(p.res),
+      '<span class="tip-t">' + p.d + "</span>" +
+      '<div class="tip-r"><span>实际单耗</span><span>' + p.ue.toFixed(ued) + " kgce</span></div>" +
+      '<div class="tip-r"><span>期望单耗</span><span>' + p.yhat.toFixed(ued) + " kgce</span></div>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.dim + '"></i>残差</span><span>' + p.res.toFixed(ued) + " kgce</span></div>" +
+      '<div class="tip-r"><span>Z 值</span><span>' + p.z.toFixed(2) + "</span></div>" +
+      '<div class="tip-r"><span>产量</span><span>' + num(p.qty, 2) + "</span></div>" +
+      '<div class="tip-r"><span>基线判据</span><span style="color:' + (p.out ? T.critical : "inherit") + '">' +
+        (p.out ? "超限 &gt; μ残+2σ残" : "正常") + "</span></div>" +
+      '<div class="tip-r"><span>固定阈值判据</span><span style="color:' + (p.out_fixed ? T.critical : "inherit") + '">' +
+        (p.out_fixed ? "超限 &gt; μ+2σ" : "正常") + "</span></div>" +
+      ((p.res > hi || p.res < lo)
+        ? '<div class="tip-r"><span>注意</span><span style="color:' + T.critical + '">残差超出轴范围，已夹到边缘</span></div>'
+        : ""));
+  });
+  capture.addEventListener("mouseleave", function(){
+    hideTip(host); hair.setAttribute("opacity", 0);
+    dot.setAttribute("opacity", 0); hovered.setAttribute("opacity", 0);
+  });
+}
+
+/* ================= chart: CUSUM 累积和控制图 ================= */
+// 纵轴不是能耗而是"累积偏差" S⁺/S⁻, 单位是 σ。曲线的读法:
+// 只要持续偏高, S⁺ 就一路往上爬; 一旦回归正常, 每天扣掉 k=0.5σ 的松弛量,
+// 曲线就缓缓回落。于是"爬多高"= 偏离有多持续, "爬多久"= 持续了几天 ——
+// 这正是逐日判据给不出的信息, 所以它跟上面两张图不是替代关系。
+// 判定线 h 由 SQL(v_unit_energy_cusum)随结果带出, 前端不另抄常数。
+var cusumSel = 0;
+
+function drawCusum(host, W, T, narrow){
+  var gs = D.cusum;
+  if (!gs || !gs.length){ host.textContent = "分析期内没有可用的累积和序列"; return; }
+  if (cusumSel >= gs.length) cusumSel = 0;
+  var g = gs[cusumSel], pts = g.points, H = g.h;
+
+  var padL = narrow ? 40 : 52, padR = narrow ? 34 : 46, padT = 22, padB = 30;
+  var boxH = narrow ? 230 : 268;
+  var plotW = Math.max(60, W - padL - padR);
+  var plotH = boxH - padT - padB;
+
+  // 纵轴从 0 起: S 的定义就是"从最近一个谷底累计上来的量", 恒非负, 0 有实际含义。
+  var top = H * 1.08;
+  pts.forEach(function(p){
+    top = Math.max(top, p.hi, p.lo, p.hi_raw, p.lo_raw);
+  });
+  var lo = 0, hi = top;
+  var sc = rangeTicks(lo, hi, 4);
+
+  var x = function(i){ return padL + (pts.length === 1 ? plotW / 2 : i / (pts.length - 1) * plotW); };
+  var y = function(v){ return padT + plotH - (v - lo) / (hi - lo) * plotH; };
+
+  var svg = mk("svg", {width:W, height:boxH, viewBox:"0 0 "+W+" "+boxH, role:"img",
+                       "aria-label":g.name + " 单耗 CUSUM 累积和控制图"});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    if (v < lo || v > hi) return;
+    mk("line", {x1:padL, y1:y(v), x2:padL + plotW, y2:y(v), class:"c-grid"}, svg);
+    tx(svg, padL - 9, y(v) + 3.5, v.toFixed(0), "c-label", "end");
+  });
+
+  // ---- 判定线 h: 与 SQL 的判据同源, 越过去的那段才算报警 ----
+  mk("line", {x1:padL, y1:y(H), x2:padL + plotW, y2:y(H),
+              stroke:T.critical, "stroke-width":1.2, "stroke-dasharray":"6 4",
+              "stroke-opacity":0.75}, svg);
+  tx(svg, padL + plotW - 2, y(H) - 5, "h = " + H.toFixed(1) + "σ", "c-label", "end");
+
+  var last = pts.length - 1, minGap = 50;
+  var step = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(plotW / minGap))));
+  var idxs = [];
+  for (var ii = 0; ii < pts.length; ii++) if (ii % step === 0) idxs.push(ii);
+  if (idxs[idxs.length - 1] !== last) idxs.push(last);
+  idxs = idxs.filter(function(i){ return i === last || Math.abs(x(i) - x(last)) >= minGap; });
+  idxs.forEach(function(i){ tx(svg, x(i), boxH - padB + 17, pts[i].d.slice(2, 7), "c-label", "middle"); });
+
+  var line = function(key, color, w, dash, op){
+    var d = "";
+    pts.forEach(function(p, i){ d += (i ? " L" : "M") + x(i) + "," + y(p[key]); });
+    mk("path", {d:d, fill:"none", stroke:color, "stroke-width":w,
+                "stroke-dasharray":dash, "stroke-opacity":op,
+                "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+  };
+  // 先画未白化的对照轨迹(灰虚线, 压在底层), 再画正式的
+  line("hi_raw", T.dim, 1, "3 3", 0.7);
+  line("lo_raw", T.dim, 1, "3 3", 0.7);
+  line("hi", T.m1, 1.6, null, 0.95);   // S⁺ 偏高
+  line("lo", T.m3, 1.6, null, 0.95);   // S⁻ 偏低
+
+  // ---- 报警日: 在越限的那条曲线上打点, 直接标出"贴了多久" ----
+  pts.forEach(function(p, i){
+    if (!p.alarm) return;
+    var v = p.side === "偏高" ? p.hi : p.lo;
+    mk("circle", {cx:x(i), cy:y(v), r:2.8, fill:T.critical,
+                  stroke:T.surface, "stroke-width":1.2}, svg);
+  });
+  if (g.n_alarm)
+    tx(svg, padL + 2, padT + 10,
+       "报警 " + g.n_alarm + " 天 / " + g.n_seg + " 段，方向持续" + g.side,
+       "c-label", "start");
+
+  // ---- 十字准星 ----
+  var hair = mk("line", {x1:0, y1:padT, x2:0, y2:padT + plotH, class:"c-hair", opacity:0}, svg);
+  var dot = mk("circle", {cx:0, cy:0, r:4, fill:T.m1, stroke:T.surface, "stroke-width":2, opacity:0}, svg);
+  var capture = mk("rect", {x:padL, y:padT, width:plotW, height:plotH, class:"c-hit"}, svg);
+
+  capture.addEventListener("mousemove", function(ev){
+    var b = host.getBoundingClientRect();
+    var mx = ev.clientX - b.left;
+    var i = Math.round((mx - padL) / (plotW || 1) * (pts.length - 1));
+    i = Math.max(0, Math.min(pts.length - 1, i));
+    var p = pts[i];
+    var on = p.side === "偏高" ? p.hi : p.lo;
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("opacity", 1);
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(on));
+    dot.setAttribute("fill", p.side === "偏高" ? T.m1 : T.m3);
+    dot.setAttribute("opacity", 1);
+    showTip(host, x(i), y(on),
+      '<span class="tip-t">' + p.d + "</span>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.m1 + '"></i>S⁺ 偏高累积</span><span>' + p.hi.toFixed(1) + "σ</span></div>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.m3 + '"></i>S⁻ 偏低累积</span><span>' + p.lo.toFixed(1) + "σ</span></div>" +
+      '<div class="tip-r"><span>当日白化残差</span><span>' + p.z.toFixed(2) + "σ</span></div>" +
+      '<div class="tip-r"><span>未白化对照</span><span>' + Math.max(p.hi_raw, p.lo_raw).toFixed(1) + "σ</span></div>" +
+      '<div class="tip-r"><span>是否报警</span><span style="color:' + (p.alarm ? T.critical : "inherit") + '">' +
+        (p.alarm ? "报警 &gt; " + H.toFixed(1) + "σ（持续" + p.side + "）" : "未越限") + "</span></div>");
+  });
+  capture.addEventListener("mouseleave", function(){
+    hideTip(host); hair.setAttribute("opacity", 0); dot.setAttribute("opacity", 0);
+  });
+}
+
+/* ================= chart: 气温分档 small multiples ================= */
+function drawTemp(host, W, T, narrow){
+  var bins = D.temp_bins, corr = D.temp_corr;
+  if (!bins.length){ host.textContent = "分析期内没有可用气温样本"; return; }
+  var series = [
+    {key:"elec",  name:"电力", unit:"kWh", color:T.m1, r:corr.elec,  fmt:function(v){ return num(v, 0); }},
+    {key:"gas",   name:"天然气", unit:"m³", color:T.m1, r:corr.gas,   fmt:function(v){ return num(v, 0); }},
+    {key:"steam", name:"蒸汽", unit:"t",  color:T.m1, r:corr.steam, fmt:function(v){ return v.toFixed(1); }}
+  ];
+  var gap = 16;
+  var cols = narrow ? 1 : 3;
+  var panelW = Math.floor((W - gap * (cols - 1)) / cols);
+  var panelH = narrow ? 132 : 148;
+  var headH = 34, xAxisH = 22;
+  var totalH = cols === 1 ? (headH + panelH + xAxisH) * 3 + gap * 2 : headH + panelH + xAxisH;
+
+  var svg = mk("svg", {width:W, height:totalH, viewBox:"0 0 "+W+" "+totalH, role:"img",
+                       "aria-label":"分气温档的日均电力、天然气、蒸汽消耗"});
+  host.appendChild(svg);
+
+  series.forEach(function(s, si){
+    var ox = cols === 1 ? 0 : si * (panelW + gap);
+    var oy = cols === 1 ? si * (headH + panelH + xAxisH + gap) : 0;
+    var padL = 46, padR = 6;
+    var plotW = Math.max(40, panelW - padL - padR);
+    var vals = bins.map(function(b){ return b[s.key]; });
+    var sc = ticks(Math.max.apply(null, vals), 3);
+    var bandW = plotW / bins.length;
+    var barW = Math.min(26, bandW * 0.46);
+    var baseY = oy + headH + panelH;
+
+    tx(svg, ox, oy + 12, s.name + " · " + s.unit, "c-name hot");
+    var rt = mk("text", {x:ox + panelW - padR, y:oy + 12, class:"c-label", "text-anchor":"end"}, svg);
+    rt.textContent = "r = " + (s.r === null ? "—" : (s.r >= 0 ? "+" : "−") + Math.abs(s.r).toFixed(3));
+
+    sc.list.forEach(function(v){
+      var y = baseY - v / sc.top * panelH;
+      mk("line", {x1:ox+padL, y1:y, x2:ox+padL+plotW, y2:y, class: v===0 ? "c-axis" : "c-grid"}, svg);
+      tx(svg, ox + padL - 7, y + 3.5, s.fmt(v), "c-label", "end");
+    });
+
+    var mi = 0, ma = 0;
+    vals.forEach(function(v, i){ if (v < vals[mi]) mi = i; if (v > vals[ma]) ma = i; });
+
+    bins.forEach(function(b, i){
+      var v = b[s.key];
+      var h = Math.max(2, v / sc.top * panelH);
+      var cx = ox + padL + bandW * i + bandW / 2;
+      var y = baseY - h;
+      var rad = Math.min(4, barW / 2, h / 2);
+      mk("path", {
+        d:"M"+(cx-barW/2)+","+baseY+" v"+(-(h-rad))+" a"+rad+","+rad+" 0 0 1 "+rad+","+(-rad)+
+          " h"+(barW-2*rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+" v"+(h-rad)+" z",
+        fill:s.color
+      }, svg);
+
+      if (i === mi || i === ma){
+        tx(svg, cx, y - 6, s.fmt(v), "c-value", "middle");
+      }
+      if (bins.length <= 5 || i % 2 === 0){
+        tx(svg, cx, baseY + 15, b.avg_t.toFixed(1) + "°", "c-label", "middle");
+      }
+    });
+
+    // 命中区
+    bins.forEach(function(b, i){
+      var cx = ox + padL + bandW * i + bandW / 2;
+      var rect = mk("rect", {x:ox+padL+bandW*i, y:oy+headH, width:bandW, height:panelH, class:"c-hit"}, svg);
+      rect.addEventListener("mousemove", function(ev){
+        var bb = host.getBoundingClientRect();
+        showTip(host, ev.clientX - bb.left, ev.clientY - bb.top,
+          '<span class="tip-t">' + b.label + "（均温 " + b.avg_t.toFixed(1) + "℃）</span>" +
+          '<div class="tip-r"><span>天数</span><span>' + b.days + " 天</span></div>" +
+          '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>日均电耗</span><span>' + num(b.elec,0) + " kWh</span></div>" +
+          '<div class="tip-r"><span>日均气耗</span><span>' + num(b.gas,0) + " m³</span></div>" +
+          '<div class="tip-r"><span>日均蒸汽</span><span>' + b.steam.toFixed(1) + " t</span></div>");
+      });
+      rect.addEventListener("mouseleave", function(){ hideTip(host); });
+    });
+  });
+}
+
+/* ================= chart: 单耗{{period.change}} ================= */
+function drawUnit(host, W, T, narrow){
+  var rows = D.unit_yoy.filter(r => Number.isFinite(r.pct)).sort(function(a,b){ return a.pct - b.pct; });
+  if (!rows.length){ host.textContent = "暂无可比较的单耗变化率，可在表格中查看各期单耗"; return; }
+  var nameW = narrow ? 84 : 100;
+  var padR = narrow ? 52 : 62;
+  var padT = 24, axisH = 26, rowH = narrow ? 29 : 32;
+  var H = padT + rows.length * rowH + axisH;
+  var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
+  var maxV = Math.max.apply(null, rows.map(function(r){ return Math.abs(r.pct); }));
+  var sc = ticks(maxV, 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"各车间单位产品能耗{{period.change}}幅度"});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
+  var declinesOnly = rows.every(r => r.pct <= 0);
+  sc.list.forEach(function(v){
+    tx(svg, x(v), padT - 10, (declinesOnly && v ? "−" : "") + num(v) + "%", "c-label", "middle");
+  });
+
+  var barH = 12;
+  rows.forEach(function(r, i){
+    var midY = padT + i * rowH + rowH / 2;
+    var y = midY - barH / 2;
+    var w = x(Math.abs(r.pct)) - plotX;
+    var rad = Math.min(4, w / 2);
+    tx(svg, 0, midY + 4, r.name, "c-name");
+    mk("path", {
+      d:"M"+plotX+","+y+" h"+(w-rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+
+        " v"+(barH-2*rad)+" a"+rad+","+rad+" 0 0 1 "+(-rad)+","+rad+" h"+(-(w-rad))+" z",
+      fill:T.m1
+    }, svg);
+    tx(svg, plotX + w + 7, midY + 4, r.pct.toFixed(2) + "%", "c-value");
+  });
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:0, y:padT + i*rowH, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "</span>" +
+        '<div class="tip-r"><span>{{period.baseline_column}} 单耗</span><span>' + optionalValue(r["{{period.baseline_key}}"], 4) + "</span></div>" +
+        '<div class="tip-r"><span>{{period.comparison_column}} 单耗</span><span>' + optionalValue(r["{{period.comparison_key}}"], 4) + "</span></div>" +
+        '<div class="tip-r"><span>{{period.change}}</span><span>' + r.pct.toFixed(2) + "%</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ================= chart: 节能链(节能量 -> 碳 -> 钱) ================= */
+// 横向条形按节能量排。条形用 --mark-3(碳排色)不合适 —— 那条色在正文里已经
+// 绑定"碳排放"这个语义, 这里画的是节能量(tce), 借用会让人以为在比碳。
+// 用中性单色 + 语义只由标题和数值承担。
+function drawSaveChain(host, W, T, narrow){
+  var rows = D.savings || [];
+  if (!rows.length){ host.textContent = "暂无可比较的基线差额"; return; }
+  var nameW = narrow ? 84 : 104;
+  var padR = narrow ? 58 : 72;
+  var padT = 24, axisH = 26, rowH = narrow ? 29 : 32;
+  var H = padT + rows.length * rowH + axisH;
+  var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
+  var maxV = Math.max.apply(null, rows.map(function(r){ return r.save; }));
+  var sc = ticks(maxV, 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"各车间可归因节能量"});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
+  sc.list.forEach(function(v){ tx(svg, x(v), padT - 10, v === 0 ? "" : num(v), "c-label", "middle"); });
+
+  var barH = 12, tce = D.save_total || 0;
+  rows.forEach(function(r, i){
+    var midY = padT + i * rowH + rowH / 2;
+    var y = midY - barH / 2;
+    var w = Math.max(2, x(r.save) - plotX);
+    var rad = Math.min(4, w / 2);
+    tx(svg, 0, midY + 4, r.name, "c-name");
+    mk("path", {
+      d:"M"+plotX+","+y+" h"+(w-rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+
+        " v"+(barH-2*rad)+" a"+rad+","+rad+" 0 0 1 "+(-rad)+","+rad+" h"+(-(w-rad))+" z",
+      fill:T.m1
+    }, svg);
+    tx(svg, plotX + w + 7, midY + 4, num(r.save, 1), "c-value");
+  });
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:0, y:padT + i*rowH, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      var co2 = r.save * (D.save_co2 / (tce || 1));
+      var yuan = r.save * (D.save_cost / (tce || 1));
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.m1 + '"></i>节能量</span><span>' + num(r.save, 1) + " tce</span></div>" +
+        '<div class="tip-r"><span>单耗{{period.change}}</span><span>' + changeLabel(r.pct) + "</span></div>" +
+        '<div class="tip-r"><span>折碳减排</span><span>' + num(co2, 1) + " tCO₂</span></div>" +
+        '<div class="tip-r"><span>折费用</span><span>¥' + num(yuan / 1e4, 1) + " 万</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ================= chart: 增速差 ================= */
+function drawDeco(host, W, T, narrow){
+  var rows = D.deco;
+  if (!rows.length){ host.textContent = "暂无可同时比较的产量和单耗"; return; }
+  var padL = narrow ? 40 : 46, padR = narrow ? 8 : 12, padT = 30, padB = 32;
+  var H = 236;
+  var plotW = Math.max(60, W - padL - padR), plotH = H - padT - padB;
+  var bandW = plotW / rows.length;
+  var maxV = Math.max.apply(null, rows.map(function(r){ return Math.max(r.a, r.b); }));
+  var minV = Math.min.apply(null, rows.map(function(r){ return Math.min(r.a, r.b); }));
+  var lo = Math.min(0, minV) * 1.15, hi = Math.max(0, maxV) * 1.15;
+  if (lo === hi) hi = 1;
+  var tc = rangeTicks(lo, hi, 3);
+  var y = function(v){ return padT + plotH - (v - lo) / (hi - lo) * plotH; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"各车间产量{{period.change}}与单位产品能耗{{period.change}}"});
+  host.appendChild(svg);
+
+  tc.list.forEach(function(v){
+    mk("line", {x1:padL, y1:y(v), x2:padL+plotW, y2:y(v), class: v===0 ? "c-axis":"c-grid"}, svg);
+    tx(svg, padL - 8, y(v) + 3.5, (v>0?"+":"") + v.toFixed(0) + "%", "c-label", "end");
+  });
+
+  var gap = 2;
+  var barW = Math.min(26, (bandW - gap - 10) / 2);
+  rows.forEach(function(r, i){
+    var cx = padL + bandW * i + bandW / 2;
+    [[r.a, T.m1, -1], [r.b, T.m2, 1]].forEach(function(p){
+      var v = p[0], col = p[1], side = p[2];
+      var bx = cx + (side < 0 ? -gap/2 - barW : gap/2);
+      var y0 = y(0), y1 = y(v);
+      var top = Math.min(y0, y1), h = Math.abs(y1 - y0);
+      var rad = Math.min(4, barW / 2, h / 2);
+      mk("path", {
+        d: v >= 0
+          ? "M"+bx+","+(top+h)+" v"+(-(h-rad))+" a"+rad+","+rad+" 0 0 1 "+rad+","+(-rad)+
+            " h"+(barW-2*rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+" v"+(h-rad)+" z"
+          : "M"+bx+","+top+" v"+(h-rad)+" a"+rad+","+rad+" 0 0 0 "+rad+","+rad+
+            " h"+(barW-2*rad)+" a"+rad+","+rad+" 0 0 0 "+rad+","+(-rad)+" v"+(-(h-rad))+" z",
+        fill:col
+      }, svg);
+    });
+    tx(svg, cx, H - padB + (bandW < 52 && i % 2 ? 30 : 16), r.name.replace(/车间$/, ""), "c-label", "middle");
+  });
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:padL + bandW*i, y:padT, width:bandW, height:plotH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>产量{{period.change}}</span><span>' + r.a.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>单位产品能耗{{period.change}}</span><span>' + r.b.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>能耗{{period.change}}（推算）</span><span>' + (r.a + r.b).toFixed(2) + "%</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ================= chart: 待机损耗 ================= */
+function drawStandby(host, W, T, narrow){
+  var rows = D.standby;
+  if (!rows.length){ host.textContent = "分析期内没有停产记录"; return; }
+  var nameW = narrow ? 92 : 108;
+  var padR = narrow ? 54 : 62;
+  var padT = 24, axisH = 26, rowH = narrow ? 32 : 36;
+  var H = padT + rows.length * rowH + axisH;
+  var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
+  var sc = ticks(Math.max.apply(null, rows.map(function(r){ return r.tce; })), 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
+                       "aria-label":"各间歇型车间停产日待机损耗"});
+  host.appendChild(svg);
+
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
+  sc.list.forEach(function(v){ tx(svg, x(v), padT - 10, num(v), "c-label", "middle"); });
+
+  var barH = 13;
+  rows.forEach(function(r, i){
+    var midY = padT + i * rowH + rowH / 2;
+    var y = midY - barH / 2;
+    var w = Math.max(2, x(r.tce) - plotX);
+    var rad = Math.min(4, w / 2);
+    tx(svg, 0, midY + 4, r.name, "c-name");
+    mk("path", {
+      d:"M"+plotX+","+y+" h"+(w-rad)+" a"+rad+","+rad+" 0 0 1 "+rad+","+rad+
+        " v"+(barH-2*rad)+" a"+rad+","+rad+" 0 0 1 "+(-rad)+","+rad+" h"+(-(w-rad))+" z",
+      fill:T.m1
+    }, svg);
+    tx(svg, plotX + w + 7, midY + 4, r.tce.toFixed(1) + " tce", "c-value");
+  });
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:0, y:padT + i*rowH, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "</span>" +
+        '<div class="tip-r"><span>停产天数</span><span>' + r.days + " 天</span></div>" +
+        '<div class="tip-r"><span>待机能耗</span><span>' + r.tce.toFixed(2) + " tce</span></div>" +
+        '<div class="tip-r"><span>占车间能耗</span><span>' + changeLabel(r.pct) + "</span></div>" +
+        '<div class="tip-r"><span>折合浪费</span><span>¥' + num(r.waste, 0) + "</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ---------------- 渲染调度 ---------------- */
+var CHARTS = {
+  mix: function(h,W,T,n){ drawMix(h,W,T,n); },
+  workshops: function(h,W,T,n){ drawWorkshops(h,W,T,n); },
+  monthly: function(h,W,T,n){
+    drawLine(h, W, T, {
+      rows: VIEW.monthly.map(function(r){ return {k:r.ym, v:r.tce, raw:r}; }),
+      color:T.m1, label:"月度综合能耗", height:300,
+      endFmt: function(v){ return num(v, 0); },
+      tip: function(r){
+        return '<span class="tip-t">' + r.k + "</span>" +
+          '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>综合能耗</span><span>' + num(r.v,2) + " tce</span></div>" +
+          '<div class="tip-r"><span>能源费用</span><span>¥' + num(r.raw.cost,0) + "</span></div>" +
+          '<div class="tip-r"><span>碳排放</span><span>' + num(r.raw.co2,2) + " tCO₂</span></div>" +
+          '<div class="tip-r"><span>环比</span><span>' + (r.raw.mom === null || r.raw.mom === undefined ? "—" : r.raw.mom.toFixed(2) + "%") + "</span></div>";
+      }
+    });
+  },
+  carbon: function(h,W,T,n){
+    drawLine(h, W, T, {
+      rows: VIEW.monthly.filter(r => Number.isFinite(r.ci)).map(function(r){ return {k:r.ym, v:r.ci, raw:r}; }),
+      color:T.m3, label:"月度碳排放强度", height:300,
+      tickFmt: function(v){ return v.toFixed(1); },
+      endFmt: function(v){ return v.toFixed(2); },
+      tip: function(r){
+        return '<span class="tip-t">' + r.k + "</span>" +
+          '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m3+'"></i>碳排强度</span><span>' + r.v.toFixed(4) + " tCO₂/tce</span></div>" +
+          '<div class="tip-r"><span>碳排放</span><span>' + num(r.raw.co2,2) + " tCO₂</span></div>" +
+          '<div class="tip-r"><span>综合能耗</span><span>' + num(r.raw.tce,2) + " tce</span></div>";
+      }
+    });
+  },
+  temp: function(h,W,T,n){ drawTemp(h,W,T,n); },
+  unittrend: function(h,W,T,n){ drawUnit(h,W,T,n); },
+  savechain: function(h,W,T,n){ drawSaveChain(h,W,T,n); },
+  deco: function(h,W,T,n){ drawDeco(h,W,T,n); },
+  standby: function(h,W,T,n){ drawStandby(h,W,T,n); },
+  anomaly: function(h,W,T,n){ drawAnomaly(h,W,T,n); },
+  baseline: function(h,W,T,n){ drawBaseline(h,W,T,n); },
+  cusum: function(h,W,T,n){ drawCusum(h,W,T,n); }
+};
+
+function renderAll(force){
+  // 所有调用方(启动、ResizeObserver、主题切换)都从这里过, 所以守卫放在这里:
+  // 没有数据时直接返回, 免得在模板上渲染出一片"图表渲染失败"。
+  if (!D || !D.totals) return;   // D 恒定非空; VIEW 只在此后才有意义
+  var T = tokens();
+  var hosts = document.querySelectorAll("[data-chart]");
+  for (var i = 0; i < hosts.length; i++){
+    var host = hosts[i];
+    var W = Math.round(host.clientWidth);
+    if (!W) continue;
+    if (!force && host.dataset.done === "1" && host.dataset.w === String(W)) continue;
+    host.dataset.done = "1";
+    host.dataset.w = String(W);
+    host.innerHTML = "";
+    try { CHARTS[host.dataset.chart](host, W, T, W < 560); }
+    catch (e) { host.textContent = "图表渲染失败：" + e.message; }
+  }
+}
+
+/* ---------------- 表格视图 ---------------- */
+function buildTable(cols, rows){
+  var h = '<div class="table-wrap"><table><thead><tr>';
+  cols.forEach(function(c){ h += "<th>" + c + "</th>"; });
+  h += "</tr></thead><tbody>";
+  rows.forEach(function(r){
+    h += "<tr>";
+    r.forEach(function(c, i){ h += "<td" + (i===0 ? "" : ' class="num"') + ">" + c + "</td>"; });
+    h += "</tr>";
+  });
+  return h + "</tbody></table></div>";
+}
+
+var TABLES = {
+  mix: function(){
+    return buildTable(["能源","单位","实物消耗量","折标煤 tce","折标煤占比","费用 元","费用占比","碳排放 tCO₂"],
+      VIEW.energy_mix.map(function(r){
+        return [r.name, r.unit, num(r.qty, 2), num(r.tce, 2), r.tce_pct.toFixed(2)+"%", num(r.cost, 2), r.cost_pct.toFixed(2)+"%", num(r.co2, 2)];
+      }));
+  },
+  workshops: function(){
+    return buildTable(["车间","工序","综合能耗 tce","占比","能源费用 元","费用占比","碳排放 tCO₂"],
+      VIEW.workshops.map(function(r){
+        return [r.name, r.process, num(r.tce,2), r.tce_pct.toFixed(2)+"%", num(r.cost,2), r.cost_pct.toFixed(2)+"%", num(r.co2,2)];
+      }));
+  },
+  monthly: function(){
+    return buildTable(["年月","综合能耗 tce","能源费用 元","碳排放 tCO₂","环比"],
+      VIEW.monthly.map(function(r){
+        return [r.ym, num(r.tce,2), num(r.cost,2), num(r.co2,2), (r.mom===null||r.mom===undefined) ? "—" : r.mom.toFixed(2)+"%"];
+      }));
+  },
+  carbon: function(){
+    return buildTable(["年月","碳排放 tCO₂","综合能耗 tce","碳排强度 tCO₂/tce"],
+      VIEW.monthly.map(function(r){ return [r.ym, num(r.co2,2), num(r.tce,2), optionalValue(r.ci,4)]; }));
+  },
+  temp: function(){
+    return buildTable(["气温区间","天数","区间均温 ℃","日均电耗 kWh","日均气耗 m³","日均蒸汽 t"],
+      D.temp_bins.map(function(b){
+        return [b.label, String(b.days), b.avg_t.toFixed(1), num(b.elec,0), num(b.gas,0), b.steam.toFixed(1)];
+      }));
+  },
+  unittrend: function(){
+    return buildTable(["车间","{{period.baseline_column}} 单耗","{{period.comparison_column}} 单耗","{{period.change}}"],
+      D.unit_yoy.map(function(r){ return [r.name, optionalValue(r["{{period.baseline_key}}"], 4), optionalValue(r["{{period.comparison_key}}"], 4), changeLabel(r.pct)]; }));
+  },
+  savechain: function(){
+    var tce = D.save_total || 1;
+    return buildTable(["车间","节能量 tce","折碳减排 tCO₂","折费用 万元","单耗同比"],
+      D.savings.map(function(r){
+        return [r.name, num(r.save,1), num(r.save * D.save_co2 / tce, 1),
+                num(r.save * D.save_cost / tce / 1e4, 1), r.pct.toFixed(2)+"%"];
+      }).concat([["合计", num(D.save_total,1), num(D.save_co2,1),
+                  num(D.save_cost/1e4,1), "—"]]));
+  },
+  deco: function(){
+    return buildTable(["车间","产量{{period.change}}","单耗{{period.change}}","能耗{{period.change}}（推算）"],
+      D.deco.map(function(r){
+        return [r.name, r.a.toFixed(2)+"%", r.b.toFixed(2)+"%", (r.a + r.b).toFixed(2)+"%"];
+      }));
+  },
+  standby: function(){
+    return buildTable(["车间","停产天数","待机能耗 tce","车间能耗 tce","待机占比","折合浪费 元"],
+      D.standby.map(function(r){
+        return [r.name, String(r.days), r.tce.toFixed(2), num(r.total,2), changeLabel(r.pct), num(r.waste,2)];
+      }));
+  },
+  daytype: function(){
+    return buildTable(["日型","天数","日均能耗 tce","日均费用 元","日均碳排 tCO₂"],
+      VIEW.daytype.map(function(r){ return [r.name, String(r.days), r.tce.toFixed(3), num(r.cost,2), r.co2.toFixed(3)]; }));
+  },
+  // 只列超限点 —— 当前车间的完整序列可能很长, 全列出来没人看
+  anomaly: function(){
+    var g = D.unit_series[anomSel];
+    if (!g) return "暂无车间记录";
+    var d = g.mu < 1 ? 4 : 2;
+    var rows = g.points.filter(function(p){ return p.out; });
+    if (!rows.length){
+      return '<p class="card-sub" style="padding:12px 0">该车间在当前口径下没有超出 μ+2σ 的日子。</p>';
+    }
+    return buildTable(["日期","单位产品能耗 kgce","车间均值 μ","Z 值","产量","是否超限"],
+      rows.map(function(p){
+        return [p.d, p.ue.toFixed(d), g.mu.toFixed(d), p.z.toFixed(2), num(p.qty,2),
+                '<span class="pill hot"><i class="dot"></i>超限</span>'];
+      }));
+  },
+  // 产量基线法检出的日子, 多带一列"固定阈值是否也认" —— 两法都认的更可能是真异常
+  baseline: function(){
+    var g = D.baseline[baseSel];
+    if (!g) return "暂无车间记录";
+    var d = g.mu_r === 0 || Math.abs(g.mu_r) < 1 ? 3 : 2;
+    var ued = g.points[0] && g.points[0].ue < 1 ? 4 : 2;
+    var rows = g.points.filter(function(p){ return p.out; });
+    if (!rows.length){
+      return '<p class="card-sub" style="padding:12px 0">该车间在当前口径下没有超出 μ残+2σ残 的日子。</p>';
+    }
+    return buildTable(["日期","实际单耗 kgce","期望单耗 kgce","残差 kgce","Z 值","产量","固定阈值也认"],
+      rows.map(function(p){
+        return [p.d, p.ue.toFixed(ued), p.yhat.toFixed(ued), p.res.toFixed(d), p.z.toFixed(2),
+                num(p.qty,2),
+                p.out_fixed ? '<span class="pill hot"><i class="dot"></i>两法命中</span>'
+                            : '<span class="pill">仅基线</span>'];
+      }));
+  },
+  // CUSUM 只列报警日 —— 越限的那些天才是"持续偏移正在发生"的证据,
+  // 曲线的其余部分都是回落过程, 列出来只是背景。
+  cusum: function(){
+    var g = D.cusum[cusumSel];
+    if (!g) return "暂无车间记录";
+    var rows = g.points.filter(function(p){ return p.alarm; });
+    if (!rows.length){
+      return '<p class="card-sub" style="padding:12px 0">该车间在 h = ' + g.h.toFixed(1) +
+        'σ 的判定线下没有持续偏移。</p>';
+    }
+    return buildTable(["日期","S⁺ 偏高累积 σ","S⁻ 偏低累积 σ","当日残差 σ","未白化对照 σ"],
+      rows.map(function(p){
+        return [p.d, p.hi.toFixed(2), p.lo.toFixed(2), p.z.toFixed(2),
+                Math.max(p.hi_raw, p.lo_raw).toFixed(2)];
+      }));
+  }
+};
+
+// 卡片副标题随选中车间变化 —— μ/σ/n 都是按车间算的, 不能写死在 HTML 里
+function anomCaption(){
+  var g = D.unit_series[anomSel];
+  if (!g) return "暂无车间记录";
+  var d = g.mu < 1 ? 4 : 2;
+  return "均值 μ = <b>" + g.mu.toFixed(d) + "</b>　标准差 σ = <b>" + g.sd.toFixed(d) +
+    "</b>　变异系数 σ/μ = <b>" + g.cv + "%</b>　检出 <b>" + g.n_out + "</b> / " +
+    g.points.length + " 天超限。";
+}
+
+function baseCaption(){
+  var g = D.baseline[baseSel];
+  if (!g) return "暂无车间记录";
+  var d = Math.abs(g.mu_r) < 1 ? 3 : 2;
+  return "残差 μ = <b>" + g.mu_r.toFixed(d) + "</b>　残差 σ = <b>" + g.sd_r.toFixed(d) +
+    "</b>　基线法检出 <b>" + g.n_out + "</b> 天，固定阈值法检出 <b>" + g.n_fixed +
+    "</b> 天，两法同时命中 <b>" + g.n_both + "</b> 天。";
+}
+
+function cusumCaption(){
+  var g = D.cusum[cusumSel];
+  return "判定限 h = <b>" + g.h.toFixed(1) + "σ</b>（来自 Q27）　" +
+    "峰值 S⁺ = <b>" + g.max_hi.toFixed(1) + "σ</b>，S⁻ = <b>" + g.max_lo.toFixed(1) +
+    "σ</b>　报警 <b>" + g.n_alarm + "</b> 天，构成 <b>" + g.n_seg + "</b> 段，方向持续<b>" +
+    g.side + "</b>；未白化对照峰值 <b>" + g.max_raw.toFixed(1) + "σ</b>。";
+}
+
+// Q26 的逐车间对比表 —— 报告里唯一一处直接并列三种算法结论的表
+function renderCmp(){
+  var host = document.getElementById("cmp-table");
+  if (!host || !D.cmp) return;
+  host.innerHTML = buildTable(
+    ["车间","样本天数","固定阈值检出","产量基线检出","累计和报警天数","累计和报警段数",
+     "报警方向","两法一致","仅固定阈值","仅产量基线",
+     "固定阈值节假日占比","基线法节假日占比","累计和节假日占比","残差σ/原始σ"],
+    D.cmp.map(function(c){
+      return [
+        c.name, String(c.n_days), String(c.n_fixed), String(c.n_base),
+        String(c.n_cusum), String(c.n_seg),
+        c.cusum_hi > c.cusum_lo ? "持续偏高" : (c.cusum_lo > c.cusum_hi ? "持续偏低" : "—"),
+        String(c.n_both), String(c.only_fixed), String(c.only_base),
+        changeLabel(c.fixed_holiday_pct, 1),
+        changeLabel(c.base_holiday_pct, 1),
+        changeLabel(c.cusum_holiday_pct, 1),
+        optionalValue(c.noise_ratio, 3)
+      ];
+    }));
+}
+
+// 车间切换: 报告里有三张"同图换数据"的图(单耗控制图 / 产量基线残差图 / CUSUM),
+// 交互完全一样 —— 点击 -> 改选中下标 -> 刷新按钮态、重画图、失效表格缓存。
+// 所以只写一份, 三处各自传配置进来, 免得四份拷贝日后各改各的。
+function initSeriesSwitch(cfg){
+  var bar = document.getElementById(cfg.bar);
+  var series = D[cfg.data];
+  if (!bar || !series) return;
+
+  bar.innerHTML = series.map(function(g, i){
+    return '<button type="button" data-i="' + i + '" aria-pressed="' + (i === cfg.sel()) + '">' +
+      g.name + " <b>" + g[cfg.count] + "</b>" + (g[cfg.count] ? "<i></i>" : "") + "</button>";
+  }).join("");
+
+  bar.addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-i]");
+    if (!btn) return;
+    var i = Number(btn.dataset.i);
+    if (i === cfg.sel()) return;
+    cfg.set(i);
+    bar.querySelectorAll("button").forEach(function(b){
+      b.setAttribute("aria-pressed", String(Number(b.dataset.i) === i));
+    });
+    // 图不能只改 dataset.w 就重画 —— renderAll 会用旧宽度判等跳过, 必须 force
+    var host = document.querySelector('[data-chart="' + cfg.chart + '"]');
+    if (host){
+      var W = Math.round(host.clientWidth);
+      host.innerHTML = ""; host.dataset.w = String(W);
+      try { cfg.draw(host, W, tokens(), W < 560); }
+      catch (err) { host.textContent = "图表渲染失败：" + err.message; }
+    }
+    // 表格视图缓存的是上一个车间的行, 必须清掉让它重建; 若正展开则立即重建
+    var tv = document.querySelector('[data-table="' + cfg.chart + '"]');
+    if (tv){
+      tv.dataset.built = "";
+      tv.innerHTML = tv.hidden ? "" : TABLES[cfg.chart]();
+      if (!tv.hidden) tv.dataset.built = "1";
+    }
+    var cap = document.getElementById(cfg.cap);
+    if (cap) cap.innerHTML = cfg.caption();
+  });
+}
+
+function initAnomalySwitch(){
+  initSeriesSwitch({bar:"anom-seg", data:"unit_series", chart:"anomaly", count:"n_out",
+                    sel:function(){ return anomSel; }, set:function(i){ anomSel = i; },
+                    draw:drawAnomaly, caption:anomCaption, cap:"anom-cap"});
+}
+
+function initBaselineSwitch(){
+  initSeriesSwitch({bar:"base-seg", data:"baseline", chart:"baseline", count:"n_out",
+                    sel:function(){ return baseSel; }, set:function(i){ baseSel = i; },
+                    draw:drawBaseline, caption:baseCaption, cap:"base-cap"});
+}
+
+function initCusumSwitch(){
+  initSeriesSwitch({bar:"cusum-seg", data:"cusum", chart:"cusum", count:"n_alarm",
+                    sel:function(){ return cusumSel; }, set:function(i){ cusumSel = i; },
+                    draw:drawCusum, caption:cusumCaption, cap:"cusum-cap"});
+}
+
+function initToggles(){
+  document.querySelectorAll("[data-toggle]").forEach(function(btn){
+    var key = btn.dataset.toggle;
+    var tv = document.querySelector('[data-table="' + key + '"]');
+    if (!tv) return;
+    btn.addEventListener("click", function(){
+      var open = btn.getAttribute("aria-expanded") === "true";
+      btn.setAttribute("aria-expanded", open ? "false" : "true");
+      btn.textContent = open ? "表格视图" : "隐藏表格";
+      tv.hidden = open;
+      if (!open && !tv.dataset.built){
+        tv.innerHTML = TABLES[key]();
+        tv.dataset.built = "1";
+      }
+    });
+  });
+}
+
+/* ---------------- 静态内容 ----------------
+   initStatic 会被 applyFilter() 再调一次(刷新 KPI / 日型 / hero 数字), 所以它
+   必须幂等: 只写自身容器, 不注册任何监听器(监听器都在 initToggles/initSwitches 里)。 */
+function initStatic(){
+  var T = VIEW.totals;
+  var nd = T.days;
+
+  var f = document.querySelector('[data-fill="tce"]');
+  f.innerHTML = nd ? num(T.tce, 2) + '<span class="hero-unit">tce</span>' : "—";
+
+  // 标题跟随当前筛选口径。
+
+  document.getElementById("hero-label").textContent =
+    T.filtered ? "筛选区间综合能耗" : "{{period.duration}}综合能耗";
+  document.getElementById("hero-note").textContent =
+    !nd ? "当前筛选区间没有数据" : T.filtered ? "折标煤当量值 · 已按筛选条件重算" : "折标煤当量值，含公用工程口径";
+
+  // 净用能按语义层从车间日明细重算；没有净用能数据时隐藏。
+  var exWrap = document.getElementById("tce-ex-wrap");
+  if (exWrap) exWrap.hidden = T.tce_ex === null;
+  if (T.tce_ex !== null){
+    document.querySelector('[data-fill="tce_ex"]').textContent = num(T.tce_ex, 2);
+    // 占比也一并插值: 早先手写 72.7%, 实算 72.774% 应进位到 72.8% —— 手写的是
+    // 截断值。这个数随数据变, 手写必然漂。
+    document.querySelector('[data-fill="tce_ex-pct"]').textContent =
+      T.tce ? changeLabel(T.tce_ex / T.tce * 100, 1) : "—";
+  }
+
+  var kpis = [
+    {l:"能源费用合计", v:nd ? "¥" + (T.cost/1e8).toFixed(3) + " 亿" : "—", u:"",
+     n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天，日均 ¥" + num(T.cost/nd, 0) : "筛选区间 0 天"},
+    {l:"碳排放合计", v:nd ? num(T.co2, 2) : "—", u:"tCO₂",
+     n:nd ? "日均 " + (T.co2/nd).toFixed(1) + " tCO₂" : "无日均数据"},
+    {l:"日均综合能耗", v:nd ? (T.tce/nd).toFixed(2) : "—", u:"tce",
+     n:nd ? "相当于日均 " + num(T.tce/nd*1000, 0) + " kgce" : "无日均数据"},
+    (T.filtered
+      ? {l:"纳入统计", v:String(T.days), u:"天", n:"筛选后明细"}
+      : {l:"统计范围", v:D.workshops.length + " × " + D.energy_mix.length, u:"车间 × 能源", n:D.totals.days + " 天 · " + num(D.energy_daily.length, 0) + " 条能耗明细"})
+  ];
+  document.getElementById("kpis").innerHTML = kpis.map(function(k){
+    return '<div class="kpi"><p class="kpi-label">' + k.l + '</p>' +
+           '<p class="kpi-value">' + k.v + '<span class="kpi-unit">' + k.u + '</span></p>' +
+           '<p class="kpi-note">' + k.n + '</p></div>';
+  }).join("");
+
+  var cap = document.getElementById("anom-cap");
+  if (cap) cap.innerHTML = anomCaption();
+
+  var bcap = document.getElementById("base-cap");
+  if (bcap) bcap.innerHTML = baseCaption();
+
+  var ccap = document.getElementById("cusum-cap");
+  if (ccap) ccap.innerHTML = D.cusum.length ? cusumCaption() : "暂无车间记录";
+  renderCmp();
+
+  document.getElementById("lg-mix").innerHTML =
+    '<span><i style="background:'+cssv("--mark-1")+'"></i>折标煤口径占比（能耗）</span>' +
+    '<span><i style="background:'+cssv("--mark-2")+'"></i>费用口径占比（成本）</span>';
+  document.getElementById("lg-deco").innerHTML =
+    '<span><i style="background:'+cssv("--mark-1")+'"></i>产量{{period.change}}</span>' +
+    '<span><i style="background:'+cssv("--mark-2")+'"></i>单位产品能耗{{period.change}}</span>';
+
+  // 日型: 基准档必须是"没被日型筛选排除"的那一档, 否则差值全是相对一个读者
+  // 看不见的幽灵基准算出来的。优先工作日, 它被筛掉时退到区间内第一档。
+  var baseRow = null;
+  for (var bi = 0; bi < VIEW.daytype.length; bi++){
+    if (VIEW.daytype[bi].name === "工作日"){ baseRow = VIEW.daytype[bi]; }
+  }
+  if (!baseRow) baseRow = VIEW.daytype[0];
+  document.getElementById("daytype").innerHTML = VIEW.daytype.map(function(r){
+    var d = baseRow.tce ? (r.tce - baseRow.tce) / baseRow.tce * 100 : null;
+    return '<div class="dt-row">' +
+      '<div><div class="dt-name">' + r.name + '</div>' +
+      '<div class="dt-days">' + r.days + " 天 · 日均 ¥" + num(r.cost, 0) + "</div></div>" +
+      '<div class="dt-val">' + r.tce.toFixed(2) + '<u>tce</u></div>' +
+      '<div class="dt-delta">' + (r === baseRow ? "基准" : changeLabel(d)) + "</div>" +
+      "</div>";
+  }).join("");
+
+  // 预警表
+  var rows = D.alerts.map(function(r){
+    return "<tr><td>" + r.ym + "</td><td>" + r.ws + "</td>" +
+           "<td>" + num(r.cur, 2) + "</td><td>" + num(r.prev, 2) + "</td>" +
+           '<td class="num-neg">' + r.mom.toFixed(2) + "%</td>" +
+           '<td><span class="pill hot"><i class="dot"></i>超阈值</span></td></tr>';
+  }).join("");
+  document.getElementById("alerts").innerHTML =
+    "<table><thead><tr><th>年月</th><th>车间</th><th>当月 tce</th><th>上月 tce</th><th>环比</th><th>状态</th></tr></thead><tbody>" +
+    rows + "</tbody></table>";
+
+  // ---- 散文里的数字 ----
+  // 上面那些 <b> 原先是手写死的字面量, 与图表用的是同一个数据源却各写各的, 改数据
+  // 后不会跟着变、也没有测试会发现。改成从 D.derived / D.energy_mix 取数。
+  // 这里只填**能从查询算出来**的量; 报告里的"论断型数字"(如"CUSUM 12 段里 9 段是
+  // 偏高")是人工判读的结论, 算不出来, 仍留在正文由人核对 —— 两者不可混淆。
+  fillProse();
+}
+
+// 按 data-fill 键取值。键 -> 取值函数, 集中在这里便于与模板一一对照。
+function fillProse(){
+  var dv = D.derived || {};
+  var mix = {};
+  (D.energy_mix || []).forEach(function(e){ mix[e.name] = e; });
+  var gas = mix["天然气"] || {}, el = mix["电力"] || {};
+
+  var FILL = {
+    "mix-gas-tce":  function(){ return gas.tce_pct.toFixed(2) + "%"; },
+    "mix-gas-cost": function(){ return gas.cost_pct.toFixed(2) + "%"; },
+    "mix-el-tce":   function(){ return el.tce_pct.toFixed(2) + "%"; },
+    "mix-el-cost":  function(){ return el.cost_pct.toFixed(2) + "%"; },
+    "top4-pct":     function(){ return dv.top4_pct.toFixed(1) + "%"; },
+    "tce-peak-ym":  function(){ return dv.tce_peak_ym; },
+    "tce-peak":     function(){ return num(dv.tce_peak, 2) + " tce"; },
+    "tce-trough-ym": function(){ return dv.tce_trough_ym; },
+    "tce-trough":   function(){ return num(dv.tce_trough, 2) + " tce"; },
+    "ci-max":       function(){ return optionalValue(dv.ci_max, 2); },
+    "ci-min":       function(){ return optionalValue(dv.ci_min, 2); },
+    // 环保绩效: 节能量链。折算系数(碳强度/单位能耗成本)与节能量本身都从
+    // 查询结果算, 模板里一个字都不写死 —— 换数据区间这三行跟着变。
+    "ci-all":       function(){
+      return (D.totals.co2 / D.totals.tce).toFixed(4) + " tCO₂/tce";
+    },
+    "save-tce":     function(){ return D.save_total === null ? "—" : num(D.save_total, 1); },
+    "save-co2":     function(){ return num(D.save_co2, 1); },
+    "save-cost":    function(){ return num(D.save_cost / 1e4, 1); },
+    "save-pct":     function(){ return changeLabel(D.save_pct); },
+    "save-top2-pct": function(){ return changeLabel(D.save_top2_pct, 1); },
+    // 直观参照: 京沪单程 ~1,080 客公里 x 0.15 kgCO₂/客公里 = 0.162 tCO₂/趟。
+    // 换成"棵树"会得到 10 万+ 这种量级, 读者第一反应是"这数编的吧" ——
+    // 参照物太大反而伤可信度, 换成航班同样直观但量级正常。
+    "save-plane":   function(){ return num(D.save_co2 / 0.162, 0); },
+    "standby-tce":  function(){ return dv.standby_tce.toFixed(2) + " tce"; },
+    "standby-cost": function(){ return "¥" + (dv.standby_cost / 1e4).toFixed(1) + " 万"; },
+    "dt-weekend-pct": function(){ return changeLabel(dv.dt_weekend_pct, 0); },
+    "dt-holiday-pct": function(){ return changeLabel(dv.dt_holiday_pct, 0); },
+    "day-counts": () => D.daytype.map(r => r.name + " " + r.days + " 天").join("、"),
+    "energy-count": () => D.energy_mix.length,
+    "observed-days": () => D.totals.days,
+    "temperature-days": () => D.temp_corr.n,
+    "temperature-bins": () => D.temp_bins.length,
+    "savings-description": () => D.save_total === null
+      ? "缺少可比单耗或对比期产量，无法估算基线差额。仍可查看对比期的节能情景。"
+      : "以下差额来自 " + D.savings.length + " 个有可比单耗和对比期产量的车间。",
+    // 与上面那批同源(都走 D.derived), 只是当初按"卡片"扫 A 类时漏了脚注。
+    // 相关系数带符号, 用 toFixed(3) 与 Q12 的原始精度一致; 正数补 "+"。
+    "corr-elec":  function(){ return signed(dv.corr_elec, 3); },
+    "corr-gas":   function(){ return signed(dv.corr_gas, 3); },
+    "corr-steam": function(){ return signed(dv.corr_steam, 3); },
+    "ws-count": () => D.workshops.length,
+    "utilities": () => D.workshops.filter(w => w.utility).map(w => w.name).join("、") || "无",
+    "ws-ranking": () => "能耗前 " + Math.min(4,D.workshops.length) + " 位为 " + D.workshops.slice(0,4).map(w => w.name).join("、"),
+    "unit-headline": function(){
+      var rows = D.unit_yoy.filter(w => Number.isFinite(w.pct));
+      return rows.length ? rows.length + " 个可比车间中，" + rows.filter(w => w.pct < 0).length + " 个单耗下降"
+                         : "单位产品能耗暂无可比变化率";
+    },
+    "deco-count": () => D.deco.length,
+    "standby-count": () => D.standby.length,
+    "saving-leaders": function(){
+      var top = D.savings.slice(0,2);
+      if (!top.length || !D.save_total) return "暂无可比较的占比。";
+      return top.map(w => w.name).join("、") + " 的差额占总差额的 " + D.save_top2_pct + "%。";
+    },
+    "alert-count": () => D.alerts.length,
+    "nov-comparison": function(){
+      return Object.keys(dv.mom_nov).sort().filter(ym =>
+        Number.isFinite(dv.mom_nov[ym]) && Number.isFinite(dv.mom_nov_daily[ym])
+      ).map(ym => ym + " 总量环比 " + pct(dv.mom_nov[ym],2) +
+        "，按有数据日计算的日均环比 " + pct(dv.mom_nov_daily[ym],2) + "。").join("");
+    },
+    "alert-max": function(){
+      var top = D.alerts.slice().sort((a,b) => b.mom - a.mom)[0];
+      return top ? "最大增幅为 " + top.ws + "（" + top.ym + "）的 " + top.mom + "%。" : "";
+    },
+    "holiday-comparison": () => D.cmp.filter(c => c.fixed_holiday).map(c =>
+      c.name + " 的 " + c.n_fixed + " 个超限日中有 " + c.fixed_holiday + " 个节假日"
+    ).join("；") || "未记录节假日超限。",
+    "method-comparison": () => D.cmp.map(c =>
+      c.name + "：固定阈值 " + c.n_fixed + " 天，基线 " + c.n_base + " 天，重合 " + c.n_both + " 天"
+    ).join("；") || "暂无对比记录。",
+    "noise-comparison": function(){
+      var row = D.cmp.filter(c => Number.isFinite(c.noise_ratio)).sort((a,b) => b.noise_ratio - a.noise_ratio)[0];
+      return row ? "噪声压低比最高的是 " + row.name + "（" + row.noise_ratio + "）。" : "暂无对比记录。";
+    },
+    "alarm-directions": () => D.cmp.map(c =>
+      c.name + " 偏高 " + c.cusum_hi + " 天、偏低 " + c.cusum_lo + " 天"
+    ).join("；") || "暂无记录",
+    "white-comparison": () => [0,1].filter(i => dv["white_cut"+i+"_name"]).map(function(i){
+      var k = "white_cut"+i+"_";
+      return dv[k+"name"] + "：" + dv[k+"raw"] + " → " + dv[k+"white"] + "，降幅 " + dv[k+"pct"] + "%";
+    }).join("；") || "暂无可比较峰值。",
+    // 清洗量级
+    "clean-raw":     function(){ return num(dv.clean_raw, 0); },
+    "clean-dup":     function(){ return num(dv.clean_dup, 0); },
+    "clean-energy":  function(){ return num(dv.clean_energy, 0); },
+    "clean-prod":    function(){ return num(dv.clean_prod, 0); },
+    "clean-days":    function(){ return num(dv.clean_days, 0); },
+    "clean-fixed-n": function(){ return num(dv.clean_fixed_n, 0); },
+    "clean-impute":  function(){ return num(dv.clean_impute_all, 0); },
+    // 偏低那几段的单日 |Z| 范围(两位小数, 与手写时的精度一致)
+    "cusum-lo-z-lo": function(){ return dv.cusum_lo_z_lo.toFixed(2); },
+    "cusum-lo-z-hi": function(){ return dv.cusum_lo_z_hi.toFixed(2); },
+    "clean-price":   function(){ return num(dv.clean_price, 0); },
+    "clean-recalc":  function(){ return num(dv.clean_recalc, 0); },
+    // 离群格子的离谱幅度: 原值是"该车间该品种正常日中位数"的多少倍(区间),
+    // 以及插补值只有原值的百分之几。原来正文手写"8~15 倍"与"6%",
+    // 实测是 3~18 倍与 9% —— 量级对得上, 所以三轮扫描都没盯上它。
+    "outlier-mult": function(){
+      if (dv.outlier_mult_lo === null || dv.outlier_mult_hi === null) return "—";
+      return dv.outlier_mult_lo + "~" + dv.outlier_mult_hi;
+    },
+    "outlier-impute-pct": function(){
+      // 与 outlier-mult 同样处理 null: 没有台账时它是"读不着", 不是 0%。
+      // num(null) 会渲染成 "0", 那是在断言一个假事实。
+      if (dv.outlier_impute_pct === null || dv.outlier_impute_pct === undefined) return "—";
+      return num(dv.outlier_impute_pct, 0);
+    },
+  };
+
+  // 依赖清洗台账的段落: 台账不在场时(CI 只用基线 Q*.csv 渲染)整块隐掉。
+  // 逐个数退化成 0 再拼出来是"清除了 0 条"这种错话 —— 宁可不显示。
+  var hasLedgers = !!dv.clean_ledgers_present;
+  document.querySelectorAll("[data-requires-ledgers]").forEach(function(el){
+    el.hidden = !hasLedgers;
+  });
+
+  // 带符号的三位小数: +0.174 / −0.956。用真正的减号 U+2212 而不是连字符,
+  // 与正文其余数字的记法一致(负号在中文排版里比 hyphen 清晰)。
+  function signed(v, d){
+    if (!Number.isFinite(v)) return "—";
+    return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
+  }
+
+  // 不设"已填过就跳过"的守卫: initStatic 在筛选后也会重跑, 而同一个 [data-fill]
+  // 集合里既有 hero 那种**必须**随筛选变的, 也有本函数这些全期口径的散文数字。
+  // 加守卫会把前者锁死在首屏的值上。散文数字每次重算结果相同, 重填无害。
+  document.querySelectorAll("[data-fill]").forEach(function(el){
+    var k = el.dataset.fill;
+    if (!FILL[k]) return;
+    try { el.textContent = FILL[k](); }
+    catch (e) { el.textContent = "—"; }
+  });
+}
+
+
+/* ---------------- 筛选栏 (#14 动态筛选) ----------------
+   只做三件事: 读控件 -> 写 FILTER -> applyFilter()。所有取舍留在 aggAll/rebuildView,
+   这里不该有任何业务判断。 */
+var RANGE_PRESETS = [
+  {k:"all", label:"全期"}, {k:"12m", label:"近 12 月"},
+  {k:"6m", label:"近 6 月"}, {k:"custom", label:"自定义"}
+];
+var DAY_ORDER = ["工作日", "周末", "节假日"];
+
+// 区间锚点取数据里的最后一天, 不是"今天" —— 报告是离线快照, 用今天会筛出空集
+function minDate(){ return D.filter_meta.min_date; }
+function maxDate(){ return D.filter_meta.max_date; }
+function shiftMonths(ymd, n){
+  var y = Number(ymd.slice(0, 4)), mo = Number(ymd.slice(5, 7)) - 1 + n;
+  y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+  // 日号夹到目标月的最后一天，避免从 31 日回退时漏掉较短月份的最后一天。
+  var last = new Date(y, mo + 1, 0).getDate();
+  var day = Math.min(Number(ymd.slice(8, 10)), last);
+  return y + "-" + ("0" + (mo + 1)).slice(-2) + "-" + ("0" + day).slice(-2);
+}
+
+function buildFilterUI(){
+  var bar = document.getElementById("filterbar");
+  if (!bar) return;
+
+  document.getElementById("f-range").innerHTML = RANGE_PRESETS.map(function(p){
+    return '<button type="button" data-k="' + p.k + '" aria-pressed="' +
+      (p.k === FILTER.preset) + '">' + p.label + "</button>";
+  }).join("");
+
+  // 车间芯片: W07 单独挂"公"字标(它是唯一会被单耗口径剔除的车间)
+  var codes = Object.keys(D.ws_meta).sort();
+  document.getElementById("f-ws").innerHTML =
+    '<button type="button" class="fchip-all" id="f-ws-all" aria-pressed="true">全选</button>' +
+    codes.map(function(c){
+      var m = D.ws_meta[c], util = m.proc === "公用工程";
+      return '<label class="fchip"><input type="checkbox" data-ws="' + c + '" checked>' +
+        '<span' + (util ? ' class="util"' : "") + ">" + m.name +
+        (util ? "<i>公</i>" : "") + "</span></label>";
+    }).join("");
+
+  document.getElementById("f-day").innerHTML = DAY_ORDER.map(function(k){
+    return '<button type="button" data-k="' + k + '" aria-pressed="true">' + k + "</button>";
+  }).join("");
+
+  var from = document.getElementById("f-from"), to = document.getElementById("f-to");
+  from.value = minDate(); to.value = maxDate();
+  from.min = to.min = minDate(); from.max = to.max = maxDate();
+  bar.hidden = false;
+  paintRange(FILTER.preset);
+
+  document.getElementById("f-range").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-k]");
+    if (b) setPreset(b.dataset.k);
+  });
+  from.addEventListener("change", function(){ setCustom(from.value, to.value); });
+  to.addEventListener("change", function(){ setCustom(from.value, to.value); });
+  document.getElementById("f-ws").addEventListener("change", readWs);
+  document.getElementById("f-ws-all").addEventListener("click", function(){
+    var boxes = document.querySelectorAll("#f-ws input[data-ws]");
+    var allOn = Array.prototype.every.call(boxes, function(b){ return b.checked; });
+    Array.prototype.forEach.call(boxes, function(b){ b.checked = !allOn; });
+    readWs();
+  });
+  document.getElementById("f-day").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-k]");
+    if (!b) return;
+    var on = b.getAttribute("aria-pressed") === "true";
+    // 至少留一档 —— 全关等于"没有数据", 那不是一个有意义的筛选状态
+    if (on && document.querySelectorAll('#f-day button[aria-pressed="true"]').length === 1) return;
+    b.setAttribute("aria-pressed", on ? "false" : "true");
+    readDay();
+  });
+  document.getElementById("f-reset").addEventListener("click", resetFilter);
+
+  applyFilter();   // 初次进入: 把"全期/全车间/全档"这个默认状态写到口径提示条上
+}
+
+function paintRange(preset){
+  document.querySelectorAll("#f-range button").forEach(function(b){
+    b.setAttribute("aria-pressed", String(b.dataset.k === preset));
+  });
+  var custom = preset === "custom";
+  document.getElementById("f-from").disabled = !custom;
+  document.getElementById("f-to").disabled = !custom;
+}
+function setPreset(k){
+  FILTER.preset = k;
+  if (k === "all"){ FILTER.from = ""; FILTER.to = ""; }
+  else if (k === "custom"){
+    FILTER.from = document.getElementById("f-from").value;
+    FILTER.to = document.getElementById("f-to").value;
+  } else {
+    FILTER.to = maxDate();
+    var start = shiftMonths(maxDate(), k === "12m" ? -12 : -6);
+    FILTER.from = start < minDate() ? minDate() : start;
+  }
+  document.getElementById("f-from").value = FILTER.from || minDate();
+  document.getElementById("f-to").value = FILTER.to || maxDate();
+  paintRange(k);
+  applyFilter();
+}
+function setCustom(f, t){
+  FILTER.preset = "custom";
+  FILTER.from = f; FILTER.to = t;
+  paintRange("custom");
+  applyFilter();
+}
+function readWs(){
+  var boxes = document.querySelectorAll("#f-ws input[data-ws]"), picked = [];
+  Array.prototype.forEach.call(boxes, function(b){ if (b.checked) picked.push(b.dataset.ws); });
+  // 全选 == 不筛这个维度。存 null 而不是"8 个元素的 Set", 这样 isFiltered() 与
+  // 未筛选路径判的是同一件事, 不会出现"筛了全部车间但行为不同"的中间态。
+  FILTER.ws = (picked.length && picked.length < boxes.length) ? new Set(picked) : null;
+  document.getElementById("f-ws-all").setAttribute("aria-pressed", String(!FILTER.ws));
+  applyFilter();
+}
+function readDay(){
+  var on = [];
+  document.querySelectorAll('#f-day button[aria-pressed="true"]').forEach(function(b){
+    on.push(b.dataset.k);
+  });
+  FILTER.day = on.length === 3 ? null : new Set(on);
+  applyFilter();
+}
+function resetFilter(){
+  document.querySelectorAll("#f-ws input[data-ws]").forEach(function(b){ b.checked = true; });
+  document.getElementById("f-ws-all").setAttribute("aria-pressed", "true");
+  document.querySelectorAll("#f-day button").forEach(function(b){ b.setAttribute("aria-pressed", "true"); });
+  FILTER.ws = null; FILTER.day = null;
+  setPreset("all");
+}
+
+/* 筛选生效的唯一入口。顺序有讲究:
+   先重建影子对象 -> 强制重绘所有图(renderAll 的跳过条件只比宽度不比数据) ->
+   失效并重建已展开的表格视图 -> 刷新 KPI/日型 -> 标记"不随筛选变化"的卡片。 */
+function applyFilter(){
+  if (!D || !D.totals) return;
+  // 必须**赋回** VIEW: 不带筛选时 rebuildView 原样返回 D, 筛选时返回聚合替身。
+  // 早先这里丢掉了返回值, 于是 VIEW 一旦变成筛选替身就再也回不去 —— 重置后
+  // 口径提示条写着"未筛选", hero 却还停在筛选值上(且会是**上一次**筛选的值)。
+  // 只在筛选↔筛选之间切换时看不出来, 必须"筛选 → 重置"才暴露。
+  VIEW = rebuildView(aggAll());
+
+  document.querySelectorAll("[data-chart]").forEach(function(h){ h.dataset.done = ""; });
+  renderAll(true);
+  // 大屏与正文共用 VIEW, 一起重算 —— 两个视图看到的总数必须是同一个
+  document.querySelectorAll("[data-dchart]").forEach(function(h){ h.dataset.done = ""; });
+  renderDash(true);
+  document.querySelectorAll("[data-table]").forEach(function(tv){
+    tv.dataset.built = "";
+    if (!tv.hidden){ tv.innerHTML = TABLES[tv.dataset.table](); tv.dataset.built = "1"; }
+  });
+  try { initStatic(); } catch (e) { console.error("筛选后刷新静态内容失败:", e); }
+
+  FILTER.note = filterNote();
+  var scope = document.getElementById("f-scope");
+  scope.dataset.active = isFiltered() ? "1" : "0";
+  scope.textContent = FILTER.note;
+  document.querySelectorAll(".card-scope").forEach(function(c){
+    c.setAttribute("data-scoped", isFiltered() ? "1" : "0");
+  });
+}
+
+function rangeLabel(){
+  if (FILTER.preset === "all") return "";
+  if (!FILTER.from && !FILTER.to) return "";
+  return (FILTER.from || "起点") + " ~ " + (FILTER.to || "终点");
+}
+function filterNote(){
+  if (!isFiltered()) return "全厂口径· 未筛选";
+  var parts = [];
+  var r = rangeLabel();
+  if (r) parts.push(r);
+  if (FILTER.ws) parts.push(FILTER.ws.size + " 个车间");
+  if (FILTER.day) parts.push(DAY_ORDER.filter(function(k){ return FILTER.day.has(k); }).join("/"));
+  return "已筛选：" + parts.join(" · ") + "（正文数字仍为全期口径）";
+}
+
+/* ============================================================================
+   大屏视图 —— 图表与 KPI
+
+   与原报告的图不是同一批函数, 刻意分开:
+     · 原报告的图是"配文字的图", 每张都有大段 card-sub 解释, 高度用 drawLine 的
+       固定 height; 大屏要在 1600px 宽里挤下六格, 高度必须自持。
+     · 大屏的新图(热力图/帕累托/叠加柱)原报告里没有, 但原报告的图在大屏里都
+       已经有一份对应物, 所以不复用 —— 复用会让两处布局互相牵制。
+   配色见 CSS 里 .dash-mode 那段注释: 另取 6 槽, 明暗两套都过了 validate_palette.js。
+   ========================================================================== */
+
+/* 大屏专用色板。从 CSS 变量取, 好让明暗两套在主题切换时自动生效 —— 数值不写死在 JS 里。
+   dash[] 给"按能源品种上色"那种需要按下标取色的场景(叠加条/图例);
+   d1..d6 给它旁边那些只用到一两个槽的图(月柱/环比线/碳强度点), 省得记下标。 */
+function dashTokens(){
+  var c = [cssv("--d-1"), cssv("--d-2"), cssv("--d-3"),
+           cssv("--d-4"), cssv("--d-5"), cssv("--d-6")];
+  return {dash:c, d1:c[0], d2:c[1], d3:c[2], d4:c[3], d5:c[4], d6:c[5]};
+}
+
+/* KPI 带: 六格。数字全部从 VIEW 的**聚合后**字段取, 所以随筛选重算。
+   第六格"待机能耗"是唯一一个不随筛选变的量 —— 它来自 Q13 的停产日口径, 没有
+   立方体支撑; 调暗并注明"全期口径", 而不是编一个随筛选变化的假数字。 */
+function drawDashKpis(){
+  var T = VIEW.totals, nd = T.days;
+  var semantics = semanticSelection();
+  var cost = semantics.total_cost_yuan.value === null ? 0 : semantics.total_cost_yuan.value;
+  var co2 = semantics.total_carbon_tco2.value === null ? 0 : semantics.total_carbon_tco2.value;
+  var dv = D.derived || {};
+  var standbyTce = dv.standby_tce || 0;
+
+  // 单耗: 只在**选了且仅选了单个车间**时给数。
+  // 为什么不做"全厂加权": 各车间产量单位不同(吨/件/台/平方米, 见 指标字典 §1),
+  // 跨车间把产量加起来是没有物理意义的 —— 8 个车间混着除出来是 4.78 kgce/t,
+  // 而熔炼车间单独是 68.6 kgce/t, 前者不对应任何真实量。宁可不给, 也不给一个
+  // 读者会当成"全厂单耗"的假数。
+  // 另: 公用工程(W07)必须排除 —— 它产蒸汽供其他车间二次消费, 单耗口径下会重复计入。
+  var ue = null, ueNote = "";
+  var wsd = D.ws_daily;
+  var picked = FILTER.ws === null ? null : Array.from(FILTER.ws);
+  if (wsd && picked && picked.length === 1){
+    var code = picked[0];
+    var meta = D.ws_meta[code] || {};
+    if (meta.proc === "公用工程"){
+      ueNote = meta.name + " 属公用工程，不参与单耗口径";
+    } else {
+      var intensity = semantics.energy_intensity_kgce;
+      if (intensity.value !== null){
+        ue = intensity.value;
+        ueNote = meta.name + " · " + intensity.row_count + " 个车间日";
+      } else {
+        ueNote = meta.name + "：当前筛选下没有产量记录";
+      }
+    }
+  } else {
+    ueNote = "请只选一个车间（产量单位不同，不可跨车间合并）";
+  }
+  // 筛选后月度环比改由 monthly 自带(rebuildView 重算过), 取最后一月
+  var mm = VIEW.monthly.length > 1 ? VIEW.monthly[VIEW.monthly.length - 1] : null;
+  var mom = mm && mm.mom !== null && mm.mom !== undefined ? mm.mom : null;
+
+  var tiles = [
+    {l:"综合能耗", v:nd ? num(T.tce, 1) : "—", u:"tce",
+     n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天 · 日均 " + (T.tce / nd).toFixed(2) : "筛选区间 0 天"},
+    {l:"能源费用", v:nd ? "¥" + (cost / 1e8).toFixed(3) : "—", u:"亿",
+     n:nd ? "日均 ¥" + num(cost / nd, 0) : "无日均数据"},
+    {l:"碳排放", v:nd ? num(co2, 1) : "—", u:"tCO₂",
+     n:"碳排强度 " + (T.tce ? (co2 / T.tce).toFixed(3) : "—") + " tCO₂/tce"},
+    {l:"单位产品能耗", v:ue === null ? "—" : ue.toFixed(1), u:ue === null ? "" : "kgce/产量单位",
+     n:ueNote},
+    {l:"末期环比", v:mom === null ? "—" : pct(mom, 1), u:"",
+     n:mm ? mm.ym + " 相对上月" : "区间不足两月",
+     cls: mom === null ? "" : (mom > 0 ? "up" : "down")},
+    {l:"待机损耗", v:num(standbyTce, 1), u:"tce",
+     n:"全期口径 · 不随筛选变化"}
+  ];
+  document.getElementById("dash-kpis").innerHTML = tiles.map(function(k){
+    return '<div class="dkpi"><p class="dkpi-label">' + k.l + "</p>" +
+      '<p class="dkpi-value">' + k.v + (k.u ? "<u>" + k.u + "</u>" : "") + "</p>" +
+      '<p class="dkpi-note' + (k.cls ? " " + k.cls : "") + '">' + k.n + "</p></div>";
+  }).join("");
+}
+
+/* 大屏每张图的公共外壳: 视图尺寸、坐标工具、命中层复位。
+   宽度取宿主 clientWidth(切回来时才量得到, 所以切视图必须 force 重画)。 */
+function dashFrame(host, key, h){
+  var W = Math.round(host.clientWidth);
+  if (!W) return null;
+  host.innerHTML = "";
+  var H = h;
+  var svg = mk("svg", {width:W, height:H, viewBox:"0 0 " + W + " " + H, role:"img",
+                       "aria-label":key});
+  host.appendChild(svg);
+  return {svg:svg, W:W, H:H};
+}
+/* 按容器宽度选的刻度步长(复用报告里的 niceStep)。 */
+function daxTicks(max, n){ return ticks(max || 1, n || 4); }
+
+/* ---------------- 大屏 1: 月度综合能耗(柱) ----------------
+   这里刻意**不带环比线**。能耗(tce)与环比(%)量纲不同, 叠进一个坐标系就是双轴图 ——
+   它会让读者以为两条曲线的高低差有意义, 而这个"相关性"是坐标缩放造出来的, 不是数据里的。
+   环比单独一张图(drawDashMom), 各自一条轴, 各有自己的零点。 */
+function drawDashMonth(host, W, T, narrow){
+  var f = dashFrame(host, "月度综合能耗", narrow ? 240 : 268);
+  if (!f) return;
+  var svg = f.svg, H = f.H;
+  var rows = VIEW.monthly;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
+
+  var padL = 52, padR = 14, padT = 16, padB = 34;
+  var plotW = Math.max(40, W - padL - padR), plotH = H - padT - padB;
+  var mx = Math.max.apply(null, rows.map(function(r){ return r.tce; }));
+  var sc = daxTicks(mx, 3);
+  var band = plotW / rows.length;
+  var bw = Math.max(3, Math.min(22, band - 8));       // 细柱, 留白
+  var y = function(v){ return padT + plotH - v / sc.top * plotH; };
+
+  sc.list.forEach(function(v){
+    mk("line", {x1:padL, y1:y(v), x2:padL + plotW, y2:y(v),
+                class: v === 0 ? "c-axis" : "c-grid"}, svg);
+    tx(svg, padL - 8, y(v) + 3.5, num(v), "c-label", "end");
+  });
+
+  rows.forEach(function(r, i){
+    var cx = padL + band * i + band / 2;
+    var yy = y(r.tce), hh = padT + plotH - yy;
+    var rad = Math.min(4, bw / 2, hh / 2);          // 数据端圆角, 基线端方角
+    mk("path", {d:"M" + (cx - bw/2) + "," + yy + " h" + (bw - rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + rad + "," + rad + " v" + (hh - 2*rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + (-rad) + "," + rad + " h" + (-(bw - rad)) + " z",
+                fill:T.d1}, svg);
+  });
+
+  // 只标峰值与末端, 不逐柱标数 —— 逐点标注会糊成一片。
+  // 峰值恰好在末端时两个标签会叠在同一根柱上, 这时只留末端那一个。
+  var mi = 0;
+  rows.forEach(function(r, i){ if (r.tce > rows[mi].tce) mi = i; });
+  var li = rows.length - 1, cxl = padL + band * li + band / 2;
+  if (mi !== li){
+    tx(svg, padL + band * mi + band / 2, y(rows[mi].tce) - 7, num(rows[mi].tce, 0), "c-value", "middle");
+  }
+  tx(svg, Math.min(cxl, W - padR - 2), y(rows[li].tce) - 7, num(rows[li].tce, 0), "c-value", "end");
+
+  daxMonthTicks(svg, rows, padL, band, plotW, W, H, padB, padR, li, cxl);
+
+  // 命中层: 按月分带, 整块可点(比命中 4px 的柱宽得多)
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:padL + band * i, y:padT, width:band, height:plotH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.ym + "</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d1 + '"></i>综合能耗</span><span>' + num(r.tce, 2) + " tce</span></div>" +
+        '<div class="tip-r"><span>能源费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
+        '<div class="tip-r"><span>碳排放</span><span>' + num(r.co2, 2) + " tCO₂</span></div>" +
+        '<div class="tip-r"><span>环比</span><span>' +
+          (r.mom === null || r.mom === undefined ? "—" : r.mom.toFixed(2) + "%") + "</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ---------------- 大屏 1b: 月度环比(线, 独立一张图) ----------------
+   零点必须在图里 —— 环比正负是两个方向相反的结论, 从 0 起画才读得出"这月是涨是跌"。
+   首月没有上月, mom 为 null, 线条在此断开而不是接到 0。 */
+function drawDashMom(host, W, T, narrow){
+  var f = dashFrame(host, "月度环比", narrow ? 240 : 268);
+  if (!f) return;
+  var svg = f.svg, H = f.H;
+  var rows = VIEW.monthly;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
+
+  var padL = 52, padR = 14, padT = 16, padB = 34;
+  var plotW = Math.max(40, W - padL - padR), plotH = H - padT - padB;
+  var vals = rows.map(function(r){ return r.mom; })
+                 .filter(function(v){ return v !== null && v !== undefined; });
+  if (!vals.length){ host.textContent = "区间不足两月，无法计算环比"; return; }
+
+  var mmax = Math.max.apply(null, vals.map(Math.abs).concat([1]));
+  var band = plotW / rows.length;
+  var y = function(v){ return padT + plotH / 2 - v / mmax * (plotH / 2 - 8); };
+
+  mk("line", {x1:padL, y1:y(0), x2:padL + plotW, y2:y(0), class:"c-axis"}, svg);
+  [mmax, 0, -mmax].forEach(function(v){
+    if (v !== 0) mk("line", {x1:padL, y1:y(v), x2:padL + plotW, y2:y(v), class:"c-grid"}, svg);
+    tx(svg, padL - 8, y(v) + 3.5, (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(0) + "%",
+       "c-label", "end");
+  });
+
+  var d = "", started = false;
+  rows.forEach(function(r, i){
+    if (r.mom === null || r.mom === undefined){ started = false; return; }
+    var cx = padL + band * i + band / 2;
+    d += (started ? " L" : " M") + cx + "," + y(r.mom);
+    started = true;
+  });
+  if (d) mk("path", {d:d, fill:"none", stroke:T.d2, "stroke-width":2,
+                     "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+
+  rows.forEach(function(r, i){
+    if (r.mom === null || r.mom === undefined) return;
+    mk("circle", {cx:padL + band * i + band / 2, cy:y(r.mom), r:2.5,
+                  fill:T.d2, stroke:T.surface, "stroke-width":2}, svg);
+  });
+
+  var li = rows.length - 1, cxl = padL + band * li + band / 2;
+  if (rows[li].mom !== null && rows[li].mom !== undefined){
+    tx(svg, Math.min(cxl, W - padR - 2), y(rows[li].mom) - 8,
+       (rows[li].mom > 0 ? "+" : "") + rows[li].mom.toFixed(0) + "%", "c-value", "end");
+  }
+
+  daxMonthTicks(svg, rows, padL, band, plotW, W, H, padB, padR, li, cxl);
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:padL + band * i, y:padT, width:band, height:plotH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.ym + "</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d2 + '"></i>环比</span><span>' +
+          (r.mom === null || r.mom === undefined ? "—" : r.mom.toFixed(2) + "%") + "</span></div>" +
+        '<div class="tip-r"><span>综合能耗</span><span>' + num(r.tce, 2) + " tce</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* 月度两图的 x 轴刻度: 按宽度抽稀, 首末刻度贴边, 保证末位一定出现。 */
+function daxMonthTicks(svg, rows, padL, band, plotW, W, H, padB, padR, li, cxl){
+  var minGap = 46, stepI = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(plotW / minGap))));
+  var idxs = [];
+  for (var i = 0; i < rows.length; i++) if (i % stepI === 0) idxs.push(i);
+  if (idxs[idxs.length - 1] !== li) idxs.push(li);
+  idxs = idxs.filter(function(k){ return k === li || Math.abs((padL + band*k + band/2) - cxl) >= minGap; });
+  idxs.forEach(function(k){
+    // 首末刻度用 anchor 贴边, 否则 "24-01" 会有一半伸到绘图区外
+    var anc = k === 0 ? "start" : (k === li ? "end" : "middle");
+    tx(svg, padL + band * k + band / 2, H - padB + 18, rows[k].ym.slice(2), "c-label", anc);
+  });
+}
+
+/* ---------------- 大屏 2: 能源结构(水平叠加条) ----------------
+   6 类能源, 单条 100% 堆叠。段间留 2px 底色缝(不是描边) —— 描边会给非数据的
+   墨水加重; 缝宽全条一致, 相邻段因此分得开。
+   段内标数只在**放得下**时画, 放不下就跳过交给图例与悬停 —— 裁字比不标更糟。 */
+function drawDashStack(host, W, T, narrow){
+  var f = dashFrame(host, "能源品种结构", 118);
+  if (!f) return;
+  var svg = f.svg;
+  var rows = VIEW.energy_mix;
+  var total = rows.reduce(function(a, r){ return a + r.tce; }, 0);
+  if (!(total > 0)){ host.textContent = "无数据"; return; }
+
+  var padL = 4, padR = 4, y0 = 34, barH = 44;
+  var plotW = W - padL - padR;
+  var gap = 2;
+  var avail = plotW - gap * Math.max(0, rows.length - 1);
+  var x = padL;
+
+  rows.forEach(function(r, i){
+    var w = avail * (r.tce / total);
+    if (w <= 0) return;
+    var first = i === 0, last = i === rows.length - 1;
+    var rad = Math.min(4, w / 2);
+    // 首段左端圆、末段右端圆, 中间段两端方角 —— 数据端圆角, 接缝端方角
+    var dl;
+    if (first && last){
+      dl = "M" + (x + rad) + "," + y0 + " h" + (w - 2*rad) + " a" + rad + "," + rad +
+           " 0 0 1 " + rad + "," + rad + " v" + (barH - 2*rad) + " a" + rad + "," + rad +
+           " 0 0 1 " + (-rad) + "," + rad + " h" + (-(w - 2*rad)) + " a" + rad + "," + rad +
+           " 0 0 1 " + (-rad) + "," + (-rad) + " v" + (-(barH - 2*rad)) + " a" + rad + "," + rad +
+           " 0 0 1 " + rad + "," + (-rad) + " z";
+    } else if (first){
+      dl = "M" + (x + rad) + "," + y0 + " h" + (w - rad) + " v" + barH + " h" + (-(w - rad)) +
+           " a" + rad + "," + rad + " 0 0 1 " + (-rad) + "," + (-rad) + " v" + (-(barH - 2*rad)) +
+           " a" + rad + "," + rad + " 0 0 1 " + rad + "," + (-rad) + " z";
+    } else if (last){
+      dl = "M" + x + "," + y0 + " h" + (w - rad) + " a" + rad + "," + rad + " 0 0 1 " + rad + "," + rad +
+           " v" + (barH - 2*rad) + " a" + rad + "," + rad + " 0 0 1 " + (-rad) + "," + rad +
+           " h" + (-(w - rad)) + " z";
+    } else {
+      dl = "M" + x + "," + y0 + " h" + w + " v" + barH + " h" + (-w) + " z";
+    }
+    mk("path", {d:dl, fill:T.dash[i] || T.dim}, svg);
+
+    // 段内标数: 文本宽度按 11px 中文约 11px/字、数字约 7px/字估算, 两边各留 6px
+    var lab = r.tce_pct.toFixed(1) + "%";
+    var need = lab.length * 7 + 12;
+    if (w >= need){
+      tx(svg, x + w / 2, y0 + barH / 2 + 4, lab, "c-value", "middle")
+        .setAttribute("style", "fill:#fff");
+    }
+    x += w + gap;
+  });
+
+  tx(svg, padL, 18, num(total, 0) + " tce", "c-value");
+  tx(svg, W - padR, 18, rows.length + " 种能源", "c-label", "end");
+
+  // 图例: 段内标不下的品种靠它认身份(颜色只做辅助, 文字才是身份通道)
+  document.getElementById("dlg-stack").innerHTML = rows.map(function(r, i){
+    return '<span><i style="background:' + (T.dash[i] || T.dim) + '"></i>' + r.name +
+           " " + r.tce_pct.toFixed(1) + "%</span>";
+  }).join("");
+
+  var hit = mk("g", null, svg);
+  var hx = padL;
+  rows.forEach(function(r, i){
+    var w = avail * (r.tce / total);
+    if (w > 0){
+      var rect = mk("rect", {x:hx, y:y0, width:w, height:barH, class:"c-hit"}, hit);
+      rect.addEventListener("mousemove", function(ev){
+        var b = host.getBoundingClientRect();
+        showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+          '<span class="tip-t">' + r.name + "（" + r.unit + "）</span>" +
+          '<div class="tip-r"><span>折标煤</span><span>' + num(r.tce, 2) + " tce</span></div>" +
+          '<div class="tip-r"><span>折标煤占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
+          '<div class="tip-r"><span>费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
+          '<div class="tip-r"><span>实物量</span><span>' + num(r.qty, 0) + " " + r.unit + "</span></div>");
+      });
+      rect.addEventListener("mouseleave", function(){ hideTip(host); });
+      hx += w + gap;
+    }
+  });
+}
+
+/* ---------------- 大屏 3: 车间排行(条) + 碳强度(点) ----------------
+   条形是**单一系列**, 所以全部用同一个色槽 —— 按数值深浅上色会把长度已经
+   表达过的信息用颜色再说一遍, 白白烧掉唯一的身份通道。只有公用工程 W07 例外:
+   它用强调色, 因为"这台是别台的重复计入"是这张图唯一要说的事。 */
+function drawDashWs(host, W, T, narrow){
+  var f = dashFrame(host, "车间能耗排行", 40 + VIEW.workshops.length * 30);
+  if (!f) return;
+  var svg = f.svg, H = f.H;
+  var rows = VIEW.workshops;
+  if (!rows.length){ host.textContent = "无数据"; return; }
+
+  var nameW = narrow ? 74 : 92, padR = narrow ? 54 : 66, padT = 22, axisH = 26;
+  var rowH = 30, plotX = nameW, plotW = Math.max(50, W - nameW - padR);
+  var plotH = rows.length * rowH;
+  var sc = daxTicks(Math.max.apply(null, rows.map(function(r){ return r.tce; })), 3);
+  var x = function(v){ return plotX + v / sc.top * plotW; };
+  var barH = 12;
+
+  sc.list.forEach(function(v){
+    if (v === 0) return;
+    mk("line", {x1:x(v), y1:padT - 4, x2:x(v), y2:padT + plotH, class:"c-grid"}, svg);
+  });
+  mk("line", {x1:plotX, y1:padT - 4, x2:plotX, y2:padT + plotH, class:"c-axis"}, svg);
+  sc.list.forEach(function(v){ tx(svg, x(v), padT - 10, num(v), "c-label", "middle"); });
+
+  // 碳强度点(右轴独立): 单耗类口径要剔除公用工程, 但碳强度是"总量比"不涉及单耗,
+  // 所以这里保留 W07 —— 与 Q21 的口径一致。
+  var ci = rows.map(function(r){ return r.tce > 0 ? r.co2 / r.tce : null; });
+  var ciMax = Math.max.apply(null, ci.concat([0.0001]));
+  var cx0 = plotX + plotW + 16, cx1 = W - 8;
+  var cxo = function(v){ return cx0 + (cx1 - cx0) * (v / ciMax); };
+
+  rows.forEach(function(r, i){
+    var bandY = padT + i * rowH, midY = bandY + rowH / 2;
+    tx(svg, 0, midY + 4, r.name, r.utility ? "c-name hot" : "c-name");
+    var w = Math.max(2, x(r.tce) - plotX);
+    var rad = Math.min(4, w / 2, barH / 2);
+    mk("path", {d:"M" + plotX + "," + (midY - barH/2) + " h" + (w - rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + rad + "," + rad + " v" + (barH - 2*rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + (-rad) + "," + rad + " h" + (-(w - rad)) + " z",
+                fill: r.utility ? T.m1 : T.dim}, svg);
+    tx(svg, plotX + w + 6, midY + 4, r.tce_pct.toFixed(1) + "%", "c-value");
+
+    if (ci[i] !== null) mk("circle", {cx:cxo(ci[i]), cy:midY, r:4, fill:T.d3, stroke:T.surface, "stroke-width":2}, svg);
+  });
+  tx(svg, cx0, padT - 10, "tCO₂/tce", "c-label", "middle");
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:0, y:padT + i * rowH, width:W, height:rowH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "（" + r.process + "）</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + (r.utility ? T.m1 : T.dim) + '"></i>综合能耗</span><span>' + num(r.tce, 2) + " tce</span></div>" +
+        '<div class="tip-r"><span>能耗占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d3 + '"></i>碳排强度</span><span>' + optionalValue(ci[i],3) + " tCO₂/tce</span></div>" +
+        '<div class="tip-r"><span>能源费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
+        (r.utility ? '<div class="tip-r"><span>口径</span><span>公用工程·重复计入</span></div>' : ""));
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* ---------------- 大屏 4: 能源 × 车间 热力图 ----------------
+   顺序色(单一色相, 浅→深)而非分类色: 这里编码的是**量**(用能多少), 不是身份。
+   用彩虹或分类色编码量会让读者以为格子之间有"种类"关系。
+   最小值也留一档可见色(不从底色起步), 否则"小而真"的格子和"没有数据"分不出来。 */
+function drawDashHeat(host, W, T, narrow){
+  var f = dashFrame(host, "能源品种与车间能耗热力图", 0);
+  if (!f) return;
+  var svg = f.svg;
+
+  // 从立方体重算 能源 × 车间, 这样才随筛选走
+  var cells = {}, enSet = {}, wsSet = {};
+  var e = D.energy_daily;
+  for (var i = 0; i < e.length; i++){
+    var r = e[i];
+    if (!wsMatch(r.code) || !dateMatch(r.d)) continue;
+    if (FILTER.day !== null){
+      // 日型筛选要作用到立方体上, 与 aggAll 同一套做法(否则与 KPI 对不上)
+      if (!wsDayOk(r.code, r.d)) continue;
+    }
+    var k = r.e + "|" + r.code;
+    cells[k] = (cells[k] || 0) + r.tce;
+    enSet[r.e] = 1; wsSet[r.code] = 1;
+  }
+  var ens = Object.keys(enSet).sort();
+  var wss = Object.keys(wsSet).sort();
+  if (!ens.length || !wss.length){ host.textContent = "无数据"; return; }
+
+  // 色阶: 用同一色相的 6 档, 由 --d-seq-1(浅) 到 --d-seq-6(深)
+  var ramp = [cssv("--d-seq-1"), cssv("--d-seq-2"), cssv("--d-seq-3"),
+              cssv("--d-seq-4"), cssv("--d-seq-5"), cssv("--d-seq-6")];
+  // 上界取 P90 而不是最大值: 本表最大格(动力站天然气 16,201 tce)比其余格大两个
+  // 数量级, 拿它当分母会把 90% 的格压进最浅那一档, 热力图等于没画。
+  // 超过上界的格统一给最深档(色阶图例注明"≥"), 值仍在悬停与表格里, 不失真。
+  var nz = [], grand = 0;
+  for (var kk in cells){ if (cells[kk] > 0) nz.push(cells[kk]); grand += cells[kk]; }
+  nz.sort(function(a, b){ return a - b; });
+  var maxV = nz.length ? nz[Math.min(nz.length - 1, Math.floor(nz.length * 0.9))] : 1;
+  function rampOf(v){
+    if (!(v > 0)) return cssv("--surface-2");
+    var t = Math.min(1, v / maxV);
+    return ramp[Math.min(ramp.length - 1, Math.floor(t * ramp.length))];
+  }
+
+  var labW = narrow ? 58 : 68, top = 22, rowH = 30;
+  // 列宽**不设下限**。原来写的是 Math.max(24, ...): 下限本意是"列太窄画不出格子",
+  // 但它掩盖了真实矛盾 —— 手机上台面只有 ~190px 可分配, 8 列就是 24px/列, 而中文
+  // 4 字标签有 44px 宽, 于是格子照画、标签全叠在一起(线上实测: 相邻标签中心距
+  // 24px, 每个宽 44px, 每对重叠 20px)。宁可列窄一点, 也不能让标签叠。
+  var colW = (W - labW - 6) / wss.length;
+
+  // 按实际渲染字体测量最长名称，避免主题布局改字号后标签重叠。
+  // 空间不足时用编号，完整名称保留在图下方对照行。
+  var labelProbe = tx(svg, 0, 0, "", "c-label");
+  var widestLabel = 0;
+  wss.forEach(function(c){
+    labelProbe.textContent = (D.ws_meta[c] || {name:c}).name;
+    widestLabel = Math.max(widestLabel, labelProbe.getComputedTextLength());
+  });
+  labelProbe.remove();
+  var numbered = (colW - 8) < widestLabel;
+
+  // 对照行要在定高度**之前**折好 —— 它占几行决定了 svg 要多高。
+  // 早先的写法是先定 H(只预留 15px)、再画对照、最后按 H-11 硬算图例位置:
+  // 对照折了 3 行(36px)时直接压进图例区, 两者叠在一起(手机截图实测)。
+  // 现在: 先折行 -> 用行数定 H -> 图例排在对照之下。
+  //
+  // 宽度必须**按字符类型分别估**: 早先一律乘 6.3px, 那是西文的经验值, 而中文在
+  // c-note(10.5px)下是约 10.5px/字 —— 低估近一倍, 于是"看着放得下"的行实际捅出
+  // 右边界(实测 360/430/540/1024/1152 五个宽度都溢出)。中文按 10.5 算全宽,
+  // 数字与点按 5.8 算半宽。
+  function noteW(s){
+    var w = 0;
+    for (var ci = 0; ci < s.length; ci++){
+      w += s.charCodeAt(ci) > 0x2E80 ? 10.5 : 5.8;
+    }
+    return w;
+  }
+  var noteLines = [];
+  if (numbered){
+    var pairs = wss.map(function(c, j){
+      return (j + 1) + "." + ((D.ws_meta[c] || {name:c}).name);
+    });
+    var line = "";
+    for (var pi = 0; pi < pairs.length; pi++){
+      var cand = line ? line + "  " + pairs[pi] : pairs[pi];
+      if (noteW(cand) > W && line){ noteLines.push(line); line = pairs[pi]; }
+      else { line = cand; }
+    }
+    if (line) noteLines.push(line);
+  }
+
+  var noteH = noteLines.length * 12;
+  var H = top + ens.length * rowH + 22 + (noteH ? noteH + 4 : 0);
+  svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+
+  var gap = 2;   // 格间底色缝, 与叠加条同一套做法
+  wss.forEach(function(c, j){
+    var m = D.ws_meta[c] || {name:c};
+    tx(svg, labW + colW * j + colW / 2, top - 8, numbered ? String(j + 1) : m.name,
+       "c-label", "middle");
+  });
+  var baseY = top + ens.length * rowH + 11;
+  for (var ni = 0; ni < noteLines.length; ni++){
+    tx(svg, 0, baseY + ni * 12, noteLines[ni], "c-note");
+  }
+  ens.forEach(function(code, i){
+    var m = D.en_meta[code] || {name:code};
+    tx(svg, 0, top + rowH * i + rowH / 2 + 4, m.name, "c-name");
+  });
+  ens.forEach(function(code, i){
+    wss.forEach(function(c, j){
+      var v = cells[code + "|" + c] || 0;
+      var x0 = labW + colW * j, y0 = top + rowH * i;
+      mk("rect", {x:x0, y:y0, width:colW - gap, height:rowH - gap, rx:3,
+                  fill:rampOf(v)}, svg);
+      var hit = mk("rect", {x:x0, y:y0, width:colW - gap, height:rowH - gap, class:"c-hit"}, svg);
+      hit.addEventListener("mousemove", function(ev){
+        var b = host.getBoundingClientRect();
+        var wm = D.ws_meta[c] || {name:c}, em = D.en_meta[code] || {name:code, unit:""};
+        showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+          '<span class="tip-t">' + wm.name + " · " + em.name + "</span>" +
+          '<div class="tip-r"><span>折标煤</span><span>' + num(v, 2) + " tce</span></div>" +
+          '<div class="tip-r"><span>占全厂</span><span>' +
+            (grand > 0 ? (v / grand * 100).toFixed(2) : "0.00") + "%</span></div>");
+      });
+      hit.addEventListener("mouseleave", function(){ hideTip(host); });
+    });
+  });
+
+  // 色阶图例: 顺序色必须给刻度, 否则读者无从知道深浅对应多少。
+  // 右端写"≥"是因为色阶被 P90 截断过 —— 最深那一档代表"到这里及以上"。
+  // 窄屏放不下整句, 拆成两行 —— 一句 248px 的注释在 390px 上会直接捅出右边界。
+  var ly = H - 11, lw = Math.min(96, Math.max(48, W * 0.22)), lh = 8;
+  tx(svg, 0, ly + 6, "少", "c-note");
+  for (var s = 0; s < ramp.length; s++){
+    mk("rect", {x:16 + s * (lw / ramp.length), y:ly - 2, width:lw / ramp.length, height:lh,
+                fill:ramp[s]}, svg);
+  }
+  var lx = 16 + lw + 6, lnote = "多（≥ " + num(maxV, 0) + " tce）";
+  tx(svg, lx, ly + 6, lnote, "c-note");
+  if (lx + lnote.length * 6.2 > W - 4){
+    tx(svg, lx, ly + 6, "多", "c-note");
+    tx(svg, 16, ly + 20, "色阶上界取 P90 = " + num(maxV, 0) + " tce，更深即为 ≥ 此值", "c-note");
+  }
+}
+
+/* 日型筛选在立方体上的查询: (车间,日) 是否落在所选日型内。
+   与 aggAll 里那张 skip 表同源同义 —— 两处必须一致, 否则大屏 KPI 与热力图会
+   对同一个筛选状态给出两个总数。 */
+function wsDayOk(code, d){
+  if (FILTER.day === null) return true;
+  var wsd = D.ws_daily;
+  for (var i = 0; i < wsd.length; i++){
+    if (wsd[i].code === code && wsd[i].d === d) return dayMatch(wsd[i].day);
+  }
+  return true;
+}
+
+/* ---------------- 大屏 5: 全厂日度能耗 + 7 日移动平均 ----------------
+   移动平均在**前端按筛选后的序列重算**, 不是读 Q18 —— Q18 是全期口径的固定
+   窗口, 筛选后窗口两端会跨出区间, 直接用它会把区间外的天数悄悄算进来。
+   序列本身按日聚合自立方体, 因为 ws_daily 不含能源维度而这里要的是全厂合计。 */
+function drawDashDaily(host, W, T, narrow){
+  var f = dashFrame(host, "全厂日度能耗与七日移动平均", narrow ? 200 : 230);
+  if (!f) return;
+  var svg = f.svg, H = f.H;
+
+  var byDate = {};
+  var w = D.ws_daily;
+  for (var i = 0; i < w.length; i++){
+    var r = w[i];
+    if (!wsMatch(r.code) || !dateMatch(r.d)) continue;
+    if (FILTER.day !== null && !dayMatch(r.day)) continue;
+    byDate[r.d] = (byDate[r.d] || 0) + r.tce;
+  }
+  var days = Object.keys(byDate).sort();
+  if (days.length < 2){ host.textContent = "筛选区间过短，无法绘制趋势"; return; }
+  var vals = days.map(function(d){ return byDate[d]; });
+
+  var ma = [], win = 7;
+  for (var j = 0; j < vals.length; j++){
+    var lo = Math.max(0, j - win + 1);
+    var s = 0; for (var q = lo; q <= j; q++) s += vals[q];
+    ma.push(s / (j - lo + 1));
+  }
+
+  var padL = 52, padR = 12, padT = 16, padB = 28;
+  var plotW = Math.max(40, W - padL - padR), plotH = H - padT - padB;
+  var sc = daxTicks(Math.max.apply(null, vals), 3);
+  var X = function(i){ return padL + i / (days.length - 1) * plotW; };
+  var Y = function(v){ return padT + plotH - v / sc.top * plotH; };
+
+  sc.list.forEach(function(v){
+    mk("line", {x1:padL, y1:Y(v), x2:padL + plotW, y2:Y(v),
+                class: v === 0 ? "c-axis" : "c-grid"}, svg);
+    tx(svg, padL - 8, Y(v) + 3.5, num(v), "c-label", "end");
+  });
+
+  var d1 = "", d2 = "";
+  vals.forEach(function(v, i){ d1 += (i ? " L" : "M") + X(i) + "," + Y(v); });
+  ma.forEach(function(v, i){ d2 += (i ? " L" : "M") + X(i) + "," + Y(v); });
+  // 原始序列先画、调暗; 移动平均后画、加重 —— 平滑后的线是这张图的结论
+  mk("path", {d:d1, fill:"none", stroke:T.dim, "stroke-width":1, opacity:.75}, svg);
+  mk("path", {d:d2, fill:"none", stroke:T.d1, "stroke-width":2,
+              "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+
+  var li = days.length - 1;
+  mk("circle", {cx:X(li), cy:Y(ma[li]), r:4, fill:T.d1, stroke:T.surface, "stroke-width":2}, svg);
+  tx(svg, X(li) - 6, Y(ma[li]) - 8, ma[li].toFixed(1), "c-value", "end");
+
+  var ti = 0, tstep = Math.max(1, Math.ceil(days.length / Math.max(2, Math.floor(plotW / 62))));
+  for (var t = 0; t < days.length; t += tstep) tx(svg, X(t), H - padB + 16, days[t].slice(2), "c-label", "middle");
+  if ((days.length - 1) % tstep !== 0) tx(svg, X(li), H - padB + 16, days[li].slice(2), "c-label", "middle");
+
+  var hair = mk("line", {x1:0, y1:padT, x2:0, y2:padT + plotH, class:"c-hair", opacity:0}, svg);
+  var dot = mk("circle", {cx:0, cy:0, r:4, fill:T.d1, stroke:T.surface, "stroke-width":2, opacity:0}, svg);
+  var cap = mk("rect", {x:padL, y:padT, width:plotW, height:plotH, class:"c-hit"}, svg);
+  cap.addEventListener("mousemove", function(ev){
+    var b = host.getBoundingClientRect();
+    var mx = ev.clientX - b.left;
+    var idx = Math.round((mx - padL) / (plotW || 1) * (days.length - 1));
+    idx = Math.max(0, Math.min(days.length - 1, idx));
+    hair.setAttribute("x1", X(idx)); hair.setAttribute("x2", X(idx)); hair.setAttribute("opacity", 1);
+    dot.setAttribute("cx", X(idx)); dot.setAttribute("cy", Y(vals[idx])); dot.setAttribute("opacity", 1);
+    showTip(host, X(idx), Y(vals[idx]),
+      '<span class="tip-t">' + days[idx] + "</span>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.dim + '"></i>当日能耗</span><span>' + num(vals[idx], 2) + " tce</span></div>" +
+      '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d1 + '"></i>7 日均</span><span>' + ma[idx].toFixed(2) + " tce</span></div>");
+  });
+  cap.addEventListener("mouseleave", function(){
+    hideTip(host); hair.setAttribute("opacity", 0); dot.setAttribute("opacity", 0);
+  });
+}
+
+/* ---------------- 大屏 6: 能源费用帕累托 ----------------
+   帕累托的读法是"少数品种占了多数费用", 所以柱按费用降序且**只标累计到某处的
+   拐点**; 逐柱标数在 6 个品种时还能看, 但真正要读者看到的只有拐点那个百分比。 */
+function drawDashPareto(host, W, T, narrow){
+  var f = dashFrame(host, "能源费用帕累托分析", narrow ? 220 : 250);
+  if (!f) return;
+  var svg = f.svg, H = f.H;
+  var rows = VIEW.energy_mix.slice().sort(function(a, b){ return b.cost - a.cost; });
+  var total = rows.reduce(function(a, r){ return a + r.cost; }, 0);
+  if (!(total > 0)){ host.textContent = "无数据"; return; }
+
+  var padL = 50, padR = 42, padT = 16, padB = 34;
+  var plotW = Math.max(40, W - padL - padR), plotH = H - padT - padB;
+  var band = plotW / rows.length;
+  var bw = Math.max(4, Math.min(26, band - 12));
+  var mx = Math.max.apply(null, rows.map(function(r){ return r.cost / total * 100; }));
+  var sc = daxTicks(mx, 3);
+  var Y = function(v){ return padT + plotH - v / sc.top * plotH; };
+
+  sc.list.forEach(function(v){
+    mk("line", {x1:padL, y1:Y(v), x2:padL + plotW, y2:Y(v),
+                class: v === 0 ? "c-axis" : "c-grid"}, svg);
+    tx(svg, padL - 8, Y(v) + 3.5, num(v) + "%", "c-label", "end");
+  });
+
+  var cum = 0, cums = [];
+  rows.forEach(function(r, i){
+    var p = r.cost / total * 100;
+    cum += p; cums.push(cum);
+    var cx = padL + band * i + band / 2;
+    var yy = Y(p), hh = padT + plotH - yy;
+    var rad = Math.min(4, bw / 2, hh / 2);
+    mk("path", {d:"M" + (cx - bw/2) + "," + yy + " h" + (bw - rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + rad + "," + rad + " v" + (hh - 2*rad) + " a" + rad + "," + rad +
+                   " 0 0 1 " + (-rad) + "," + rad + " h" + (-(bw - rad)) + " z",
+                fill:T.d1}, svg);
+    tx(svg, cx, yy - 6, p.toFixed(1) + "%", "c-value", "middle");
+  });
+
+  // 累计线挂在 0~100 的独立右轴上 —— 它与柱共用 x 但量纲不同, 两条轴各标各的
+  var Y2 = function(v){ return padT + plotH - v / 100 * plotH; };
+  var d = "";
+  cums.forEach(function(v, i){
+    d += (i ? " L" : "M") + (padL + band * i + band / 2) + "," + Y2(v);
+  });
+  mk("path", {d:d, fill:"none", stroke:T.d2, "stroke-width":2,
+              "stroke-linejoin":"round", "stroke-linecap":"round"}, svg);
+  cums.forEach(function(v, i){
+    mk("circle", {cx:padL + band * i + band / 2, cy:Y2(v), r:3.5,
+                  fill:T.d2, stroke:T.surface, "stroke-width":2}, svg);
+  });
+  tx(svg, W - padR + 6, Y2(100) + 3.5, "100%", "c-label", "start");
+  tx(svg, W - padR + 6, Y2(50) + 3.5, "50%", "c-label", "start");
+  tx(svg, W - padR + 6, Y2(0) + 3.5, "0", "c-label", "start");
+
+  rows.forEach(function(r, i){
+    tx(svg, padL + band * i + band / 2, H - padB + 17,
+       r.name.length > 4 ? r.name.slice(0, 4) : r.name, "c-label", "middle");
+  });
+
+  // 拐点: 累计占比首次 ≥ 80% 的那个品种 —— 正文只需要这一个数
+  var knee = -1;
+  for (var k = 0; k < cums.length; k++) if (cums[k] >= 80){ knee = k; break; }
+  if (knee >= 0){
+    var kx = padL + band * knee + band / 2;
+    tx(svg, Math.min(kx + 6, W - padR - 2), Y2(cums[knee]) - 8,
+       "累计 " + cums[knee].toFixed(1) + "%", "c-value", "start");
+    document.getElementById("dlg-pareto").innerHTML =
+      '<span><i style="background:' + T.d1 + '"></i>各品种费用占比</span>' +
+      '<span><i class="line" style="background:' + T.d2 + '"></i>累计占比（右轴）</span>' +
+      "<span>" + rows.slice(0, knee + 1).map(function(r){ return r.name; }).join(" + ") +
+      " 合计 " + cums[knee].toFixed(1) + "%</span>";
+  }
+
+  var hit = mk("g", null, svg);
+  rows.forEach(function(r, i){
+    var rect = mk("rect", {x:padL + band * i, y:padT, width:band, height:plotH, class:"c-hit"}, hit);
+    rect.addEventListener("mousemove", function(ev){
+      var b = host.getBoundingClientRect();
+      showTip(host, ev.clientX - b.left, ev.clientY - b.top,
+        '<span class="tip-t">' + r.name + "（" + r.unit + "）</span>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d1 + '"></i>费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
+        '<div class="tip-r"><span>费用占比</span><span>' + (r.cost / total * 100).toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d2 + '"></i>累计占比</span><span>' + cums[i].toFixed(2) + "%</span></div>");
+    });
+    rect.addEventListener("mouseleave", function(){ hideTip(host); });
+  });
+}
+
+/* 大屏图表的注册表 + 统一入口。
+   renderAll 会用 [data-dchart] 找宿主, 与正文的 [data-chart] 分开 —— 两边宿主
+   同时存在(只是 display:none), 混在一起会在切视图时互相清空。 */
+var DCHARTS = {
+  dmonth:  function(h, W, T, n){ drawDashMonth(h, W, T, n); },
+  dmom:    function(h, W, T, n){ drawDashMom(h, W, T, n); },
+  dstack:  function(h, W, T, n){ drawDashStack(h, W, T, n); },
+  dws:     function(h, W, T, n){ drawDashWs(h, W, T, n); },
+  dheat:   function(h, W, T, n){ drawDashHeat(h, W, T, n); },
+  ddaily:  function(h, W, T, n){ drawDashDaily(h, W, T, n); },
+  dpareto: function(h, W, T, n){ drawDashPareto(h, W, T, n); }
+};
+
+/* 大屏的完整重绘。force 语义与 renderAll 一致: 宽度没变且已画过就跳过,
+   但切视图/改筛选必须 force(视图刚显示时 clientWidth 才从 0 变成真实值)。 */
+function renderDash(force){
+  if (!D || !D.totals) return;
+  if (!dashActive) return;
+  var T = tokens();
+  var DT = dashTokens();
+  for (var tk in DT) T[tk] = DT[tk];   // 合并: 绘图函数统一读 T.d1 / T.dash[..]
+  drawDashKpis();
+  var hosts = document.querySelectorAll("[data-dchart]");
+  for (var i = 0; i < hosts.length; i++){
+    var host = hosts[i];
+    var W = Math.round(host.clientWidth);
+    if (!W) continue;
+    if (!force && host.dataset.done === "1" && host.dataset.dw === String(W)) continue;
+    host.dataset.done = "1";
+    host.dataset.dw = String(W);
+    try { DCHARTS[host.dataset.dchart](host, W, T, W < 620); }
+    catch (err) { host.textContent = "图表渲染失败：" + err.message; }
+  }
+  // 标题行的日期范围: 用筛选生效区间, 而不是固定的全期
+  var lo = FILTER.from || D.filter_meta.min_date, hi = FILTER.to || D.filter_meta.max_date;
+  var nd = VIEW.totals.days;
+  document.getElementById("dash-sub").innerHTML =
+    "<b>" + lo + " ~ " + hi + "</b> · " + nd + " 天 · " +
+    (nd ? (VIEW.totals.tce / nd).toFixed(2) : "—") + " tce/日 · 全厂口径";
+  document.getElementById("dlg-month").innerHTML =
+    '<span><i style="background:' + T.d1 + '"></i>综合能耗</span>';
+  document.getElementById("dlg-mom").innerHTML =
+    '<span><i class="line" style="background:' + T.d2 + '"></i>环比</span>';
+  document.getElementById("dlg-daily").innerHTML =
+    '<span><i class="line" style="background:' + T.dim + '"></i>每日实测</span>' +
+    '<span><i class="line" style="background:' + T.d1 + '"></i>7 日移动平均</span>';
+}
+
+/* 视图切换。切到数据大屏时正文被 display:none, 所以必须 force 重画 —— 之前那些
+   [data-chart] 宿主的 clientWidth 变成 0, 而大屏宿主此刻才量得到真实宽度。
+   操作台是独立视图，只挂诊断 iframe，不画驾驶舱图。 */
+var dashActive = false;
+var opsActive = false;
+var LOCAL_DIAG = "http://127.0.0.1:8010";
+function isStaticPagesHost(){
+  try {
+    var h = (location.hostname || "").toLowerCase();
+    return h === "github.io" || h.endsWith(".github.io");
+  } catch (e) { return false; }
+}
+function diagnosticsTheme(){
+  var theme = document.documentElement.getAttribute("data-theme") || "";
+  if (!theme) {
+    try {
+      theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch (e) { theme = "light"; }
+  }
+  return theme;
+}
+function diagnosticsEmbedUrl(){
+  // GitHub Pages 只有静态报告，没有 /diagnostics 服务；嵌同源会直接变成站点 404。
+  if (isStaticPagesHost()) return null;
+  var path = "/diagnostics?embed=1&theme=" + encodeURIComponent(diagnosticsTheme());
+  try {
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      return location.origin + path;
+    }
+  } catch (e) {}
+  return LOCAL_DIAG + path;
+}
+function showOpsFallback(kind){
+  var frame = document.getElementById("dash-ops-frame");
+  var fallback = document.getElementById("dash-ops-fallback");
+  var open = document.getElementById("dash-ops-open");
+  if (frame) {
+    frame.removeAttribute("src");
+    frame.hidden = true;
+  }
+  if (open) open.href = LOCAL_DIAG + "/diagnostics";
+  if (!fallback) return;
+  if (kind === "pages") {
+    fallback.innerHTML =
+      "<b>操作台需要本机诊断服务，GitHub Pages 无法托管问答 API。</b>" +
+      "<ol class=\"ops-steps\">" +
+      "<li>本机运行 <code>python -m tools.start_diagnostics --mode auto</code></li>" +
+      "<li>打开 <a href=\"" + LOCAL_DIAG + "/report\" target=\"_blank\" rel=\"noopener\">" +
+      LOCAL_DIAG + "/report</a>，再点「操作台」</li>" +
+      "<li>或直接打开 <a href=\"" + LOCAL_DIAG + "/diagnostics\" target=\"_blank\" rel=\"noopener\">诊断工作台 ↗</a></li>" +
+      "</ol>" +
+      "<p style=\"margin:14px 0 0;font-size:12px;color:var(--muted)\">在线报告仍可看「报告 / 数据大屏」；模型提问与处置反馈只在 8010 可用。</p>";
+  } else {
+    fallback.innerHTML =
+      "<b>诊断页未加载。</b>请确认本机 8010 已启动后点「刷新」，或打开 " +
+      "<a href=\"" + LOCAL_DIAG + "/diagnostics\" target=\"_blank\" rel=\"noopener\">独立窗口 ↗</a>。";
+  }
+  fallback.hidden = false;
+}
+function mountDashOps(force){
+  var frame = document.getElementById("dash-ops-frame");
+  var open = document.getElementById("dash-ops-open");
+  var fallback = document.getElementById("dash-ops-fallback");
+  if (!frame) return;
+  var url = diagnosticsEmbedUrl();
+  if (!url) {
+    showOpsFallback("pages");
+    return;
+  }
+  if (open) {
+    try { open.href = new URL(url).origin + "/diagnostics"; }
+    catch (e) { open.href = LOCAL_DIAG + "/diagnostics"; }
+  }
+  frame.hidden = false;
+  if (force || !frame.getAttribute("src")) {
+    frame.setAttribute("src", url);
+    if (fallback) fallback.hidden = true;
+  }
+}
+function setView(v){
+  dashActive = (v === "dash");
+  opsActive = (v === "ops");
+  var root = document.documentElement;
+  root.classList.toggle("dash-mode", dashActive);
+  root.classList.toggle("ops-mode", opsActive);
+  document.getElementById("dashboard").hidden = !dashActive;
+  var ops = document.getElementById("ops-console");
+  if (ops) ops.hidden = !opsActive;
+  document.querySelectorAll("button[data-view]").forEach(function(b){
+    b.setAttribute("aria-pressed", String(b.dataset.view === v));
+  });
+  document.querySelectorAll("[data-chart]").forEach(function(h){ h.dataset.done = ""; });
+  document.querySelectorAll("[data-dchart]").forEach(function(h){ h.dataset.done = ""; });
+  renderDash(true);
+  renderAll(true);
+  if (opsActive) mountDashOps(false);
+}
+function initViewSwitch(){
+  var bar = document.getElementById("filterbar");
+  if (!bar) return;
+  bar.addEventListener("click", function(e){
+    var b = e.target.closest("button[data-view]");
+    if (b && bar.contains(b)) setView(b.dataset.view);
+  });
+  var reload = document.getElementById("dash-ops-reload");
+  if (reload) reload.addEventListener("click", function(e){
+    e.preventDefault();
+    mountDashOps(true);
+  });
+  var frame = document.getElementById("dash-ops-frame");
+  var fallback = document.getElementById("dash-ops-fallback");
+  if (frame && fallback) {
+    frame.addEventListener("load", function(){
+      if (frame.getAttribute("src") && !frame.hidden) fallback.hidden = true;
+    });
+    frame.addEventListener("error", function(){ showOpsFallback("local"); });
+  }
+  // 入口页可以直接落到某个视图: /report?view=dash|ops|report。
+  // 先落到报告视图, 等图表渲染完再切, 否则切过去的视图按空的 DOM 尺寸布局。
+  window.applyReportView = function(){
+    var wanted = new URLSearchParams(location.search).get("view");
+    if (wanted === "dash" || wanted === "ops") {
+      // 报告布局脚本首屏会把视图踢回"报告", 这里是它唯一该让路的一刻。
+      window.__reportViewKept = true;
+      setView(wanted);
+    }
+    window.addEventListener("hashchange", function(){ setView(wanted === "dash" || wanted === "ops" ? wanted : "report"); });
+  };
+}
+
+function initRecentEvidence(){
+  var E = D.recent_evidence;
+  if (!E || !E.available) return;
+  document.getElementById("recent-evidence").hidden = false;
+  var labels = {seasonal_naive_7d:"季节基线", lightgbm:"LightGBM", lstm:"LSTM", transformer:"Transformer"};
+  var rows = E.models.slice().sort(function(a,b){return a.mae-b.mae;});
+  var best = rows[0], baseline = E.models.find(function(m){return m.name === "seasonal_naive_7d";});
+  var maxMae = Math.max.apply(null, rows.map(function(m){return m.mae;}));
+  var modelHost = document.getElementById("model-bars");
+  modelHost.innerHTML = rows.map(function(m,i){
+    return '<div class="metric-row '+(m===best?'best':'')+'" data-model="'+i+'" tabindex="0" role="button" aria-label="查看 '+(labels[m.name]||m.name)+' 指标"><span class="metric-name">'+(labels[m.name]||m.name)+'</span><span class="metric-track"><i class="metric-fill" style="width:'+(m.mae/maxMae*100).toFixed(1)+'%"></i></span><span class="metric-val">'+m.mae.toFixed(3)+'</span></div>';
+  }).join("");
+  var gain = baseline ? (1-best.mae/baseline.mae)*100 : 0;
+  document.getElementById("model-summary").innerHTML = '<b>'+(labels[best.name]||best.name)+'</b> 最低，为 <b>'+best.mae.toFixed(3)+'</b>；相对季节基线下降 <b>'+gain.toFixed(1)+'%</b>。深度模型没有因结构更复杂而自动胜出。';
+  var folds = best.folds || [], foldMax = Math.max.apply(null, folds.map(function(f){return f.mae;}));
+  var foldHost = document.getElementById("fold-chart");
+  foldHost.innerHTML = folds.map(function(f,i){
+    return '<span class="fold-col" data-fold="'+i+'" tabindex="0" role="button" aria-label="查看第 '+f.fold+' 个测试窗口"><i style="height:'+(f.mae/foldMax*100).toFixed(1)+'%"></i><span>'+f.fold+'</span></span>';
+  }).join("");
+  function activate(host, target, html, ev){
+    var wasActive = target.classList.contains("is-active");
+    host.querySelectorAll(".is-active").forEach(function(n){n.classList.remove("is-active");});
+    if (wasActive){ hideTip(host); return; }
+    target.classList.add("is-active");
+    var hb=host.getBoundingClientRect(), tb=target.getBoundingClientRect();
+    var x=ev && ev.clientX ? ev.clientX-hb.left : tb.left-hb.left+tb.width/2;
+    var y=ev && ev.clientY ? ev.clientY-hb.top : tb.top-hb.top+tb.height/2;
+    showTip(host,x,y,html);
+  }
+  function modelPopup(target,ev){
+    var m=rows[Number(target.dataset.model)], name=labels[m.name]||m.name;
+    activate(modelHost,target,'<span class="tip-t">'+name+'</span><div class="tip-r"><span>MAE</span><span>'+m.mae.toFixed(4)+'</span></div><div class="tip-r"><span>RMSE</span><span>'+m.rmse.toFixed(4)+'</span></div><div class="tip-r"><span>测试样本</span><span>'+num(m.samples)+' 条</span></div><div class="tip-r"><span>滚动窗口</span><span>'+m.folds.length+' 个</span></div>',ev);
+  }
+  function foldPopup(target,ev){
+    var f=folds[Number(target.dataset.fold)];
+    activate(foldHost,target,'<span class="tip-t">测试窗口 '+f.fold+'</span><div class="tip-r"><span>日期</span><span>'+f.start+' 至 '+f.end+'</span></div><div class="tip-r"><span>MAE</span><span>'+f.mae.toFixed(4)+'</span></div><div class="tip-r"><span>RMSE</span><span>'+f.rmse.toFixed(4)+'</span></div>',ev);
+  }
+  modelHost.addEventListener("click",function(e){var t=e.target.closest("[data-model]");if(t)modelPopup(t,e);});
+  foldHost.addEventListener("click",function(e){var t=e.target.closest("[data-fold]");if(t)foldPopup(t,e);});
+  modelHost.addEventListener("keydown",function(e){var t=e.target.closest("[data-model]");if(t&&(e.key==="Enter"||e.key===" ")){e.preventDefault();modelPopup(t);}});
+  foldHost.addEventListener("keydown",function(e){var t=e.target.closest("[data-fold]");if(t&&(e.key==="Enter"||e.key===" ")){e.preventDefault();foldPopup(t);}});
+  var W=E.warehouse;
+  document.getElementById("warehouse-kpis").innerHTML = '<div class="evidence-kpi"><b>'+num(W.energy_rows)+'</b><span>DWD 能源明细</span></div><div class="evidence-kpi"><b>'+num(W.workshop_day_rows)+'</b><span>车间日汇总</span></div><div class="evidence-kpi"><b>'+num(W.factory_day_rows)+'</b><span>全厂日分区</span></div>';
+  document.getElementById("warehouse-note").innerHTML = '<b>结果核验 '+(W.mysql_passed&&W.spark_passed?'通过':'未通过')+'：</b>三引擎按绝对误差 '+W.tolerance+' 对齐；历史修正与恢复'+(W.late_correction_passed?'均通过质量门禁':'尚未完成')+'。当前只代表 1× 单节点基线，不外推 10×/100× 性能。';
+  var A=E.attribution;
+  document.getElementById("attribution-kpis").innerHTML = '<div class="evidence-kpi"><b>'+A.passed+'/'+A.total+'</b><span>评测通过</span></div><div class="evidence-kpi"><b>'+A.grounded+'</b><span>有证据回答</span></div><div class="evidence-kpi"><b>'+A.refused+'</b><span>证据不足拒答</span></div>';
+}
+
+/* ---------------- 启动 ---------------- */
+(function boot(){
+  // 数据没注入(直接打开了模板)时给出明确提示, 而不是留一堆点不动的按钮
+  if (!D || !D.totals){
+    document.getElementById("nodata").hidden = false;
+    // 没有数据时这些按钮点了也不会有反应, 索性不显示, 免得看起来像坏了
+    document.querySelectorAll("[data-toggle]").forEach(function(b){ b.hidden = true; });
+    return;
+  }
+  // 先接按钮再渲染内容: 即使静态内容渲染出错, 表格视图仍然可用
+  initToggles();
+  // 筛选栏要在 renderAll 之前建好: 它会让 sticky 顶栏从 hidden 变可见, 改变
+  // 布局高度, 晚建的话首屏那次 renderAll 是按没有顶栏的宽度画的。
+  try { buildFilterUI(); } catch (e) { console.error("筛选栏初始化失败:", e); }
+  try { initAnomalySwitch(); } catch (e) { console.error("异常图切换初始化失败:", e); }
+  try { initBaselineSwitch(); } catch (e) { console.error("产量基线图切换初始化失败:", e); }
+  try { initCusumSwitch(); } catch (e) { console.error("CUSUM 图切换初始化失败:", e); }
+  try { initViewSwitch(); } catch (e) { console.error("视图切换初始化失败:", e); }
+  try { initRecentEvidence(); } catch (e) { console.error("最近阶段证据渲染失败:", e); }
+  try { initStatic(); } catch (e) { console.error("静态内容渲染失败:", e); }
+  renderAll(true);
+  try { if (window.applyReportView) window.applyReportView(); } catch (e) { console.error("指定视图打开失败:", e); }
+})();
+
+var raf = null;
+function schedule(){
+  if (raf) cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(function(){ renderAll(false); renderDash(false); });
+}
+if (window.ResizeObserver){
+  var ro = new ResizeObserver(schedule);
+  ro.observe(document.body);
+} else {
+  window.addEventListener("resize", schedule);
+}
+window.addEventListener("resize", schedule);
+
+var mq = window.matchMedia("(prefers-color-scheme: dark)");
+if (mq.addEventListener) mq.addEventListener("change", function(){ renderAll(true); renderDash(true); });
+else if (mq.addListener) mq.addListener(function(){ renderAll(true); renderDash(true); });
+
+new MutationObserver(function(){ renderAll(true); renderDash(true); })
+  .observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
+
+document.addEventListener("click", function(e){
+  if (!e.target.closest(".chart") && !e.target.closest(".dchart")) {
+    document.querySelectorAll(".chart, .dchart").forEach(hideTip);
+  }
+  if (!e.target.closest(".evidence-viz")) {
+    document.querySelectorAll(".evidence-viz").forEach(function(h){
+      hideTip(h); h.querySelectorAll(".is-active").forEach(function(n){n.classList.remove("is-active");});
+    });
+  }
+});
+})();
+</script>
+</body>
+</html>

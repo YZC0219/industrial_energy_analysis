@@ -1,0 +1,279 @@
+name: Build GitHub Pages report
+
+# 不用 push.paths / paths-ignore 过滤整个 workflow。
+# 被跳过的 workflow 不产生 check run，以后若设成 required check，PR 会一直 pending。
+# 改为：workflow 每次都跑；decide 入口 job 永远出结论；重活由 build-report 条件执行；
+# report-result 汇总门禁，可安全设为 required。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    name: Decide whether to build
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide build necessity
+        id: decide
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Reason: non-push event; always build"
+            exit 0
+          fi
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [[ "$before" =~ ^0+$ ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Reason: missing or zero before SHA; build to be safe"
+            exit 0
+          fi
+          mapfile -t files < <(git diff --name-only "$before" "${{ github.sha }}")
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Reason: empty diff; build to be safe"
+            exit 0
+          fi
+          # 默认要跑。只有「全部改动都落在明确无关目录」时才跳过重活。
+          # 这样 tools/、src/analysis_scenarios.js 等不会再因白名单漏项而静默不触发。
+          build=false
+          for f in "${files[@]}"; do
+            case "$f" in
+              docs/daily_lessons/*|.agents/*|AGENTS.md|agent-workbench/*|thesis_*/*|submission_*/*|*.docx)
+                continue
+                ;;
+              *)
+                build=true
+                break
+                ;;
+            esac
+          done
+          echo "build=${build}" >> "$GITHUB_OUTPUT"
+          echo "Changed files:"
+          printf ' - %s\n' "${files[@]}"
+          echo "Decision: build=${build}"
+
+  build-report:
+    name: Build and verify report
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: energy_root_pwd
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -penergy_root_pwd"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt -r requirements-extensions.txt
+
+      # ---- 守卫: 基线必须先被证明是"当前正确的答案" ----
+      #
+      # 报告是用 tests/baseline/*.csv 当**数据源**生成的(不连库, 这样 CI 快且
+      # 可复现)。但这带来一个静默风险: 如果改了清洗/口径却**忘了**刷新基线,
+      # 报告会照着旧基线生成 —— 数字自洽、CI 全绿, 只是结论已经过期。
+      #
+      # 所以这里先从**真实数据库**跑一遍完整管道和 29 条查询, 与基线逐行逐列比对
+      # (tests/test_analysis_snapshot.py)。不一致就让 CI 红掉, 而不是发布一份
+      # 悄悄变旧的报告。
+      #
+      # **顺序很关键**: 必须在 `cp tests/baseline/*.csv output/` **之前**跑。
+      # 那个测试比对的是 output/ 里的 CSV, 而拷贝会让 output == baseline,
+      # 比对恒等通过 —— 守卫就成了摆设。
+      - name: Rebuild warehouse from source (for baseline verification)
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3307"
+          MYSQL_USER: root
+          MYSQL_PWD: energy_root_pwd
+        run: |
+          python src/generate_data.py
+          python src/clean_data.py
+          python src/clean_data.py --batch-all
+          python src/import_mysql.py --init --full --run-analysis
+        # 这里的两条命令都必须讲究, 且是**两种不同的错法** ——
+        #
+        # 1. 清洗要用**全量模式**(不带 --batch-all)。装载读的是全量产物
+        #    clean_energy.csv / clean_production.csv; 而 --batch-all 只写
+        #    clean_batch_*.csv(批模式不写 clean_rejects/fixed.csv, 也不写
+        #    clean_report.txt 供人读), 于是装载直接找不到文件退出。
+        #
+        # 2. 装载要写成**一条** `--init --full --run-analysis`, 与
+        #    import_mysql.py 手册里的"首次部署"用法一致。拆成
+        #    `--init --full` + `--run-analysis` 是错的: 第一条会把水位线重置为
+        #    全量最大值, 第二条再跑时水位线**非空** -> 判定为增量装载 ->
+        #    又去找 clean_batch_energy.csv(全量清洗没写它) -> 失败。
+        #    它不是"少了个 flag", 而是这段流程本来就是一次调用。
+        #
+        # 这两种错都发生在 `Verify baselines ...` **之前**, 那一步会被整步跳过 ——
+        # 守卫一次都没跑过, 而 `pages build and deployment` 照常绿, 页面照常发布。
+        # 本地也看不出来: 工作区里留着上一次全量清洗的 output/ 产物, 恰好把缺口
+        # 盖住了; CI 从空 output/ 开始, 藏不住。
+
+      - name: Verify baselines against freshly computed results
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3307"
+          MYSQL_USER: root
+          MYSQL_PWD: energy_root_pwd
+        run: |
+          python -m pytest tests/test_analysis_snapshot.py -m db -q
+        # 失败即中止 —— 后面的步骤不会用未经验证的基线去生成报告。
+        # 若改动是有意改变口径, 本地跑 python tests/update_baseline.py 刷新基线,
+        # 在提交信息里写明为什么变, 再 push。
+
+      - name: Verify MySQL incremental load and tombstone behavior
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: "3307"
+          MYSQL_USER: root
+          MYSQL_PWD: energy_root_pwd
+        run: python -m pytest tests/test_import_mysql.py -m db -q
+
+      - name: Build and verify forecasting artifacts
+        run: |
+          python tools/run_phase2.py --energy output/clean_batch_energy.csv --production output/clean_batch_production.csv
+          python tools/check_data_quality.py --energy output/clean_batch_energy.csv --production output/clean_batch_production.csv
+          python -m ml.evaluate_attribution --sql-dir tests/baseline
+
+      # 离线用例自行生成清洗数据。此处为后续 Pages 报告保留本批清洗明细。
+      - name: Ensure clean artifacts for Pages
+        run: |
+          if [ ! -f output/clean_energy.csv ]; then
+            test -f data/raw_energy_data.csv || python src/generate_data.py
+            python src/clean_data.py
+          fi
+          test -f output/clean_energy.csv
+
+      - name: Run offline regressions and replay archived evidence
+        run: python -m pytest -q tests --phase1-archive
+
+      - name: Upload forecasting evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: forecasting-evidence-${{ github.sha }}
+          path: |
+            output/ml_features.csv
+            output/ml_model_predictions.csv
+            output/ml_model_metrics.json
+            output/ml_provenance.json
+            output/attribution_eval.json
+            output/data_quality_report.json
+          if-no-files-found: error
+          retention-days: 30
+
+      # ---- 生成 Pages 报告 ----
+      - name: Generate responsive report from verified baselines
+        run: |
+          python -m tools.phase1_archive --report-dir /tmp/report-evidence
+          cp output/ml_model_metrics.json output/attribution_eval.json /tmp/report-evidence/
+          cp output/clean_energy.csv output/clean_production.csv output/dim_calendar.csv /tmp/report-evidence/
+          cp output/clean_rejects.csv output/clean_fixed.csv /tmp/report-evidence/
+          rm -rf output
+          mkdir -p output docs
+          cp tests/baseline/*.csv output/
+          cp /tmp/report-evidence/*.json output/
+          cp /tmp/report-evidence/pandas_daily.csv output/
+          cp /tmp/report-evidence/clean_*.csv /tmp/report-evidence/dim_calendar.csv output/
+          python - <<'PY'
+          from src.make_report import _recent_evidence
+          if not _recent_evidence()["available"]:
+              raise SystemExit("Pages report evidence does not reconcile with the Q01 snapshot")
+          PY
+          python src/make_report.py
+          python - <<'PY'
+          from pathlib import Path
+          report = Path("output/report.html")
+          css = Path("src/mobile.css").read_text(encoding="utf-8")
+          html = report.read_text(encoding="utf-8")
+          if "</head>" not in html:
+              raise SystemExit("Generated report has no </head> tag")
+          report.write_text(
+              html.replace("</head>", f"<style>\n{css}\n</style>\n</head>", 1),
+              encoding="utf-8",
+          )
+          PY
+          mkdir -p _site
+          cp -R docs/. _site/
+          cp output/report.html _site/index.html
+          python -m tools.export_opsd_page --output-dir _site/opsd
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy-pages:
+    name: Deploy verified Pages report
+    needs: build-report
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  report-result:
+    name: Pages report gate
+    needs: [decide, build-report, deploy-pages]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate required-check gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          decide="${{ needs.decide.outputs.build }}"
+          build_result="${{ needs.build-report.result }}"
+          deploy_result="${{ needs.deploy-pages.result }}"
+          decide_result="${{ needs.decide.result }}"
+          echo "decide.build=${decide}"
+          echo "build-report.result=${build_result}"
+          if [ "${decide_result}" = "success" ] && [ "${decide}" = "false" ]; then
+            echo "Heavy build intentionally skipped; gate passes."
+            exit 0
+          fi
+          if [ "${build_result}" = "success" ] && [ "${deploy_result}" = "success" ]; then
+            echo "Build and deployment succeeded; gate passes."
+            exit 0
+          fi
+          echo "Heavy build was required but did not succeed (build=${build_result}, deploy=${deploy_result})."
+          exit 1

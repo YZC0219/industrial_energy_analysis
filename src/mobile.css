@@ -1,0 +1,7 @@
+/* Pages compatibility layer. Shared responsive layout lives in report_layout.css. */
+@media (max-width: 700px) {
+  .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .chart, .dchart, .card-head { min-width: 0; }
+  .chart svg, .dchart svg { display: block; max-width: 100%; }
+  .tip { max-width: min(260px, calc(100vw - 42px)); }
+}

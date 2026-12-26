@@ -1,0 +1,20 @@
+{
+  "job": {
+    "setting": {"speed": {"channel": 4}, "errorLimit": {"record": 0, "percentage": 0.0}},
+    "content": [{
+      "reader": {"name": "mysqlreader", "parameter": {
+        "username": "${MYSQL_USER}", "password": "${MYSQL_PASSWORD}",
+        "connection": [{
+          "querySql": ["SELECT ${SOURCE_COLUMN_SQL} FROM ${SOURCE_TABLE} WHERE updated_at >= '${WINDOW_START}' AND updated_at < '${WINDOW_END}'"],
+          "jdbcUrl": ["${MYSQL_JDBC_URL}"]
+        }]
+      }},
+      "writer": {"name": "hdfswriter", "parameter": {
+        "defaultFS": "${HDFS_DEFAULT_FS}", "fileType": "orc",
+        "path": "${HIVE_STAGE_PATH}/${TARGET_TABLE}/dt=${TARGET_PARTITION}",
+        "fileName": "part", "writeMode": "truncate",
+        "fieldDelimiter": "\u0001", "column": ${TARGET_COLUMNS}
+      }}
+    }]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "success": true,
+  "mysql_database": "industrial_energy_datax_probe_20260927",
+  "hive_database": "energy_datax_probe_20260927",
+  "hdfs_location": "/warehouse/energy_datax_probe_20260927",
+  "phases": {
+    "full": {
+      "rows": 2,
+      "versions": {
+        "1": {
+          "cost": "10.00",
+          "is_deleted": 0,
+          "updated_at": "2025-12-30 09:00:00"
+        },
+        "2": {
+          "cost": "20.00",
+          "is_deleted": 0,
+          "updated_at": "2025-12-30 09:00:00"
+        }
+      },
+      "success": true
+    },
+    "corrected": {
+      "rows": 1,
+      "versions": {
+        "1": {
+          "cost": "17.00",
+          "is_deleted": 0,
+          "updated_at": "2026-09-27 11:00:00"
+        }
+      },
+      "success": true
+    },
+    "deleted": {
+      "rows": 1,
+      "versions": {
+        "1": {
+          "cost": "17.00",
+          "is_deleted": 1,
+          "updated_at": "2026-09-28 09:00:00"
+        }
+      },
+      "success": true
+    },
+    "retry": {
+      "rows": 1,
+      "versions": {
+        "1": {
+          "cost": "17.00",
+          "is_deleted": 1,
+          "updated_at": "2026-09-28 09:00:00"
+        }
+      },
+      "success": true
+    }
+  }
+}

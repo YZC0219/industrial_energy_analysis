@@ -1,0 +1,57 @@
+{
+  "success": true,
+  "database": "energy_contract_probe_20260927",
+  "location": "/warehouse/energy_contract_probe_20260927",
+  "stage_column_order": "target_dt,is_deleted",
+  "master": "local[2]",
+  "phases": {
+    "full": {
+      "business_date": "2024-03-15",
+      "dwd_rows": 2,
+      "stage_rows": 2,
+      "e01_cost": "10.00",
+      "e01_is_deleted": 0,
+      "e01_source_updated_at": "2025-12-30 09:00:00",
+      "dws_day_cost": "30.00",
+      "dws_month_cost": "30.00",
+      "ads_day_cost": "30.00",
+      "success": true
+    },
+    "corrected": {
+      "business_date": "2024-03-15",
+      "dwd_rows": 2,
+      "stage_rows": 2,
+      "e01_cost": "17.00",
+      "e01_is_deleted": 0,
+      "e01_source_updated_at": "2026-09-27 11:00:00",
+      "dws_day_cost": "37.00",
+      "dws_month_cost": "37.00",
+      "ads_day_cost": "37.00",
+      "success": true
+    },
+    "deleted": {
+      "business_date": "2024-03-15",
+      "dwd_rows": 2,
+      "stage_rows": 2,
+      "e01_cost": "0.00",
+      "e01_is_deleted": 1,
+      "e01_source_updated_at": "2026-09-28 09:00:00",
+      "dws_day_cost": "20.00",
+      "dws_month_cost": "20.00",
+      "ads_day_cost": "20.00",
+      "success": true
+    },
+    "stale_replay": {
+      "business_date": "2024-03-15",
+      "dwd_rows": 2,
+      "stage_rows": 2,
+      "e01_cost": "0.00",
+      "e01_is_deleted": 1,
+      "e01_source_updated_at": "2026-09-28 09:00:00",
+      "dws_day_cost": "20.00",
+      "dws_month_cost": "20.00",
+      "ads_day_cost": "20.00",
+      "success": true
+    }
+  }
+}

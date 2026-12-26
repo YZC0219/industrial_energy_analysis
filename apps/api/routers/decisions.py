@@ -1,0 +1,156 @@
+"""Opt-in decision APIs. The original src.api:app contract is unchanged."""
+from __future__ import annotations
+
+import csv
+import sqlite3
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+
+from apps import decisions
+from domain.energy.decision_analysis import EvidenceGap
+from domain.energy.remediation import Conflict
+from optimization.decision_plan import template
+
+
+class DecisionRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def respond(request: Request):
+            if request.method == "POST":
+                origin = request.headers.get("origin")
+                if origin and origin != str(request.base_url).rstrip("/"):
+                    raise HTTPException(403, "请在当前工作台提交操作")
+                if request.headers.get("content-type", "").partition(";")[0].strip() != "application/json":
+                    raise HTTPException(415, "请提交 JSON")
+            try:
+                response = await handler(request)
+            except (Conflict, EvidenceGap) as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except KeyError as exc:
+                raise HTTPException(503, "分析数据字段不完整，请检查输入快照") from exc
+            except LookupError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except csv.Error as exc:
+                raise HTTPException(422, "小时输入表格格式有误") from exc
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except (OSError, sqlite3.Error, RuntimeError) as exc:
+                raise HTTPException(503, "请检查本地任务库、数据源或排程扩展依赖") from exc
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        return respond
+
+
+router = APIRouter(prefix="/api/v2/decisions", route_class=DecisionRoute)
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
+Token = Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")]
+
+
+def _iso(value):
+    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+        raise ValueError("日期应为 YYYY-MM-DD")
+    return value
+
+
+Day = Annotated[date, BeforeValidator(_iso)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Hourly(Input):
+    source: Text
+    csv: str = Field(min_length=1, max_length=32768)
+    kwh_per_unit: float = Field(gt=0, le=1e9, strict=True)
+    site_limit_kw: float = Field(gt=0, le=1e9, strict=True)
+
+
+class Simulation(Input):
+    token: Token
+    plan: Hourly
+
+
+class Assignment(Input):
+    token: Token
+    actor: Name
+    owner: Name
+    reason: Text
+    action: Text
+    due_date: Day
+    plan: Hourly | None = None
+    plan_token: Token | None = None
+
+
+class Event(Input):
+    operation: Literal["start", "implement", "review", "cancel"]
+    revision: int = Field(ge=1, strict=True)
+    actor: Name
+    note: Text
+    implemented_on: Day | None = None
+    review_token: Token | None = None
+
+
+@router.get("/incidents")
+def incidents():
+    return decisions.queue()
+
+
+@router.get("/incidents/{incident_id}")
+def assessment(incident_id: str):
+    return decisions.assessment(incident_id)
+
+
+@router.get("/incidents/{incident_id}/hourly.csv")
+def hourly_template(incident_id: str, token: Token):
+    snapshot = decisions.checked(incident_id, token)
+    content = template(*decisions.plan_keys(snapshot), demo=snapshot["demo"])
+    return Response(content.encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="hourly.csv"'})
+
+
+@router.post("/incidents/{incident_id}/simulation")
+def simulate(incident_id: str, body: Simulation):
+    return decisions.scenario(decisions.checked(incident_id, body.token), body.plan.model_dump())
+
+
+@router.post("/incidents/{incident_id}/tasks", status_code=201)
+def assign(incident_id: str, body: Assignment):
+    return decisions.assign(incident_id, body.model_dump(mode="json"))
+
+
+@router.get("/tasks")
+def tasks():
+    return {"items": decisions.ledger().list()}
+
+
+@router.get("/tasks/{task_id}")
+def task(task_id: str):
+    return decisions.ledger().get(task_id)
+
+
+@router.get("/tasks/{task_id}/review")
+def review(task_id: str):
+    return decisions.preview(decisions.ledger().get(task_id))
+
+
+@router.post("/tasks/{task_id}/events")
+def record(task_id: str, body: Event):
+    return decisions.record(task_id, body.model_dump(mode="json"))
+
+
+@router.get("/opsd/{site}", tags=["OPSD"])
+def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"]):
+    """Historical UTC grid imports, hourly readings, forecasts and candidate anomalies."""
+    from apps.opsd import site_json
+
+    try:
+        return Response(content=site_json(site), media_type="application/json")
+    except (OSError, ValueError, KeyError) as exc:
+        raise HTTPException(503, "公开电表快照缺失或校验失败，请检查 examples/opsd 数据文件") from exc

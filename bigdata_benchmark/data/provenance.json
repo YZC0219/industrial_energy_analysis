@@ -1,0 +1,48 @@
+{
+  "dataset": "Open Power System Data (OPSD) Multi-Resolution Energy Dataset (~1.06 GB)",
+  "source_portal": "https://open-power-system-data.org/",
+  "license": "Open Data / CC BY 4.0 (see OPSD package datapackage.json)",
+  "retrieved_at_utc": "2026-12-17T00:16:24.672511+00:00",
+  "robots_check": {
+    "url": "https://data.open-power-system-data.org/robots.txt",
+    "http_status": 404,
+    "allowed": true,
+    "interpretation": "robots.txt unavailable; no crawl rules published"
+  },
+  "total_bytes": 1134439753,
+  "total_mb": 1081.89,
+  "total_gb": 1.057,
+  "total_download_seconds": 120.9,
+  "files": [
+    {
+      "file": "household_data_1min_singleindex.csv",
+      "package": "opsd-household_data-2020-04-15",
+      "doi": "https://doi.org/10.25832/household_data/2020-04-15",
+      "url": "https://data.open-power-system-data.org/household_data/2020-04-15/household_data_1min_singleindex.csv",
+      "size_bytes": 892027611,
+      "size_mb": 850.7,
+      "sha256": "4f460aa6f43916d602672571926336b08ff6e48a92230bbd922999c844a74d2e",
+      "download_seconds": 87.97
+    },
+    {
+      "file": "time_series_60min_singleindex.csv",
+      "package": "opsd-time_series-2020-10-06",
+      "doi": "https://doi.org/10.25832/time_series/2020-10-06",
+      "url": "https://data.open-power-system-data.org/time_series/2020-10-06/time_series_60min_singleindex.csv",
+      "size_bytes": 130339665,
+      "size_mb": 124.3,
+      "sha256": "6a7f2bc571314cbf9c321cc03437691cd4be95c3a6f075e60ff99e8035c704c8",
+      "download_seconds": 17.69
+    },
+    {
+      "file": "time_series_15min_singleindex.csv",
+      "package": "opsd-time_series-2020-10-06",
+      "doi": "https://doi.org/10.25832/time_series/2020-10-06",
+      "url": "https://data.open-power-system-data.org/time_series/2020-10-06/time_series_15min_singleindex.csv",
+      "size_bytes": 112072477,
+      "size_mb": 106.88,
+      "sha256": "194f3ee7d110d04389751602132899172cdd8b7ca73c07d6e9009ddac066b2a1",
+      "download_seconds": 15.24
+    }
+  ]
+}
