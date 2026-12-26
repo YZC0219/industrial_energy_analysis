@@ -8,6 +8,8 @@ import re
 import sys
 import types
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 def text(path): return (ROOT/path).read_text(encoding="utf-8")
@@ -213,8 +215,54 @@ def test_full_snapshots_use_one_stable_partition():
     assert dwd.count("dt='current'") == 5
 
 
-def test_checked_in_cluster_evidence_is_internally_consistent():
-    comparison=json.loads(text("output/engine_comparison.json"))
+def _daily_inputs(directory):
+    """Q28 and Q29 give two independent daily totals without a cluster."""
+    import pandas as pd
+
+    baseline = ROOT / "tests/baseline"
+    keys = ["record_date", "workshop_code"]
+    names = {"日期": "record_date", "车间编码": "workshop_code", "综合能耗_tce": "tce",
+             "折标煤_tce": "tce", "能源费用_元": "cost_yuan", "费用_元": "cost_yuan",
+             "碳排放_tCO2": "co2_t", "单位产品能耗_kgce": "unit_energy_kgce"}
+    daily = pd.read_csv(next(baseline.glob("Q28_*.csv"))).rename(columns=names)
+    detail = pd.read_csv(next(baseline.glob("Q29_*.csv"))).rename(columns=names)
+    metrics = ["tce", "co2_t", "cost_yuan"]
+    grouped = detail.groupby(keys, as_index=False)[metrics].sum()
+    frame = grouped.merge(daily[keys + ["产量"]], on=keys, validate="one_to_one")
+    frame["unit_energy_kgce"] = frame["tce"] * 1000 / frame.pop("产量").replace(0, float("nan"))
+    frame.to_csv(directory / "pandas_daily.csv", index=False)
+    snapshot = daily[keys + metrics + ["unit_energy_kgce"]]
+    snapshot.to_csv(directory / "mysql_daily.csv", index=False)
+    # Simulate differently ordered input. This does not execute Spark.
+    snapshot.iloc[::-1].to_csv(directory / "spark_daily.csv", index=False)
+
+
+def _compare(directory, tmp_path, monkeypatch, expected_exit=0):
+    from tools import compare_engine_results
+
+    target = tmp_path / "comparison.json"
+    args = ["compare", "--keys", "record_date,workshop_code", "--report", str(target),
+            "--metrics", "tce,co2_t,cost_yuan,unit_energy_kgce"]
+    for engine in ("pandas", "mysql", "spark"):
+        args.extend(["--" + engine, str(directory / f"{engine}_daily.csv")])
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as exc:
+        compare_engine_results.main()
+    assert exc.value.code == expected_exit
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
+def test_checked_in_cluster_evidence_is_internally_consistent(tmp_path, monkeypatch, phase1_archive,
+                                                              contract_record):
+    directory = phase1_archive / "warehouse" if phase1_archive else tmp_path
+    if not phase1_archive:
+        _daily_inputs(directory)
+    comparison = _compare(directory, tmp_path, monkeypatch)
+    if phase1_archive:
+        original = json.loads((directory / "engine_comparison.json").read_text(encoding="utf-8"))
+        assert original["rows"] == comparison["rows"]
+        assert original["atol"] == comparison["atol"]
+        comparison = original
     assert comparison["rows"] == {"pandas":5848,"mysql":5848,"spark":5848}
     assert all(item["key_equal"] and item["passed"]
                for item in comparison["comparisons"].values())
@@ -222,12 +270,12 @@ def test_checked_in_cluster_evidence_is_internally_consistent():
                for item in comparison["comparisons"].values()) <= comparison["atol"]
 
     for name in ("pandas_daily.csv","mysql_daily.csv","spark_daily.csv"):
-        with (ROOT/"output"/name).open(encoding="utf-8",newline="") as handle:
+        with (directory / name).open(encoding="utf-8",newline="") as handle:
             rows=list(csv.DictReader(handle))
         assert len(rows)==5848
         assert set(rows[0]) == {"record_date","workshop_code","tce","co2_t","cost_yuan","unit_energy_kgce"}
 
-    validation=json.loads(text("output/lakehouse_validation.json"))
+    validation = contract_record("correction", "warehouse/lakehouse_validation.json")
     late=validation["late_correction"]
     assert late["before"]["dwd_consumption"] != late["corrected"]["dwd_consumption"]
     assert late["restored"]["dwd_consumption"] == late["before"]["dwd_consumption"]
@@ -236,7 +284,20 @@ def test_checked_in_cluster_evidence_is_internally_consistent():
     assert late["quality_gates_passed_after_correction"]
     assert late["quality_gates_passed_after_restore"]
 
-    performance=[json.loads(line) for line in text("output/spark_performance.jsonl").splitlines()]
+    performance = contract_record("spark_performance", "warehouse/spark_performance.jsonl")
     successful_full={row["job"] for row in performance
                      if row["biz_date"]=="2025-12-31" and row["exit_code"]==0}
     assert successful_full == {"spark/sql/10_dwd_energy.sql","spark/sql/20_dws.sql","spark/sql/30_ads.sql"}
+
+
+def test_daily_comparison_rejects_changed_cost(tmp_path, monkeypatch):
+    import pandas as pd
+
+    _daily_inputs(tmp_path)
+    path = tmp_path / "spark_daily.csv"
+    daily = pd.read_csv(path)
+    daily.loc[0, "cost_yuan"] += 1
+    daily.to_csv(path, index=False)
+    result = _compare(tmp_path, tmp_path, monkeypatch, expected_exit=1)
+    assert result["comparisons"]["mysql"]["passed"] is True
+    assert result["comparisons"]["spark"]["passed"] is False

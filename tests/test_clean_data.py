@@ -1,19 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-清洗规则的单元测试 —— 全部离线, 不依赖 MySQL, 不重跑管道。
+清洗规则与产物的离线测试，无需 MySQL。
 
-这些测试直接调用 clean_data.py 里的**纯函数**(norm_text / parse_dates /
-build_calendar), 每个函数对应一类被注入的脏数据。之所以测函数而不测整个
-main(), 是因为 main() 把"读文件→写文件"也包进来了, 测它就必须动磁盘;
-而清洗规则本身是纯变换, 单独测又快又准, 失败时也一眼看得出是哪条规则坏了。
-
-另有少量针对**产物文件**的断言放在最后(需要管道已跑过一次), 用于守住
-清洗的最终结果不发生意外漂移。
+规则测试直接调用纯函数。产物与增量测试在临时目录执行清洗脚本，
+使用本轮生成的结果，不读取或覆盖工作区已有的清洗文件。
 """
 
 from __future__ import annotations
 
-import os
+import shutil
 
 import pandas as pd
 import pytest
@@ -295,28 +290,16 @@ class TestDeduplicateByUpdatedAt:
 
 
 # =============================================================================
-# 6. 清洗产物的一致性 (需要管道已跑过一次)
+# 6. 清洗产物的一致性
 # =============================================================================
 
-pytestmark_artifacts = pytest.mark.skipif(
-    not os.path.exists(os.path.join(cd.OUT_DIR, "clean_energy.csv")),
-    reason="清洗产物不存在, 请先运行 python src/clean_data.py",
-)
-
-
-@pytestmark_artifacts
 class TestCleanArtifacts:
-    """守住清洗最终结果: 行数漂移、业务键重复、非法值都要被抓出来。
-
-    这些断言不依赖 MySQL, 只读 output/*.csv。它们的作用是给第二阶段
-    (增量装载改造) 提供一个"改坏了立刻知道"的护栏。
-    """
+    """从原始模拟数据独立生成，避免复用已有的清洗文件。"""
 
     @pytest.fixture(scope="class")
     @classmethod
-    def energy(cls):
-        return pd.read_csv(os.path.join(cd.OUT_DIR, "clean_energy.csv"),
-                           encoding="utf-8-sig")
+    def energy(cls, clean_artifacts):
+        return pd.read_csv(clean_artifacts / "clean_energy.csv", encoding="utf-8-sig")
 
     def test_business_key_is_unique(self, energy):
         """事实表粒度是 日期×车间×能源, 该键在清洗后必须唯一。
@@ -365,9 +348,9 @@ class TestCleanArtifacts:
         expected = (energy["record_status"] != "停产").astype(int)
         assert (energy["is_production_day"] == expected).all()
 
-    def test_production_fact_grain_is_unique(self):
+    def test_production_fact_grain_is_unique(self, clean_artifacts):
         """产量表粒度是 日期×车间, 该键必须唯一"""
-        prod = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_production.csv"),
+        prod = pd.read_csv(clean_artifacts / "clean_production.csv",
                            encoding="utf-8-sig")
         assert prod.duplicated(subset=["record_date", "workshop_code"]).sum() == 0
 
@@ -392,20 +375,17 @@ class TestCleanArtifacts:
             f"有 {len(short)} 个车间-日的能源品种数少于正常水平, "
             f"说明有记录被整行删除而非插补:\n{short.head(10)}")
 
-    def test_outlier_cells_are_imputed_not_dropped(self, energy):
+    def test_outlier_cells_are_imputed_not_dropped(self, energy, clean_artifacts):
         """被判定离群的格子必须留下记录, 且已补成正常量级的估计值。
 
         与上一条互补: 上一条查"品种数会不会少", 这条直接查那 34 个格子本身 ——
         它们应当在 clean_energy.csv 里, 且值远小于留痕里的原始离群值
         (原始值是正常水平 8~15 倍)。
         """
-        rejects_path = os.path.join(cd.OUT_DIR, "clean_rejects.csv")
-        if not os.path.exists(rejects_path):
-            pytest.skip("无剔除明细")
+        rejects_path = clean_artifacts / "clean_rejects.csv"
         rej = pd.read_csv(rejects_path, encoding="utf-8-sig")
         out = rej[rej["reject_reason"].astype(str).str.contains("离群")]
-        if out.empty:
-            pytest.skip("本次数据没有离群值")
+        assert not out.empty, "原始样本中的离群单元格应有清洗留痕"
 
         key = ["record_date", "workshop_code", "energy_code"]
         merged = out[key + ["consumption"]].merge(
@@ -439,35 +419,36 @@ class TestIncrementalBatch:
     第 8 步的离群判决(全体的 Q1/Q3)与第 10 步的插补中位数都会变 ——
     下面第一条测试立刻变红, 这正是它存在的意义。
 
-    两条测试都要重跑管道, 所以用 preserve_outputs 夹具把 data/ 与 output/
-    整体备份并在结束后还原(见 conftest.py)。
+    每项测试使用独立的全量清洗副本，增量命令不会写入项目运行目录。
     """
 
+    @pytest.fixture
+    def batch_dir(self, tmp_path, clean_artifacts):
+        return shutil.copytree(clean_artifacts.parent, tmp_path / "job") / "output"
+
     @staticmethod
-    def _run(*args):
+    def _run(batch_dir, *args):
         import subprocess
         import sys
-        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         r = subprocess.run([sys.executable, "src/clean_data.py", *args],
-                           cwd=base, capture_output=True, text=True,
+                           cwd=batch_dir.parent, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         assert r.returncode == 0, f"clean_data.py 失败:\n{r.stdout}\n{r.stderr}"
 
-    def test_batch_slice_is_exact_subset_of_full(self, preserve_outputs):
+    def test_batch_slice_is_exact_subset_of_full(self, batch_dir):
         """批次产出的每一行, 必须与全量产出的对应行**逐列完全相同**。"""
-        self._run()
-        full = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_energy.csv"),
+        full = pd.read_csv(batch_dir / "clean_energy.csv",
                            encoding="utf-8-sig", dtype=str)
-        full_prod = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_production.csv"),
+        full_prod = pd.read_csv(batch_dir / "clean_production.csv",
                                 encoding="utf-8-sig", dtype=str)
 
         # 窗口取数据集末尾一个月, 保证非空
         lo = "2025-12-01"
-        self._run("--batch-since", lo)
-        batch = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_batch_energy.csv"),
+        self._run(batch_dir, "--batch-since", lo)
+        batch = pd.read_csv(batch_dir / "clean_batch_energy.csv",
                             encoding="utf-8-sig", dtype=str)
         batch_prod = pd.read_csv(
-            os.path.join(cd.OUT_DIR, "clean_batch_production.csv"),
+            batch_dir / "clean_batch_production.csv",
             encoding="utf-8-sig", dtype=str)
 
         assert len(batch) > 0, "批次为空, 测试前提不成立"
@@ -496,36 +477,34 @@ class TestIncrementalBatch:
         assert (mp[[c + "_f" for c in pcols]].fillna("~NA~").values
                 == mp[[c + "_b" for c in pcols]].fillna("~NA~").values).all()
 
-    def test_batch_mode_does_not_touch_full_artifacts(self, preserve_outputs):
+    def test_batch_mode_does_not_touch_full_artifacts(self, batch_dir):
         """批次模式不得覆盖全量产物。
 
         若批次模式顺手把 clean_energy.csv 覆盖成"只有窗口内的行", 下一次
         全量装载会拿到一份残缺的 CSV —— 那是静默的数据事故。
         """
-        self._run()
         before = {}
         for name in ["clean_energy.csv", "clean_production.csv",
                      "clean_rejects.csv", "clean_fixed.csv"]:
-            p = os.path.join(cd.OUT_DIR, name)
-            if os.path.exists(p):
-                before[name] = open(p, "rb").read()
+            p = batch_dir / name
+            if p.is_file():
+                before[name] = p.read_bytes()
 
-        self._run("--batch-since", "2025-12-01", "--batch-out", cd.OUT_DIR)
+        self._run(batch_dir, "--batch-since", "2025-12-01", "--batch-out", batch_dir)
 
         for name, data in before.items():
-            p = os.path.join(cd.OUT_DIR, name)
-            assert os.path.exists(p), f"批次模式把 {name} 删掉了"
-            assert open(p, "rb").read() == data, \
+            p = batch_dir / name
+            assert p.is_file(), f"批次模式把 {name} 删掉了"
+            assert p.read_bytes() == data, \
                 f"批次模式改写了全量产物 {name}"
 
-    def test_batch_window_is_respected(self, preserve_outputs):
+    def test_batch_window_is_respected(self, batch_dir):
         """批次文件必须只含窗口内的行, 且与全量的同名行数一致。"""
-        self._run()
-        full = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_energy.csv"),
+        full = pd.read_csv(batch_dir / "clean_energy.csv",
                            encoding="utf-8-sig", dtype=str)
         lo = "2025-12-01"
-        self._run("--batch-since", lo)
-        batch = pd.read_csv(os.path.join(cd.OUT_DIR, "clean_batch_energy.csv"),
+        self._run(batch_dir, "--batch-since", lo)
+        batch = pd.read_csv(batch_dir / "clean_batch_energy.csv",
                             encoding="utf-8-sig", dtype=str)
         expected = full[full["record_date"] >= lo]
         assert len(batch) == len(expected), \

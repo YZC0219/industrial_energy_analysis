@@ -3,16 +3,18 @@ import csv
 import hashlib
 import json
 from pathlib import Path
-from governance.catalog import catalog, canonical_sql, query
+from domain.energy.analysis_context import DEFAULT_CONTEXT
+from governance.catalog import catalog, canonical_sql, csv_rows
 
 
-def export_all(connection, directory):
+def export_all(connection, directory, *, context=None):
+    context = context or DEFAULT_CONTEXT
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     if any(directory.iterdir()):
         raise ValueError("Semantic export requires a new empty directory")
-    config = catalog()
-    sql = canonical_sql()
+    config = catalog(context=context)
+    sql = canonical_sql(context=context)
     connection.rollback()
     evidence = {}
     try:
@@ -29,8 +31,10 @@ def export_all(connection, directory):
                     writer = csv.writer(stream)
                     writer.writerow(columns)
                     writer.writerows(cursor.fetchall())
-                data = query(entry["id"], directory)
-                evidence[entry["id"]] = {"rows": len(data["rows"]), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                raw = path.read_bytes()
+                rows = csv_rows(entry, raw)
+                context.analysis_period.check_rows(rows, entry["id"])
+                evidence[entry["id"]] = {"rows": len(rows), "sha256": hashlib.sha256(raw).hexdigest(),
                                          "sql_sha256": entry["sql_sha256"]}
         connection.rollback()  # Never commits a write or changes the business schema.
     except BaseException:
@@ -39,5 +43,6 @@ def export_all(connection, directory):
     manifest = {"success": True, "semantic_version": config["version"], "queries": evidence,
                 "consistency": "MySQL REPEATABLE READ consistent snapshot READ ONLY",
                 "filters": "canonical SQL scopes; not arbitrary ad-hoc SQL"}
+    manifest["analysis_context"] = context.periods()
     (directory / "semantic_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

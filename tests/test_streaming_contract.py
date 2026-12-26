@@ -164,9 +164,8 @@ def test_raw_quarantine_keeps_kafka_offsets_and_original_bytes():
     assert QUALITY_SQL.count("'json.ignore-parse-errors' = 'true'") == 3
 
 
-def test_checked_in_four_fault_runtime_evidence_has_recoverable_payloads():
-    report=json.loads((ROOT/"output/streaming_experiment_schema_20260926.json")
-                      .read_text(encoding="utf-8"))
+def test_checked_in_four_fault_runtime_evidence_has_recoverable_payloads(contract_record):
+    report = contract_record("streaming_schema", "streaming/streaming_experiment_schema_20260926.json")
     assert report["success"] is True
     assert report["taskmanager_restart_tested"] is True
     assert all(report[key] for key in (
@@ -189,9 +188,8 @@ def test_checked_in_four_fault_runtime_evidence_has_recoverable_payloads():
         raise AssertionError("invalid_utf8 evidence unexpectedly decodes")
 
 
-def test_checked_in_temporal_runtime_evidence_covers_all_seven_faults():
-    report = json.loads((ROOT / "output/streaming_experiment_temporal_20260926.json")
-                        .read_text(encoding="utf-8"))
+def test_checked_in_temporal_runtime_evidence_covers_all_seven_faults(contract_record):
+    report = contract_record("streaming_temporal", "streaming/streaming_experiment_temporal_20260926.json")
     assert report["success"] is True
     assert report["taskmanager_restart_tested"] is True
     assert report["completed_checkpoint_before_restart"] == report["restored_checkpoint_id"]
@@ -216,7 +214,7 @@ def test_checked_in_temporal_runtime_evidence_covers_all_seven_faults():
     assert json.loads(evidence["invalid_record_date"])["record_date"] == "2026-02-30"
 
 
-def test_poison_before_watermark_does_not_contaminate_alert():
+def test_poison_before_watermark_does_not_contaminate_alert(contract_record):
     from tools.run_streaming_experiment import build_fault_samples
 
     template = {"schema_version": 1, "event_time": "2026-09-25T22:12:01Z",
@@ -230,8 +228,7 @@ def test_poison_before_watermark_does_not_contaminate_alert():
                    "invalid_op", "invalid_event_id", "invalid_unit"):
         assert json.loads(faults[reason])["cost"] == 500
 
-    report = json.loads((ROOT / "output/streaming_experiment_poison_20260926.json")
-                        .read_text(encoding="utf-8"))
+    report = contract_record("streaming_poison", "streaming/streaming_experiment_poison_20260926.json")
     assert report["success"] is True
     assert report["faults_sent_before_watermark"] is True
     assert report["alert_latency_reference"] == "watermark_publish_started"
@@ -245,9 +242,8 @@ def test_poison_before_watermark_does_not_contaminate_alert():
     }
 
 
-def test_invalid_temporal_delete_is_quarantined_but_not_routed():
-    report = json.loads((ROOT / "output/streaming_experiment_delete_20260926.json")
-                        .read_text(encoding="utf-8"))
+def test_invalid_temporal_delete_is_quarantined_but_not_routed(contract_record):
+    report = contract_record("streaming_delete", "streaming/streaming_experiment_delete_20260926.json")
     assert report["success"] is True
     assert report["invalid_temporal_delete_blocked"] is True
     assert report["delete_event_route_tested"] is True
@@ -266,9 +262,8 @@ def test_invalid_temporal_delete_is_quarantined_but_not_routed():
                for item in invalid_deletes)
 
 
-def test_invalid_business_keys_are_isolated_before_window_aggregation():
-    report = json.loads((ROOT / "output/streaming_experiment_keys_20260926.json")
-                        .read_text(encoding="utf-8"))
+def test_invalid_business_keys_are_isolated_before_window_aggregation(contract_record):
+    report = contract_record("streaming_keys", "streaming/streaming_experiment_keys_20260926.json")
     assert report["success"] is True
     assert report["invalid_business_key_quarantine_tested"] is True
     assert report["invalid_temporal_delete_blocked"] is True
@@ -284,9 +279,8 @@ def test_invalid_business_keys_are_isolated_before_window_aggregation():
     assert {item["energy_code"] for item in bad_keys} == {"E01", "EXX"}
 
 
-def test_invalid_metadata_is_quarantined_without_alert_or_late_leakage():
-    report = json.loads((ROOT / "output/streaming_experiment_metadata_20260926.json")
-                        .read_text(encoding="utf-8"))
+def test_invalid_metadata_is_quarantined_without_alert_or_late_leakage(contract_record):
+    report = contract_record("streaming_metadata", "streaming/streaming_experiment_metadata_20260926.json")
     assert report["success"] is True
     assert report["completed_checkpoint_before_restart"] == report["restored_checkpoint_id"]
     assert all(report[key] for key in (

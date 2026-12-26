@@ -1,15 +1,10 @@
-"""Check the committed real-DataX-to-ADS integration evidence."""
+"""Check the DataX-to-ADS contract offline or replay the original evidence."""
 
-import json
 from decimal import Decimal
-from pathlib import Path
 
 
-REPORT = Path(__file__).resolve().parents[1] / "output" / "datax_to_ads_20260927.json"
-
-
-def test_real_datax_ods_reaches_all_downstream_layers():
-    report = json.loads(REPORT.read_text(encoding="utf-8"))
+def test_real_datax_ods_reaches_all_downstream_layers(contract_record):
+    report = contract_record("datax_to_ads", "warehouse/datax_to_ads_20260927.json")
     assert report["success"] is True
     assert report["database"] == "energy_datax_probe_20260927"
     assert report["spark_version"] == "3.5.1"

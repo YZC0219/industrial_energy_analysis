@@ -1,10 +1,7 @@
 """The CDC preflight must stay read-only and never imply a CDC stream exists."""
 import json
-from pathlib import Path
 
 from tools import check_mysql_cdc_readiness as readiness
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_preflight_uses_the_actual_star_schema_business_columns():
@@ -74,9 +71,18 @@ def test_missing_server_id_fails_closed(monkeypatch):
     assert result["binlog_capture_prerequisites_met"] is False
 
 
-def test_checked_in_mysql_preflight_keeps_missing_fact_visible():
-    result = json.loads((ROOT / "output/mysql_cdc_readiness_20260926.json")
-                        .read_text(encoding="utf-8"))
+def test_checked_in_mysql_preflight_keeps_missing_fact_visible(monkeypatch, phase1_archive):
+    if phase1_archive is None:
+        answers = {
+            readiness.VARIABLES_SQL: [["log_bin", "ON"], ["server_id", "1"]],
+            readiness.BINLOG_STATUS_SQL: [["binlog.000001", "123"]],
+            readiness.PRIMARY_KEY_SQL: [], readiness.COLUMNS_SQL: [],
+        }
+        monkeypatch.setattr(readiness, "_query", answers.__getitem__)
+        result = readiness.inspect()
+    else:
+        path = phase1_archive / "cdc/mysql_cdc_readiness_20260926.json"
+        result = json.loads(path.read_text(encoding="utf-8"))
     assert result["variables"]["log_bin"] == "ON"
     assert result["checks"]["fact_primary_key_id"] is False
     assert result["checks"]["required_fact_columns"] is False

@@ -1,0 +1,58 @@
+{
+  "success": true,
+  "taskmanager_restart_tested": true,
+  "completed_checkpoint_before_restart": "13",
+  "restored_checkpoint_id": "13",
+  "malformed_json_quarantine_tested": true,
+  "invalid_utf8_quarantine_tested": true,
+  "unsupported_schema_quarantine_tested": true,
+  "invalid_numeric_quarantine_tested": true,
+  "invalid_event_time_quarantine_tested": true,
+  "invalid_updated_at_quarantine_tested": true,
+  "invalid_record_date_quarantine_tested": true,
+  "seconds_level_alert": true,
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json",
+      "source_partition": 0,
+      "source_offset": 96,
+      "payload_base64": "eyJldmVudF9pZCI6IjQ4ZDQwNzk4LWJyb2tlbi1qc29uIg=="
+    },
+    {
+      "quality_error": "invalid_utf8",
+      "source_partition": 0,
+      "source_offset": 97,
+      "payload_base64": "eyJldmVudF9pZCI6IjQ4ZDQwNzk4LWJhZC11dGY4IiwidGV4dCI6Iv8ifQ=="
+    },
+    {
+      "quality_error": "unsupported_schema_version",
+      "source_partition": 0,
+      "source_offset": 98,
+      "payload_base64": "eyJzY2hlbWFfdmVyc2lvbiI6Mn0="
+    },
+    {
+      "quality_error": "invalid_numeric_field",
+      "source_partition": 0,
+      "source_offset": 99,
+      "payload_base64": "eyJjb25zdW1wdGlvbiI6Im5vdC1hLW51bWJlciJ9"
+    },
+    {
+      "quality_error": "invalid_event_time",
+      "source_partition": 0,
+      "source_offset": 100,
+      "payload_base64": "eyJldmVudF90aW1lIjoiMjAyNi0xMy05OVQwMDowMDowMFoifQ=="
+    },
+    {
+      "quality_error": "invalid_updated_at",
+      "source_partition": 0,
+      "source_offset": 101,
+      "payload_base64": "eyJ1cGRhdGVkX2F0IjoiMjAyNi0wMi0zMFQwMDowMDowMFoiLCJldmVudF9pZCI6IjQ4ZDQwNzk4LWJhZC11cGRhdGVkLWF0Iiwib3AiOiJVUFNFUlQifQ=="
+    },
+    {
+      "quality_error": "invalid_record_date",
+      "source_partition": 0,
+      "source_offset": 102,
+      "payload_base64": "eyJyZWNvcmRfZGF0ZSI6IjIwMjYtMDItMzAifQ=="
+    }
+  ]
+}

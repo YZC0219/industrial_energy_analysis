@@ -1,23 +1,29 @@
 """Verify importer replay in a fresh database; existing source rows stay untouched."""
+import argparse
 import csv
 import gzip
 import json
 import secrets
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 import pymysql
 from src import import_mysql as importer
+from tools.phase1_archive import cdc_input
 from tools.verify_mysql_cdc_probe import ROOT, mysql
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive-root", type=Path, help="Controlled archive containing files/")
+    args = parser.parse_args()
     stamp = datetime.now().strftime('%Y%m%d%H%M%S')
     db = 'industrial_energy_import_probe_' + stamp
     user = 'import_probe_' + stamp
     password = secrets.token_hex(24)
-    source = ROOT / 'output/mysql_cdc_business_main_raw_20261001225051.json.gz'
-    with gzip.open(source, 'rt', encoding='utf-8') as stream:
-        document = json.load(stream)
+    name = 'mysql_cdc_business_main_raw_20261001225051.json.gz'
+    source = cdc_input(ROOT, name, args.archive_root)
+    document = json.loads(gzip.decompress(source))
     groups = defaultdict(list)
     for row in document['source_rows_by_id']:
         groups[tuple(row[k] for k in ('record_date', 'workshop_code', 'energy_code'))].append(row)
@@ -26,7 +32,7 @@ def main():
                                    sort_keys=True, ensure_ascii=False) for row in rows}) == 1
                     for rows in duplicates)
     work = ROOT / 'tmp' / ('import_replay_' + stamp)
-    work.mkdir()
+    work.mkdir(parents=True)
     rows = [values[0] for values in list(groups.values())[:2]]
     with (work / 'facts.csv').open('w', encoding='utf-8', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=importer.ENERGY_COLS, extrasaction='ignore', lineterminator='\n')
@@ -53,12 +59,13 @@ def main():
         conn.close()
     report = {'success': True, 'isolated_database': db, 'load_counts': counts,
               'scope': 'real importer LOAD DATA / upsert replay; fresh database only',
-              'source_archive': source.relative_to(ROOT).as_posix(),
+              'source_archive': ('files/' if args.archive_root else 'output/') + name,
               'source_rows': len(document['source_rows_by_id']), 'distinct_business_keys': len(groups),
               'duplicate_groups': len(duplicates), 'groups_identical_except_id': identical,
               'original_source_mutated': False,
               'cause_limit': 'importer disabled UNIQUE_CHECKS; historical cause cannot be proven from current rows alone'}
     output = ROOT / f'output/mysql_cdc_business_import_replay_{stamp}.json'
+    output.parent.mkdir(exist_ok=True)
     with output.open('x', encoding='utf-8', newline='\n') as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2)
         stream.write('\n')

@@ -11,9 +11,13 @@
 
 USE industrial_energy;
 
+-- Defaults for direct execution. The Python runner binds validated calendar
+-- dates per query and maps the two legacy column sets for other periods.
+SET @baseline_start = '2024-01-01', @baseline_end = '2024-12-31',
+    @comparison_start = '2025-01-01', @comparison_end = '2025-12-31';
 
 -- @@name Q01_能源消费总览
--- @@desc 全厂 2024-2025 综合能耗、费用、碳排放总量与日均水平
+-- @@desc 分析期内全厂综合能耗、费用、碳排放总量与日均水平
 SELECT
     COUNT(DISTINCT record_date)                             AS 统计天数,
     COUNT(DISTINCT workshop_code)                           AS 车间数,
@@ -82,31 +86,42 @@ WITH m AS (
         SUM(co2_kg) / 1000        AS co2_t
     FROM v_energy_enriched
     GROUP BY `year_month`
+), adjacent AS (
+    SELECT m.*,
+           CASE WHEN PERIOD_DIFF(REPLACE(`year_month`, '-', ''),
+                     LAG(REPLACE(`year_month`, '-', '')) OVER (ORDER BY `year_month`)) = 1
+                THEN LAG(tce) OVER (ORDER BY `year_month`) END AS prev
+    FROM m
 )
 SELECT
     `year_month`                                      AS 年月,
     ROUND(tce, 2)                                   AS 综合能耗_tce,
     ROUND(cost_yuan, 2)                             AS 能源费用_元,
     ROUND(co2_t, 2)                                 AS 碳排放_tCO2,
-    ROUND(LAG(tce) OVER (ORDER BY `year_month`), 2)   AS 上月能耗_tce,
-    ROUND(100 * (tce - LAG(tce) OVER (ORDER BY `year_month`))
-              / LAG(tce) OVER (ORDER BY `year_month`), 2) AS 环比_pct
-FROM m
+    ROUND(prev, 2)                                  AS 上月能耗_tce,
+    ROUND(100 * (tce - prev) / NULLIF(prev, 0), 2)  AS 环比_pct
+FROM adjacent
 ORDER BY `year_month`;
 
 
 -- @@name Q06_各车间能耗同比
--- @@desc 2025 年 vs 2024 年综合能耗同比, 产量增长的同时能耗是否同步增长
+-- @@desc 对比期相对基准期的车间综合能耗变化
+WITH periods AS (
+    SELECT workshop_code, workshop_name,
+           SUM(CASE WHEN record_date BETWEEN @baseline_start AND @baseline_end
+                    THEN std_coal_kgce END) AS base_energy,
+           SUM(CASE WHEN record_date BETWEEN @comparison_start AND @comparison_end
+                    THEN std_coal_kgce END) AS comparison_energy
+    FROM v_energy_enriched
+    GROUP BY workshop_code, workshop_name
+)
 SELECT
     workshop_code  AS 车间编码,
     workshop_name  AS 车间,
-    ROUND(SUM(CASE WHEN year = 2024 THEN std_coal_kgce END) / 1000, 2) AS 能耗2024_tce,
-    ROUND(SUM(CASE WHEN year = 2025 THEN std_coal_kgce END) / 1000, 2) AS 能耗2025_tce,
-    ROUND(100 * (SUM(CASE WHEN year = 2025 THEN std_coal_kgce END)
-               - SUM(CASE WHEN year = 2024 THEN std_coal_kgce END))
-              / NULLIF(SUM(CASE WHEN year = 2024 THEN std_coal_kgce END), 0), 2) AS 同比_pct
-FROM v_energy_enriched
-GROUP BY workshop_code, workshop_name
+    ROUND(base_energy / 1000, 2) AS 能耗2024_tce,
+    ROUND(comparison_energy / 1000, 2) AS 能耗2025_tce,
+    ROUND(100 * (comparison_energy - base_energy) / NULLIF(base_energy, 0), 2) AS 同比_pct
+FROM periods
 ORDER BY 同比_pct, 车间编码;
 
 
@@ -125,18 +140,34 @@ ORDER BY workshop_code, `year_month`;
 
 
 -- @@name Q08_单位产品能耗同比_节能改造效果
--- @@desc 以年度平均单耗衡量各车间节能改造的实际成效
+-- @@desc 各期按车间取月单耗的算术平均值。边界月先截取当期日记录，再计算月单耗。
+WITH daily AS (
+    SELECT d.workshop_code, d.workshop_name, d.`year_month`, d.tce, p.output_qty,
+           CASE WHEN d.record_date BETWEEN @baseline_start AND @baseline_end THEN 'baseline'
+                WHEN d.record_date BETWEEN @comparison_start AND @comparison_end THEN 'comparison'
+           END AS period_role
+    FROM v_daily_workshop d
+    LEFT JOIN fact_production p
+      ON p.record_date = d.record_date AND p.workshop_code = d.workshop_code
+    WHERE d.process_type <> '公用工程'
+), monthly AS (
+    SELECT workshop_code, workshop_name, `year_month`, period_role,
+           CASE WHEN SUM(output_qty) > 0 THEN ROUND(SUM(tce) * 1000 / SUM(output_qty), 5) END AS intensity
+    FROM daily
+    GROUP BY workshop_code, workshop_name, `year_month`, period_role
+), periods AS (
+    SELECT workshop_code, workshop_name,
+           AVG(CASE WHEN period_role = 'baseline' THEN intensity END) AS base_intensity,
+           AVG(CASE WHEN period_role = 'comparison' THEN intensity END) AS comparison_intensity
+    FROM monthly
+    GROUP BY workshop_code, workshop_name
+)
 SELECT
     workshop_name  AS 车间,
-    ROUND(AVG(CASE WHEN LEFT(`year_month`, 4) = '2024' THEN unit_energy_kgce END), 4) AS 单耗2024,
-    ROUND(AVG(CASE WHEN LEFT(`year_month`, 4) = '2025' THEN unit_energy_kgce END), 4) AS 单耗2025,
-    ROUND(100 * (AVG(CASE WHEN LEFT(`year_month`, 4) = '2025' THEN unit_energy_kgce END)
-               - AVG(CASE WHEN LEFT(`year_month`, 4) = '2024' THEN unit_energy_kgce END))
-              / NULLIF(AVG(CASE WHEN LEFT(`year_month`, 4) = '2024' THEN unit_energy_kgce END), 0), 2)
-        AS 单耗同比_pct
-FROM v_monthly_workshop
-WHERE process_type <> '公用工程'
-GROUP BY workshop_code, workshop_name
+    ROUND(base_intensity, 4) AS 单耗2024,
+    ROUND(comparison_intensity, 4) AS 单耗2025,
+    ROUND(100 * (comparison_intensity - base_intensity) / NULLIF(base_intensity, 0), 2) AS 单耗同比_pct
+FROM periods
 ORDER BY 单耗同比_pct, 车间;
 
 
@@ -413,7 +444,8 @@ WITH m AS (
 l AS (
     SELECT
         *,
-        LAG(tce) OVER (PARTITION BY workshop_code ORDER BY `year_month`) AS prev
+        LAG(tce) OVER (PARTITION BY workshop_code ORDER BY `year_month`) AS prev,
+        LAG(`year_month`) OVER (PARTITION BY workshop_code ORDER BY `year_month`) AS prev_month
     FROM m
 )
 SELECT
@@ -423,8 +455,8 @@ SELECT
     ROUND(prev / 1000, 3)                 AS 上月能耗_tce,
     ROUND(100 * (tce - prev) / prev, 2)   AS 环比_pct
 FROM l
-WHERE prev IS NOT NULL
-  AND (tce - prev) / prev > 0.25
+WHERE PERIOD_DIFF(REPLACE(`year_month`, '-', ''), REPLACE(prev_month, '-', '')) = 1
+  AND (tce - prev) / NULLIF(prev, 0) > 0.25
 ORDER BY 环比_pct DESC, 年月, 车间;
 
 

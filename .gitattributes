@@ -20,6 +20,8 @@
 # CRLF)与仓库内容会静默不一致, 属于难查的跨平台坑。
 # 基线只做数值/行序比较, 行尾不影响语义, 因此原样存储最安全。
 tests/baseline/*.csv  -text
+tests/fixtures/*.jsonl text eol=lf
+tests/fixtures/contracts/*.json text eol=lf
 
 # 源码与脚本: LF 即可
 *.py    text eol=lf
@@ -61,3 +63,7 @@ output/mysql_cdc_probe*.json -text
 output/mysql_cdc_hive_projection*.json -text
 output/mysql_cdc_snapshot*.json -text
 output/mysql_cdc_business*.json -text
+
+# Preserve the original captured Git bytes on every platform.
+evidence/phase1/** -text
+evidence/phase1/manifest.csv text eol=lf

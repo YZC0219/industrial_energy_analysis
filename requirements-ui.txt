@@ -1,2 +1,2 @@
-# Optional Windows browser acceptance run; the core API/BI verifiers do not need it.
+# Generated from pyproject.toml by python tests/export_requirements.py
 playwright==1.63.0

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools.reconcile_kafka_snapshot import export_bounded_snapshot
-from tools.reconcile_stream_batch import _fingerprint
+from tools.reconcile_stream_batch import _fingerprint, reconcile
 
 TopicRef = namedtuple("TopicRef", "topic partition")
 Record = namedtuple("Record", "offset value")
@@ -74,12 +74,26 @@ def test_export_refuses_retention_gap_and_multiline_value(tmp_path):
     assert not path.exists()
 
 
-def test_committed_smoke_evidence_reconciles_with_its_exact_inputs():
-    root = Path(__file__).resolve().parents[1]
-    report = json.loads((root / "output" / "kafka_snapshot_smoke_20260926.json")
-                        .read_text(encoding="utf-8"))
-    events = root / "output" / "kafka_snapshot_smoke_20260926.jsonl"
-    batch = root / "tests" / "fixtures" / "kafka_snapshot_smoke_batch.csv"
+def _snapshot(tmp_path, phase1_archive, variant, version):
+    fixtures = Path(__file__).parent / "fixtures"
+    name = f"kafka_snapshot_{variant}_20260926"
+    events = fixtures / f"{name}.jsonl"
+    batch = fixtures / "kafka_snapshot_smoke_batch.csv"
+    if phase1_archive is None:
+        # Replay the actual JSONL bytes through the bounded exporter and reconciler.
+        consumer = FakeConsumer([Record(0, events.read_bytes().rstrip(b"\n"))], end=1)
+        exported = tmp_path / "events.jsonl"
+        snapshot = export_bounded_snapshot(consumer, "energy-events", exported, TopicRef)
+        report = reconcile(exported, batch, batch_timezone="Asia/Shanghai",
+                           required_schema_version=version)
+        report["kafka_snapshot"] = snapshot
+    else:
+        report = json.loads((phase1_archive / "streaming" / f"{name}.json").read_text(encoding="utf-8"))
+    return report, events, batch
+
+
+def test_committed_smoke_evidence_reconciles_with_its_exact_inputs(tmp_path, phase1_archive):
+    report, events, batch = _snapshot(tmp_path, phase1_archive, "smoke", None)
     assert report["success"] is True
     assert report["kafka_snapshot"]["events_sha256"] == _fingerprint(events)
     assert report["inputs"]["batch_sha256"] == _fingerprint(batch)
@@ -91,12 +105,8 @@ def test_committed_smoke_evidence_reconciles_with_its_exact_inputs():
     assert report["counts"]["version_mismatches"] == 0
 
 
-def test_schema_v1_smoke_evidence_matches_flink_event_contract():
-    root = Path(__file__).resolve().parents[1]
-    report = json.loads((root / "output/kafka_snapshot_v1_20260926.json")
-                        .read_text(encoding="utf-8"))
-    events = root / "output/kafka_snapshot_v1_20260926.jsonl"
-    batch = root / "tests/fixtures/kafka_snapshot_smoke_batch.csv"
+def test_schema_v1_smoke_evidence_matches_flink_event_contract(tmp_path, phase1_archive):
+    report, events, batch = _snapshot(tmp_path, phase1_archive, "v1", 1)
     payload = json.loads(events.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
     assert report["success"] is True

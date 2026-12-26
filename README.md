@@ -15,7 +15,7 @@
 
 如果每平方米的能耗跟 10 月一样，多处理的这部分面积就需要多用 **29.51 tce**。剩下的 **12.41 tce** 来自每平方米能耗的上升。要排查浪费，我会先从这部分查起。
 
-[![决策工作台截图。W05 月能耗从 142.376 增至 184.296 tce，右侧分别列出产量和单耗变化的影响。](docs/assets/energytrace-decisions.png)](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/docs/工业能源智能决策平台.md)
+[![决策工作台截图。W05 月能耗从 142.376 增至 184.296 tce，右侧分别列出产量和单耗变化的影响。](docs/assets/energytrace-decisions.png)](docs/工业能源智能决策平台.md)
 
 查完这条预警，还可以在工作台里试试下面三步。
 
@@ -25,16 +25,16 @@
 
 ## 本地试用
 
-决策工作台在 [PR #1](https://github.com/YZC0219/industrial_energy_analysis/pull/1) 的开发分支上。准备好 Python 3.12 或 3.13，在终端里运行下面四行命令。演示自带数据，装好依赖就能用。
+工作台随主线一起发布。准备好 Python 3.12 或 3.13，在终端里运行下面四行命令。演示自带数据，装好依赖就能用。
 
 ```bash
-git clone --branch feat/energytrace-decision-workbench --single-branch https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
+git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
 cd energytrace-demo
 python -m pip install -e ".[extensions]"
 python -m apps.platform --demo
 ```
 
-打开 [本地工作台](http://127.0.0.1:8020/decisions)，选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
+打开 [本地工作台](http://127.0.0.1:8020/decisions)，选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
 
 ## 在线报告里有什么
 
@@ -57,10 +57,10 @@ python -m apps.platform --demo
 | 想知道什么 | 从哪里读起 |
 |---|---|
 | 一条记录怎么变成报表上的数字？ | [清洗](src/clean_data.py) → [装载](src/import_mysql.py) → [SQL 分析](sql/) → [指标定义](governance/) |
-| 切换年份和车间，报告跟着怎么变？ | [分析周期](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/analysis_context.py) → [报告读取、组装与渲染](https://github.com/YZC0219/industrial_energy_analysis/tree/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/apps/report) |
-| 一条预警怎么变成整改记录？ | [工作台入口](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/apps/platform.py) → [用能分析](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/decision_analysis.py) → [任务与复核](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/remediation.py) |
+| 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
+| 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
-后两行链接指向工作台分支的代码。报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
+报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
 
 ## 用 PySpark 处理 1.057 GB 公开数据
 
@@ -92,20 +92,30 @@ python src/import_mysql.py --init --full --run-analysis
 python src/make_report.py
 ```
 
-打开 `output/report.html` 就能查看报告。
+### 可视化：一条命令启动全部视图
 
-<details>
-<summary><strong>启动诊断工作台和运行看板</strong></summary>
-
-生成分析结果后运行下面的命令。
-
-```bash
-python -m uvicorn src.api:app --host 127.0.0.1 --port 8010
+```powershell
+start_viz.cmd
 ```
 
-- [诊断工作台](http://127.0.0.1:8010/diagnostics)能筛选异常、查看依据、记录处理意见。没有配置模型时，可以直接查原始证据。[配置说明](docs/智能诊断工作台.md)
-- [运行看板](http://127.0.0.1:8010/pipeline)能查上一次任务跑到了哪一步、哪些字段没对上、报告什么时候更新。已有 API 服务时，可另开终端运行 `python -m tools.collect_pipeline_status --interval 60`。单独启动看板并持续采集可用 `python -m tools.collect_pipeline_status --serve`。[运行说明](docs/数据管道运行看板.md)
+或不用脚本：`python -m uvicorn src.api:app --host 127.0.0.1 --port 8010`。服务起来后打开 <http://127.0.0.1:8010/>，入口页列出报告、数据大屏、操作台、运行看板、数据探索；各页面顶栏也能互相跳转。
 
+| 地址 | 内容 |
+|---|---|
+| `/` | 可视化入口（数据源 / 报告 / 模型状态一览） |
+| `/report` | 分析报告；页内可切「数据大屏」「操作台」 |
+| `/diagnostics` | 诊断工作台：异常筛选、证据问答、人工处置 |
+| `/pipeline` | 管道运行看板：批次步骤、启动延迟、逐字段对账 |
+| `/data-explorer` | 导入 JSON / XML / CSV 自动出图，可存回 MySQL |
+
+报告也直接放在了 `output/report.html`，可离线打开；但「操作台」要同源嵌入诊断页，必须从 8010 访问。
+
+<details>
+<summary><strong>单独运行各部分</strong></summary>
+
+诊断工作台与运行看板都挂在同一个服务上，`start_viz.cmd` 会一并带起。若需要后台持续采集管道状态，可另开进程运行 `python -m tools.collect_pipeline_status --serve`；不运行也可以——看板打开时会自行按需采集。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
+
+模型配置需设置进程环境变量或 `.env`；未配置时使用证据检索模式。本地入口尚无身份认证，人工反馈不自动成为已验证训练标签。GitHub Pages 只托管静态报告；问答与反馈需要本机服务。详见[工作台说明](docs/智能诊断工作台.md)。
 </details>
 
 <details>

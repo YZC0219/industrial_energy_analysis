@@ -1,15 +1,10 @@
 """Safety and expected-grain checks for the isolated scale materializer."""
-import json
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
 from tools.materialize_hive_scale_probe import expected_counts, validate_database_name
 from tools.verify_hive_scale_probe import KEYS, expected_layer_cost
-
-
-EVIDENCE = Path(__file__).resolve().parents[1] / "output"
 
 
 def test_probe_database_name_is_strictly_isolated():
@@ -43,8 +38,8 @@ def test_quality_contract_checks_layer_keys_and_exact_cost():
 
 
 @pytest.mark.parametrize("scale", [10, 100])
-def test_committed_materialization_evidence_matches_layer_contract(scale):
-    report = json.loads((EVIDENCE / f"hive_scale_probe_{scale}x_20260927.json").read_text())
+def test_committed_materialization_evidence_matches_layer_contract(scale, contract_record):
+    report = contract_record(f"hive_scale_probe_{scale}x", f"warehouse/hive_scale_probe_{scale}x_20260927.json")
     assert report["success"] is True
     assert report["scale"] == scale
     assert report["source_rows"] == 19006
@@ -58,8 +53,8 @@ def test_committed_materialization_evidence_matches_layer_contract(scale):
         assert result["write_seconds"] > 0
 
 
-def test_committed_quality_evidence_checks_all_scales_and_layers():
-    report = json.loads((EVIDENCE / "hive_scale_quality_20260927.json").read_text())
+def test_committed_quality_evidence_checks_all_scales_and_layers(contract_record):
+    report = contract_record("hive_scale_quality", "warehouse/hive_scale_quality_20260927.json")
     assert report["success"] is True
     assert report["database"] == "energy_scale_probe_20260927"
     assert set(report["scales"]) == {"10", "100"}
@@ -81,8 +76,8 @@ def test_committed_quality_evidence_checks_all_scales_and_layers():
         assert Decimal(result["layers"]["ads"]["std_coal_kgce"]) == coal
 
 
-def test_committed_spark_tombstone_regression_evidence():
-    report = json.loads((EVIDENCE / "hive_scale_tombstone_20260927.json").read_text())
+def test_committed_spark_tombstone_regression_evidence(contract_record):
+    report = contract_record("hive_scale_tombstone", "warehouse/hive_scale_tombstone_20260927.json")
     assert report["success"] is True
     assert report["spark_version"] == "3.5.1"
     assert report["master"] == "local[2]"

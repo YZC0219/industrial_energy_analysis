@@ -1,14 +1,9 @@
 """Pure contract checks for the read-only Spark scale experiment."""
-import json
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
 from tools.benchmark_spark_scale import parse_scales, validate_summary
-
-ROOT = Path(__file__).resolve().parents[1]
-
 
 def test_scale_plan_requires_distinct_positive_scales_and_a_baseline():
     assert parse_scales("1,10,100") == (1, 10, 100)
@@ -30,16 +25,17 @@ def test_scale_validation_checks_input_and_output_grain_and_exact_cost():
             validate_summary(wrong, baseline, 10)
 
 
-def test_checked_in_vm_scale_evidence_is_consistent_and_scoped():
-    records = [json.loads(line) for line in (
-        ROOT / "output/spark_scale_benchmark_20260926.jsonl"
-    ).read_text(encoding="utf-8").splitlines()]
+def test_checked_in_vm_scale_evidence_is_consistent_and_scoped(contract_record):
+    records = contract_record("spark_scale", "warehouse/spark_scale_benchmark_20260926.jsonl")
     assert len(records) == 9
     assert {(item["scale"], item["trial"]) for item in records} == {
         (scale, trial) for scale in (1, 10, 100) for trial in (1, 2, 3)
     }
     for item in records:
         scale = item["scale"]
+        validate_summary({**item, "total_cost": Decimal(item["total_cost"])},
+                         {"fact_rows": 19006, "daily_rows": 5848, "total_cost": Decimal("215364002.57")},
+                         scale)
         assert item["validated"] is True
         assert item["master"] == "local[2]"
         assert item["driver_memory"] == "3g"

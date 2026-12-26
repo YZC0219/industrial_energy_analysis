@@ -33,7 +33,7 @@ def main():
             assert page.locator('#deliveries .delivery').count() == 3
             assert page.locator('#components .component').count() == 5
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            with page.expect_response(lambda r: r.url.endswith('/api/v1/pipeline')):
+            with page.expect_response(lambda r: '/api/v1/pipeline' in r.url):
                 page.get_by_role('button', name='刷新记录').click()
             page.locator('#refresh:not([disabled])').wait_for()
             page.screenshot(path=str(folder / 'desktop.png'), full_page=True)
@@ -47,7 +47,7 @@ def main():
                            'snapshot': {'freshness': 'fresh', 'available': False, 'checked_at': None,
                                         'source': '<img src=x onerror=alert(1)>'},
                            'notices': ['本次无法读取调度服务；当前状态未知。']}
-            page.route('**/api/v1/pipeline', lambda route: route.fulfill(json=unavailable))
+            page.route('**/api/v1/pipeline*', lambda route: route.fulfill(json=unavailable))
             page.get_by_role('button', name='刷新记录').click()
             page.get_by_text('本次无法读取调度服务；当前状态未知。', exact=True).wait_for()
             assert '未知' in page.locator('#summary .stat').first.inner_text()
@@ -55,8 +55,8 @@ def main():
             assert page.locator('#sources img').count() == 0
             assert '对应关系尚未确认' in page.locator('#deliveries').inner_text()
             page.screenshot(path=str(folder / 'unavailable-mobile.png'), full_page=True)
-            page.unroute('**/api/v1/pipeline')
-            page.route('**/api/v1/pipeline', lambda route: route.fulfill(status=503, body='unavailable'))
+            page.unroute('**/api/v1/pipeline*')
+            page.route('**/api/v1/pipeline*', lambda route: route.fulfill(status=503, body='unavailable'))
             page.get_by_role('button', name='刷新记录').click()
             page.locator('#error:not([hidden])').wait_for()
             assert '上一次读取' in page.locator('#error').inner_text()

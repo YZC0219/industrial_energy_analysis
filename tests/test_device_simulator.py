@@ -26,7 +26,6 @@ from streaming.reconcile_device_day import (
     sample_quality,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
@@ -203,10 +202,8 @@ def test_minute_integral_uses_represented_seconds_not_assumed_sixty():
     assert got["W08"] != pytest.approx(12.0 / 60.0)
 
 
-def test_verify_runtime_against_clean_energy_if_present(tmp_path):
-    daily = ROOT / "output" / "clean_energy.csv"
-    if not daily.is_file():
-        pytest.skip("output/clean_energy.csv missing; run clean_data.py first")
+def test_verify_runtime_against_clean_energy_if_present(tmp_path, clean_artifacts):
+    daily = clean_artifacts / "clean_energy.csv"
     from tools.verify_device_day_runtime import run
     out = tmp_path / "device_day_runtime.json"
     evidence = run(date(2025, 6, 15), daily, out, seed=20240918,

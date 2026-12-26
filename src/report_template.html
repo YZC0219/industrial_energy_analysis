@@ -538,7 +538,7 @@ td:first-child{color:var(--ink)}
 <a class="skip-link" href="#energy-overview">跳到能耗概览</a>
 <header class="site-header"><div class="site-header-in">
   <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M16 46H25L38 31H26L39 16H48" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="3" fill="currentColor"/><circle cx="48" cy="16" r="4" fill="currentColor"/></svg></span><span>能迹<small>ENERGYTRACE</small></span></a>
-  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
+  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
 </div></header>
 <aside class="report-rail" aria-label="分析导航">
   <p class="rail-label">工作空间</p>
@@ -549,7 +549,7 @@ td:first-child{color:var(--ink)}
     <button type="button" data-report-panel="anomaly" aria-pressed="false"><span class="rail-icon" aria-hidden="true">⌁</span>异常诊断<span class="rail-index">04</span></button>
     <button type="button" data-report-panel="evidence" aria-pressed="false"><span class="rail-icon" aria-hidden="true">▧</span>方法与证据<span class="rail-index">05</span></button>
   </nav>
-  <div class="rail-about"><span class="rail-status"><i aria-hidden="true"></i>数据快照 · 已载入</span><b>2024 — 2025</b><p>8 个车间 / 6 类能源<br>模拟数据 · 731 天</p><a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/README.md" target="_blank" rel="noopener">数据说明 ↗</a></div>
+  <div class="rail-about"><span class="rail-status"><i aria-hidden="true"></i>数据快照 · 已载入</span><b>{{period.range}}</b><p><span data-fill="ws-count"></span> 个车间 / <span data-fill="energy-count"></span> 类能源<br>有数据记录 <span data-fill="observed-days"></span> 天</p><a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/README.md" target="_blank" rel="noopener">数据说明 ↗</a></div>
 </aside>
 <script>
 (() => {
@@ -565,6 +565,10 @@ td:first-child{color:var(--ink)}
   document.querySelectorAll('.site-nav a,.skip-link').forEach(link => link.addEventListener('click', () => {
     if (root.classList.contains('dash-mode') || root.classList.contains('ops-mode')) document.querySelector('[data-view="report"]').click();
   }));
+  // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
+  if (location.protocol !== 'file:') {
+    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => { link.hidden = false; });
+  }
   system.addEventListener('change', sync);
   sync();
 })();
@@ -600,7 +604,7 @@ td:first-child{color:var(--ink)}
   </div>
 </div>
 <div class="page">
-  <header class="workspace-head"><div><p class="eyebrow">ENERGYTRACE / 工业能源分析</p><h1 id="panel-title">能源总览</h1><p id="panel-description">先看规模与趋势，再定位能效改进的方向。</p></div><span class="snapshot-badge">2024.01 — 2025.12</span></header>
+  <header class="workspace-head"><div><p class="eyebrow">ENERGYTRACE / 工业能源分析</p><h1 id="panel-title">能源总览</h1><p id="panel-description">先看规模与趋势，再定位能效改进的方向。</p></div><span class="snapshot-badge">{{period.badge}}</span></header>
 
   <div class="note warn" id="nodata" hidden>
     <span class="mark"></span>
@@ -614,41 +618,41 @@ td:first-child{color:var(--ink)}
     <div class="hero-actions"><button class="primary-link" type="button" data-report-panel="structure">查看能源结构 <span aria-hidden="true">↗</span></button><a class="secondary-link" href="#energy-overview">查看关键指标 ↓</a></div>
     <section class="energy-scene" data-energy-scene aria-label="工业能源三维概览"><canvas id="energy-scene" aria-label="工业能源三维示意">六类能源的工业系统空间示意。</canvas><div class="scene-controls"><button type="button" data-scene-action="motion" aria-pressed="true">暂停旋转</button><button type="button" data-scene-action="reset">复位视角</button></div><p class="scene-caption">六类能源 · 三维空间示意</p></section>
     <ul class="facts">
-      <li>数据来源 <b>模拟数据（随机种子 20240918，可复现）</b> · <a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/raw_energy_data.csv" target="_blank" rel="noopener">查看原始 CSV ↗</a></li>
+      <li>数据来源 <b>{{period.source}}</b> · <a href="https://github.com/YZC0219/industrial_energy_analysis/blob/main/data/raw_energy_data.csv" target="_blank" rel="noopener">查看示例 CSV ↗</a></li>
       <li>折标煤系数 <b>GB/T 2589-2020 当量值</b></li>
       <li>电力碳排因子 <b>0.5703 kgCO₂/kWh</b></li>
-      <li>口径 <b>W07 动力站属公用工程，全厂口径存在重复计算</b></li>
+      <li>口径 <b>公用工程范围：<span data-fill="utilities"></span></b></li>
     </ul>
   </header>
 
   <section class="sec overview" id="energy-overview">
     <div class="hero">
-      <p class="hero-label" id="hero-label">两年综合能耗</p>
+      <p class="hero-label" id="hero-label">{{period.duration}}综合能耗</p>
       <p class="hero-value" data-fill="tce">—<span class="hero-unit">tce</span></p>
       <p class="hero-note" id="hero-note">折标煤当量值，含公用工程口径</p>
     </div>
     <div class="kpis" id="kpis"></div>
     <div class="note" id="tce-ex-wrap">
       <span class="mark"></span>
-      <div><b>口径提示：</b>动力站（W07）产出蒸汽供其他车间二次消费，计入全厂会重复计算一次。剔除公用工程后的真实用能口径为 <b data-fill="tce_ex">—</b> tce，相当于全厂口径的 <b data-fill="tce_ex-pct"></b>——下面凡涉及单耗的分析一律用剔除口径。</div>
+      <div><b>口径提示：</b>公用工程（<span data-fill="utilities"></span>）的二次能源可能重复计入全厂能耗。剔除公用工程后的真实用能口径为 <b data-fill="tce_ex">—</b> tce，相当于全厂口径的 <b data-fill="tce_ex-pct"></b>——下面凡涉及单耗的分析一律用剔除口径。</div>
     </div>
   </section>
 
   <section class="sec overview-charts" data-report-group="overview" aria-label="关键趋势与车间排名">
-    <figure class="card"><figcaption class="card-head"><p class="eyebrow">ENERGY TREND</p><h3>月度能耗趋势</h3><p class="card-sub">单位：tce · 观察季节峰谷与年度变化</p></figcaption><div class="chart" data-chart="monthly"></div><div class="card-foot"><span>日期、车间和日型筛选均可联动</span><button type="button" class="toggle" data-report-panel="structure">深入分析 ↗</button></div></figure>
-    <figure class="card"><figcaption class="card-head"><p class="eyebrow">WORKSHOP RANKING</p><h3>车间用能排行</h3><p class="card-sub">单位：tce · 蓝色为公用工程动力站</p></figcaption><div class="chart" data-chart="workshops"></div><div class="card-foot"><span>含 W07 公用工程口径</span><button type="button" class="toggle" data-report-panel="structure">查看结构 ↗</button></div></figure>
+    <figure class="card"><figcaption class="card-head"><p class="eyebrow">ENERGY TREND</p><h3>月度能耗趋势</h3><p class="card-sub">单位：tce · 观察分析期内的峰谷与变化</p></figcaption><div class="chart" data-chart="monthly"></div><div class="card-foot"><span>日期、车间和日型筛选均可联动</span><button type="button" class="toggle" data-report-panel="structure">深入分析 ↗</button></div></figure>
+    <figure class="card"><figcaption class="card-head"><p class="eyebrow">WORKSHOP RANKING</p><h3>车间用能排行</h3><p class="card-sub">单位：tce · 蓝色为公用工程</p></figcaption><div class="chart" data-chart="workshops"></div><div class="card-foot"><span>全厂口径</span><button type="button" class="toggle" data-report-panel="structure">查看结构 ↗</button></div></figure>
   </section>
   <section class="sec" id="energy-structure">
     <div class="sec-head">
       <p class="eyebrow">结构</p>
-      <h2>天然气撑起六成能耗，却只占一半费用</h2>
+      <h2>能源品种的能耗与费用占比</h2>
       <p class="sec-sub">把能源品种按折标煤与费用两把尺子各量一次，排序会打架。差异本身就是结论：折标煤口径告诉你"能耗压力在哪"，费用口径告诉你"钱花在哪"。</p>
     </div>
     <div class="stack">
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>能源品种：折标煤口径与费用口径对比</h3>
-          <p class="card-sub">每种能源在各自口径下的占比。天然气折标煤占 <b data-fill="mix-gas-tce"></b> 而费用只占 <b data-fill="mix-gas-cost"></b>；电力恰好相反，折标煤 <b data-fill="mix-el-tce"></b>、费用 <b data-fill="mix-el-cost"></b>。</p>
+          <p class="card-sub">每种能源在各自口径下的占比。天然气折标煤占 <b data-fill="mix-gas-tce"></b> ，费用占 <b data-fill="mix-gas-cost"></b>；电力折标煤 <b data-fill="mix-el-tce"></b>、费用 <b data-fill="mix-el-cost"></b>。</p>
         </figcaption>
         <div class="legend" id="lg-mix"></div>
         <div class="chart" data-chart="mix"></div>
@@ -658,7 +662,7 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>车间综合能耗排名</h3>
-          <p class="card-sub">前四名（动力站、熔炼、热处理、轧制）合计占 <b data-fill="top4-pct"></b>，全部是连续型生产单元。其中<b>动力站是唯一被高亮的柱子</b>——它是公用工程，产出的蒸汽由其他车间二次消费，全厂口径下这部分被算了两遍。</p>
+          <p class="card-sub"><span data-fill="ws-ranking"></span>，合计占 <b data-fill="top4-pct"></b>。公用工程单独高亮。</p>
         </figcaption>
         <div class="chart" data-chart="workshops"></div>
         <div class="card-foot"><button class="toggle" data-toggle="workshops" aria-expanded="false">表格视图</button></div>
@@ -670,8 +674,8 @@ td:first-child{color:var(--ink)}
   <section class="sec" id="energy-trend">
     <div class="sec-head">
       <p class="eyebrow">趋势</p>
-      <h2>两年的季节形状几乎重合，峰谷差 61.6%</h2>
-      <p class="sec-sub">能耗不是平稳曲线，而是跟着采暖季走：12 月到 1 月见顶，6 月见谷。2024 与 2025 的月度曲线形状高度一致，说明这是气候驱动而非偶发波动。</p>
+      <h2>月度能耗与碳排放强度</h2>
+      <p class="sec-sub">分析期为 {{period.range}}，共 <span data-fill="observed-days"></span> 个有数据的日期。每月只统计区间内的记录，比较首尾月份时需留意覆盖天数。</p>
     </div>
     <div class="grid2">
       <figure class="card" style="margin:0">
@@ -686,7 +690,7 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>碳排放强度</h3>
-          <p class="card-sub">每 tce 能耗对应的碳排，最高 <b data-fill="ci-max"></b>、最低 <b data-fill="ci-min"></b>——夏季天然气占比低、电力占比高，单位能耗更"脏"。</p>
+          <p class="card-sub">每 tce 能耗对应的碳排，最高 <b data-fill="ci-max"></b>、最低 <b data-fill="ci-min"></b>。</p>
         </figcaption>
         <div class="chart" data-chart="carbon"></div>
         <div class="card-foot"><button class="toggle" data-toggle="carbon" aria-expanded="false">表格视图</button></div>
@@ -698,8 +702,8 @@ td:first-child{color:var(--ink)}
   <section class="sec">
     <div class="sec-head">
       <p class="eyebrow">成因</p>
-      <h2>气温解释了 95% 的用气波动</h2>
-      <p class="sec-sub">把 731 天按日均气温分成 5 档，三种主要能源的响应完全不同：天然气与蒸汽是单纯的气候响应，电力则是冬夏双高峰的 U 形——所以电力的线性相关系数只有 0.17，那不是"没关系"，是线性模型装不下 U 形。</p>
+      <h2>气温与各类能源消耗的关系</h2>
+      <p class="sec-sub">按日均气温分档，分析期内有 <span data-fill="temperature-days"></span> 个样本日，分布在 <span data-fill="temperature-bins"></span> 个气温档。样本不足或数值恒定时，相关系数显示为“—”。</p>
     </div>
     <figure class="card" style="margin:0">
       <figcaption class="card-head">
@@ -708,7 +712,7 @@ td:first-child{color:var(--ink)}
       </figcaption>
       <div class="chart" data-chart="temp"></div>
       <div class="card-foot">
-        <span class="card-sub">Pearson r：电力 <b data-fill="corr-elec"></b> · 天然气 <b data-fill="corr-gas"></b> · 蒸汽 <b data-fill="corr-steam"></b>（n = <span data-fill="clean-days"></span> 天）</span>
+        <span class="card-sub">Pearson r：电力 <b data-fill="corr-elec"></b> · 天然气 <b data-fill="corr-gas"></b> · 蒸汽 <b data-fill="corr-steam"></b>（n = <span data-fill="temperature-days"></span> 天）</span>
         <button class="toggle" data-toggle="temp" aria-expanded="false">表格视图</button>
       </div>
       <div class="table-view" data-table="temp" hidden></div>
@@ -718,14 +722,14 @@ td:first-child{color:var(--ink)}
   <section class="sec" id="energy-efficiency">
     <div class="sec-head">
       <p class="eyebrow">成效</p>
-      <h2>七个车间的单位产品能耗全部下降</h2>
-      <p class="sec-sub">产量两年增长约 5%，能耗只增长约 1.4%——差额就是节能量。换算到单位产品口径，7 个车间单耗同比全部为负，降幅 −2.12% ~ −3.78%。</p>
+      <h2 data-fill="unit-headline"></h2>
+      <p class="sec-sub">基准期为 {{period.baseline}}，对比期为 {{period.comparison}}。各车间按自身产量单位比较，缺少任一期单耗或基准单耗为零时不计算变化率。</p>
     </div>
     <div class="grid2">
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
-          <h3>单位产品能耗同比降幅</h3>
-          <p class="card-sub">降幅 = |2025 单耗 − 2024 单耗| / 2024 单耗。数值全为负，越大代表节能越多。</p>
+          <h3>单位产品能耗{{period.change}}幅度</h3>
+          <p class="card-sub">单耗变化率 =（对比期单耗 − 基准期单耗）/ 基准期单耗。负值表示下降，正值表示上升。</p>
         </figcaption>
         <div class="chart" data-chart="unittrend"></div>
         <div class="card-foot"><button class="toggle" data-toggle="unittrend" aria-expanded="false">表格视图</button></div>
@@ -733,8 +737,8 @@ td:first-child{color:var(--ink)}
       </figure>
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
-          <h3>产量涨了，能耗涨得少——差额就是节能量</h3>
-          <p class="card-sub">7 个有产量的车间，产量同比（上）与单位产品能耗同比（下）。产量普遍增长约 5%，单耗普遍下降 2%~4%，两者相加即为能耗的实际增幅。</p>
+          <h3>产量与单耗变化对照</h3>
+          <p class="card-sub"><span data-fill="deco-count"></span> 个车间有可比产量和单耗。每组左侧为产量，右侧为单耗。</p>
         </figcaption>
         <div class="legend" id="lg-deco"></div>
         <div class="chart" data-chart="deco"></div>
@@ -748,23 +752,23 @@ td:first-child{color:var(--ink)}
     <div class="sec-head">
       <p class="eyebrow">环保绩效</p>
       <h2>节能量换算成碳与经济账</h2>
-      <p class="sec-sub">上一节说"单耗降了 2%~4%"，但降幅本身不是环保语言。这一节把它换算成三件能被考核的东西：<b>省了多少标煤、少了多少碳、值多少钱</b>。</p>
+      <p class="sec-sub" data-fill="savings-description"></p>
     </div>
 
     <div class="note">
       <span class="mark"></span>
       <div>
-        <b>怎么算的</b>　以 2024 年各车间单耗为基线，乘以 2025 年实际产量，得到"若效率不提升本该消耗多少"，
-        再减去 2025 年实际能耗，差额即为<b>可归因于能效提升</b>的节能量。
-        这条口径把"产量增长带来的能耗"和"效率提升省下的能耗"分开了 —— 前者不算功劳，后者才算。
-        碳排按全期碳强度 <b data-fill="ci-all">—</b> 折算；费用按全期单位能耗成本 ¥3,378/tce 折算。
+        <b>计算方法</b>　基准期单耗减去对比期单耗，乘以对比期实际产量，换算为<b>历史单耗基线差额</b>。负值表示单耗上升。
+        仅在同一车间和产量单位内比较。单耗取自 Q08 的月单耗均值，分项差额保留一位小数后汇总。
+        碳排按全期碳强度 <b data-fill="ci-all">—</b> 折算，费用按全期单位能耗成本 ¥<b data-fill="cost-all">—</b>/tce 折算。
+        这里使用整个分析期的折算系数，不随页面筛选变化，也不能据此确认某项改造的因果效果。
       </div>
     </div>
 
     <figure class="card" style="margin:0">
       <figcaption class="card-head">
         <h3>各车间节能量与折算收益</h3>
-        <p class="card-sub">条形为节能量（tce）。熔炼与热处理两个车间贡献了 <b data-fill="save-top2-pct">—</b> 的节能量——高单耗车间的效率改进，杠杆最大。</p>
+        <p class="card-sub">条形为基线差额（tce）。<span data-fill="saving-leaders"></span></p>
       </figcaption>
       <div class="chart" data-chart="savechain"></div>
       <div class="card-foot"><button class="toggle" data-toggle="savechain" aria-expanded="false">表格视图</button></div>
@@ -775,7 +779,7 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head"><h3>省下的标煤</h3></figcaption>
         <p class="hero-num"><b data-fill="save-tce">—</b><u>tce</u></p>
-        <p class="card-sub">两年间可归因于能效提升的节能量，相当于 2025 年全厂能耗的 <b data-fill="save-pct">—</b>。</p>
+        <p class="card-sub">历史单耗基线差额占对比期全厂能耗的比例为 <b data-fill="save-pct">—</b>。</p>
       </figure>
       <figure class="card" style="margin:0">
         <figcaption class="card-head"><h3>少排的碳</h3></figcaption>
@@ -793,14 +797,14 @@ td:first-child{color:var(--ink)}
   <section class="sec">
     <div class="sec-head">
       <p class="eyebrow">损耗</p>
-      <h2>停产日不代表零能耗：58 天待机烧掉 79 万元</h2>
-      <p class="sec-sub">间歇型车间全年停产 58 天（周末加法定节假日），但设备保温、待机、照明仍保留基础负荷。这部分不产出任何产量，是纯粹的可压缩空间。</p>
+      <h2>停产日的待机能耗与费用</h2>
+      <p class="sec-sub">各车间的停产天数和基础负荷见下图。</p>
     </div>
     <div class="grid2">
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>停产日待机损耗</h3>
-          <p class="card-sub">四个间歇型车间，全年各停产 58 天。合计待机能耗 <b data-fill="standby-tce"></b>，折合能源费用 <b data-fill="standby-cost"></b>。</p>
+          <p class="card-sub"><span data-fill="standby-count"></span> 个车间有停产记录。合计待机能耗 <b data-fill="standby-tce"></b>，折合能源费用 <b data-fill="standby-cost"></b>。</p>
         </figcaption>
         <div class="chart" data-chart="standby"></div>
         <div class="card-foot"><button class="toggle" data-toggle="standby" aria-expanded="false">表格视图</button></div>
@@ -809,11 +813,11 @@ td:first-child{color:var(--ink)}
       <figure class="card" style="margin:0">
         <figcaption class="card-head">
           <h3>工作日 / 周末 / 节假日日均能耗</h3>
-          <p class="card-sub">486 个工作日、187 个周末、58 个法定节假日。</p>
+          <p class="card-sub" data-fill="day-counts"></p>
         </figcaption>
         <div class="dt" id="daytype"></div>
         <div class="card-foot">
-          <span class="card-sub">周末与节假日仍分别保有工作日 <b data-fill="dt-weekend-pct"></b> 与 <b data-fill="dt-holiday-pct"></b> 的能耗水平。</span>
+          <span class="card-sub">周末、节假日的日均能耗分别为工作日的 <b data-fill="dt-weekend-pct"></b> 和 <b data-fill="dt-holiday-pct"></b>。缺少可比记录时显示“—”。</span>
           <button class="toggle" data-toggle="daytype" aria-expanded="false">表格视图</button>
         </div>
         <div class="table-view" data-table="daytype" hidden></div>
@@ -824,8 +828,8 @@ td:first-child{color:var(--ink)}
   <section class="sec">
     <div class="sec-head">
       <p class="eyebrow">风险</p>
-      <h2>5 个月度环比突增，全部落在年末与盛夏</h2>
-      <p class="sec-sub">以"月度环比超过 25%"为阈值筛出 5 条，其中 4 条落在 11 月。这个月份本身就有系统性抬升——全厂 11 月环比 2024 年为 <b data-fill="mom-nov-2024"></b>、2025 年为 <b data-fill="mom-nov-2025"></b>，采暖季启动把所有人都推高了。<b>但要注意这个环比是整月总量之比，含月长效应</b>：11 月 30 天、少于上月的 31 天，把这部分约 <b data-fill="nov-len-gap"></b> 剔除后，真实的抬升幅度是 <b data-fill="nov-real-2024"></b>（2024）/ <b data-fill="nov-real-2025"></b>（2025），比表面值更强。真正值得单独看的是<b>表面处理车间</b>：两次上榜、增幅最大（27.88% 与 29.44%）。包装与机加工则是基数小，同样的绝对增量会被放大成更高的百分比，要结合绝对量一起判断。</p>
+      <h2>月度能耗突增预警</h2>
+      <p class="sec-sub">月度环比超过 25% 的记录共 <span data-fill="alert-count"></span> 条。环比比较相邻月在分析期内的能耗总量，会受统计天数影响。<span data-fill="nov-comparison"></span><span data-fill="alert-max"></span></p>
     </div>
     <figure class="card" style="margin:0">
       <figcaption class="card-head">
@@ -863,7 +867,7 @@ td:first-child{color:var(--ink)}
         <b>小基数车间的 Z 值会被放大</b>　σ/μ 越大，同样的绝对波动就越容易顶破 2σ。本例中<b>表面处理车间</b>的变异系数最高，其"超限日"里有相当一部分只是产量小、基数低造成的抖动，不是真的跑冒滴漏。<b>Z 值大 ≠ 问题严重</b>——要把 Z 值和产量一起看，产量越低的超限越可能是统计假象。这也是为什么下一阶段的算法对比要引入产量基线。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>与告警清单的关系</b>　本图用的是全序列（每车间 731 天），口径与第 5 节的单耗指标一致：产量 &gt; 0、剔除公用工程车间。图上的红点集合是该口径下的<b>完整</b>异常集；而前面"能耗突增预警"用的是<b>总能耗</b>的月度环比——不只是阈值不同，是<b>被除的产量不一样</b>：产量同比例上涨的月份，总能耗涨而单耗不动。两个口径在定义上就看不见对方，所以那 5 条告警在本区<b>不会</b>有对应的超限日，反过来说本区的超限日也不会出现在告警表里，两者数字本就不该相等，也不该互相检索。
+        <b>与告警清单的关系</b>　本图用的是全序列（按各车间实际样本日统计），口径与第 5 节的单耗指标一致：产量 &gt; 0、剔除公用工程车间。图上的红点集合是该口径下的<b>完整</b>异常集；而前面"能耗突增预警"用的是<b>总能耗</b>的月度环比——不只是阈值不同，是<b>被除的产量不一样</b>：产量同比例上涨的月份，总能耗涨而单耗不动。两个口径在定义上就看不见对方，所以这 <span data-fill="alert-count"></span> 条告警在本区<b>不会</b>有对应的超限日，反过来说本区的超限日也不会出现在告警表里，两者数字本就不该相等，也不该互相检索。
       </div></div>
     </div>
   </section>
@@ -872,7 +876,7 @@ td:first-child{color:var(--ink)}
     <div class="sec-head">
       <p class="eyebrow">基线</p>
       <h2>产量基线：同样产量下，这天该烧多少</h2>
-      <p class="sec-sub">上一节的判据是「比自己的平均值高 2σ」，它有个盲区：产量高的时候多烧一点本来是正常的，却会被记成异常。这一节换成<b>有监督的期望值模型</b>——按每个车间自己 731 天的数据拟合 <code>期望单耗 = a + b/产量 + 季节项</code>，再把<b>实际单耗与期望单耗之差（残差）</b>拿去判异常。模型吸收了产量与季节两部分结构后，残差里剩下的才是真波动；最后再用<b>累积和（CUSUM）</b>换一个角度问：这些偏离是孤立的尖峰，还是一整段没停过的持续偏移。</p>
+      <p class="sec-sub">上一节的判据是「比自己的平均值高 2σ」，它有个盲区：产量高的时候多烧一点本来是正常的，却会被记成异常。这一节换成<b>有监督的期望值模型</b>——按分析期内各车间有效的日记录拟合 <code>期望单耗 = a + b/产量 + 季节项</code>，再把<b>实际单耗与期望单耗之差（残差）</b>拿去判异常。模型吸收了产量与季节两部分结构后，残差里剩下的才是真波动；最后再用<b>累积和（CUSUM）</b>换一个角度问：这些偏离是孤立的尖峰，还是一整段没停过的持续偏移。</p>
     </div>
 
     <figure class="card card-scope" data-scope-note="全区间口径 · 不随筛选变化" style="margin:0">
@@ -892,7 +896,7 @@ td:first-child{color:var(--ink)}
     <figure class="card" style="margin:14px 0 0">
       <figcaption class="card-head">
         <h3>三种判据的对比</h3>
-        <p class="card-sub">同一批数据（每车间 731 天、同口径），固定阈值法 / 产量基线法 / CUSUM 累积和法各自的检出一览。<b>节假日占比</b>与<b>报警段数</b>是最能说明问题的两列。</p>
+        <p class="card-sub">同一批数据（样本天数分车间列出），固定阈值法 / 产量基线法 / CUSUM 累积和法各自的检出一览。<b>节假日占比</b>与<b>报警段数</b>是最能说明问题的两列。</p>
       </figcaption>
       <div class="table-wrap" id="cmp-table"></div>
     </figure>
@@ -900,7 +904,7 @@ td:first-child{color:var(--ink)}
     <figure class="card card-scope" data-scope-note="全区间口径 · 不随筛选变化" style="margin:14px 0 0">
       <figcaption class="card-head">
         <h3>累积和控制图 · 偏离是尖峰还是持续</h3>
-        <p class="card-sub">CUSUM 不看某一天偏离多少，而是把每天的偏差<b>累加</b>起来：只要持续偏高就一路往上爬，一旦回归正常就回落。所以它天然区分两种东西——孤立尖峰会把曲线顶起来又立刻落回，持续偏移则会让曲线<b>贴着上界走很久</b>。判定线取 <b>h = 9.9σ</b>，这个值是按本项目 731 天的样本量重新标定的，不是教科书的 5σ（原因见下）。灰线是<b>未做季节白化</b>的同一条轨迹，并排画出来是为了看到季节伪影是怎么被一路累积上去的。<b>读图时要注意段长不能直读</b>：S 每天只回落 k=0.5σ，一次 +19.6σ 的极端日要近四十天才消化回线下，所以"报警 19 天"未必等于"异常持续了 19 天"——下面逐段做了归因。</p>
+        <p class="card-sub">CUSUM 累加每日偏差，判定线取自 Q27 的 <b>h = 9.9σ</b>。灰线为未做季节白化的对照。报警天数反映累积和超过判定线的时间，不能直接视为异常持续时间。</p>
       </figcaption>
       <div class="seg" id="cusum-seg"></div>
       <div class="chart" data-chart="cusum"></div>
@@ -913,35 +917,30 @@ td:first-child{color:var(--ink)}
 
     <div class="stack" style="margin-top:14px">
       <div class="note warn"><span class="mark"></span><div>
-        <b>固定阈值法的"异常"里，大半是日历</b>　把检出按日型拆开看：<b>装配车间</b>的 <b data-fill="cmp-asm-fixed"></b> 个固定阈值超限日<b>全部</b>落在节假日，<b>表面处理车间</b> <b data-fill="cmp-sfc-fixed"></b> 个里 <b data-fill="cmp-sfc-holiday"></b> 个是节假日，<b>机加工车间</b> <b data-fill="cmp-mc-fixed"></b> 个里 <b data-fill="cmp-mc-holiday"></b> 个是节假日。这些不是跑冒滴漏，是间歇型车间在假期只留基础负荷、产量趋近于零而固定能耗仍在，单耗自然抬高。<b>基线法检出量降到 <b data-fill="cmp-base-trio"></b></b>，正是因为期望值模型按当天产量把这件事解释了。
+        <b>节假日与固定阈值</b>　<span data-fill="holiday-comparison"></span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>两法在连续型车间几乎不重叠</b>　在全年不停产的<b>熔炼</b>与<b>轧制</b>车间，固定阈值法与基线法各自找到了一组基本不相交的日子（熔炼：<b data-fill="cmp-melt-fixed"></b> vs <b data-fill="cmp-melt-base"></b>，仅 <b data-fill="cmp-melt-both"></b> 天重合；轧制：<b data-fill="cmp-roll-fixed"></b> vs <b data-fill="cmp-roll-base"></b>，仅 <b data-fill="cmp-roll-both"></b> 天重合）。同意的这几天多半是真异常；<b>基线法独有的那几天</b>是固定阈值看不到的——它们恰好发生在产量偏低时，绝对单耗没顶破 μ+2σ，但相对<b>当天的产量</b>而言烧得明显偏多。这正是"考虑产量的能耗基线"要解决的问题。
+        <b>两种方法的重合天数</b>　<span data-fill="method-comparison"></span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>残差标准差只剩原来的四分之一到四分之三</b>　7 个车间的噪声压低比在 <b data-fill="cmp-noise-lo"></b> ~ <b data-fill="cmp-noise-hi"></b> 之间，即模型把原始单耗的波动解释掉了 <span data-fill="cmp-noise-explain-lo"></span>% ~ <span data-fill="cmp-noise-explain-hi"></span>%。解释力最弱的是包装车间（<b data-fill="cmp-noise-hi"></b>）——它产量小、基数低，模型可用的信息本来就少，这也提醒：<b>基线法不是万能的，产量单薄的车间它同样吃力</b>。
+        <b>残差与原始单耗波动</b>　<span data-fill="noise-comparison"></span>
       </div></div>
       <div class="note warn"><span class="mark"></span><div>
-        <b>CUSUM 的判定线不能照抄教科书</b>　经典教材给 <b>h = 5σ</b>，对应平均 300 天才误报一次，那是为<b>在线连续监控、每天判一次</b>标定的。本项目是对 731 天历史做<b>一次性回顾</b>检验，同一个门槛的含义完全不同——5000 次纯噪声模拟给出：n=365 时 h=5 的误报率已<b>约 54%</b>，n=731 时高达<b>约 79%</b>，也就是说七个车间里会有五个以上凭空报警。按 99 分位重新标定后取 <b>h = 9.9σ</b>。<b>换样本量就得换门槛</b>，这一步不做，后面所有结论都是噪声。
-        <br><span class="card-sub">这两个误报率来自蒙特卡洛仿真，每次重跑种子不同、结果有 ±2pp 左右的抖动，所以不插值、只给量级 —— 复算用 <code>python tools/calibrate_cusum_h.py</code>。</span>
+        <b>CUSUM 判定线与样本量</b>　沿用 SQL 给出的判定线，切换分析期会重新计算序列，不会重新标定阈值。样本长度变化时需复核误报风险。
+        <br><span class="card-sub">标定方法见 <code>python tools/calibrate_cusum_h.py</code>。</span>
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>CUSUM 报出的 12 段，逐段都能追溯到成因</b>　把每一段的触发日拿去对照日历，结果是<b>全部 12 段、没有一段是工艺漂移或设备劣化</b>：
-        <br>· <b>9 段是偏高（S⁺），触发日全部落在法定节假日或节前赶产</b>——元旦、春节、劳动节、端午。节假日里产量趋近于零而保温、待机、照明的基础能耗仍在，单耗被抬上去，累积和贴着上界走。
-        <br>· <b>3 段是偏低（S⁻），也全部由节假日解释</b>——熔炼 2024-05-05~09（劳动节）、轧制 2024-02-17~19（春节）、轧制 2024-05-06~07（劳动节）。注意这三段的单日 |Z| 只有 <b data-fill="cusum-lo-z-lo"></b> ~ <b data-fill="cusum-lo-z-hi"></b>，是"连续偏低若干天"把累积和推过了线，而不是某一天出现了极端值。
-        <br>报警方向与车间类型<b>不再一一对应</b>：偏低只出现在<b>熔炼、轧制</b>两个连续型车间，偏高则横跨连续型（热处理）与间歇型（机加工、表面处理、装配、包装）——但成因仍然是同一个，<b>都是日历</b>。这个结论比"按车间类型分裂"更干净：<b>CUSUM 在这张数据上没有发现任何未知的持续性异常</b>。
+        <b>CUSUM 报警方向</b>　<span data-fill="alarm-directions"></span>。报警原因需结合生产日历和现场记录确认。
       </div></div>
       <div class="note warn"><span class="mark"></span><div>
-        <b>✅ 已修复：一处清洗缺陷曾让 CUSUM 自造异常</b>　上一版报告里，偏低（S⁻）的 3 段触发日当天都<b>少了一个能源品种</b>，追下去是这样一条链：<code>clean_data.py</code> 第 8 步按 Q3+3×IQR 判离群，命中的行用 <code>df.loc[~out_mask]</code> <b>整行删除</b>；而第 10 步插补只填 <code>consumption</code> 本来就为 NaN 的行——<b>被删掉的行，插补根本看不见</b>。于是天然气这种高权重品种一删，当天折标煤直接掉约 70%，分析层就把它读成了一次真实的能耗骤降（残差 <b>−11σ</b>）。
-        <br>证据当时是能对上号的：熔炼车间正常每天 4 个能源品种，全期恰有 <b>5 天</b>是 3 个；热处理正常 3 个，恰有 <b>6 天</b>是 2 个——与这两个车间被剔除的离群行数（5 行、6 行）<b>精确相等</b>。全部 <b>34</b> 条被判离群的记录，<b>34 条都没有被插补补回</b>。
+        <b>历史清洗案例</b>　离群记录被直接删除时，车间当日能源品种会缺失，可能产生虚假的能耗骤降。
         <br>修法只有一行：<code>df.loc[out_mask, "consumption"] = np.nan</code>，把"这个值不可信"交给第 10 步按（车间×能源×月）中位数插补，而不是让整条记录消失。修复后 34 个格子全部回到事实表且被插补<!-- 倍数与占比来自清洗台账, CI 无台账时整句隐去 --><span data-requires-ledgers>（原值是正常水平的 <span data-fill="outlier-mult">—</span> 倍，插补值中位数只有它的 <b data-fill="outlier-impute-pct">—</b>%）</span>，装载行数 18,972 → <b>19,006</b>。
-        <br><b>下游影响</b>：那 3 段 −11σ 的"能耗骤降"<b>消失了</b>——触发日的 Z 值回到 −0.48 ~ +0.20，不再报警。全表最小 Z 从 −11.6 收敛到 <b>−3.27</b>，而最大 Z（+19.62，包装车间春节）纹丝不动，因为它是真实效应。这正说明：<b>脚本自造的异常只出现在低端，真实的日历效应一个都没被误伤</b>。回归测试里新增了两条断言（<code>test_no_workshop_day_loses_an_energy_type</code>、<code>test_outlier_cells_are_imputed_not_dropped</code>）守住这个行为，若有人再改回整行删除会立刻变红。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>这张数据里没有"缓变漂移"可抓</b>　CUSUM 最擅长的场景是设备劣化那种每年几个百分点的缓慢下移：逐日判据看不出来，累积起来才现形。本项目的数据里<b>确实埋了一条 −3%/年 的单耗趋势</b>（七个车间前后半程实测都是 −2.3% ~ −3.9%），但它<b>检不出来</b>——趋势摊到 731 天上，前后半程的累计漂移只有 <b>0.04 ~ 0.36 个 σ</b>，而判定门槛是 9.9 个 σ，差了一个半数量级。这不是实现问题，是功率问题：<b>当日噪声 σ 比日漂移量大 600 多倍时，任何累积判据都抓不到它</b>。把这个算清楚，比硬报一个假警更有用。
+        <b>缓变漂移的识别边界</b>　短时间内的缓慢漂移可能被日常波动掩盖。没有报警时，仍需结合历史趋势与现场记录判断。
       </div></div>
       <div class="note"><span class="mark"></span><div>
-        <b>累积之前必须先做季节白化</b>　第 3 点提到"没有漂移"，前提是先做了一步处理：把残差里剩下的<b>月度季节轮廓</b>扣掉再累积。不做这一步，CUSUM 会把"每年 2 月都偏高"这种规律性偏移当成持续偏移一路攒起来——连续型车间的累积和峰值会虚高 <b data-fill="white-cut0-pct"></b> 以上（<b data-fill="white-cut0-name"></b> <b data-fill="white-cut0-raw"></b> → <b data-fill="white-cut0-white"></b>，降 <b data-fill="white-cut0-pct"></b>；<b data-fill="white-cut1-name"></b> <b data-fill="white-cut1-raw"></b> → <b data-fill="white-cut1-white"></b>，降 <b data-fill="white-cut1-pct"></b>）。图中灰线就是未白化的轨迹，可以直接看到它爬得更高更早。<b>反过来，间歇型车间白化后峰值几乎不变</b>（表面处理 18.1 → 18.4），因为它们的持续性本来就来自节假日簇而不是季节，白化去掉的是方差、不是信号——同一个处理在不同车间身上效果相反，这件事本身也得说清楚。
+        <b>白化前后的累积和峰值</b>　<span data-fill="white-comparison"></span>
       </div></div>
     </div>
   </section>
@@ -1025,7 +1024,7 @@ td:first-child{color:var(--ink)}
       <h2 class="dash-title">全厂能耗数据大屏</h2>
       <p class="dash-sub" id="dash-sub">—</p>
     </div>
-    <p class="dash-note">随筛选联动 · 口径全厂（含 W07）· 与报告 KPI 同源</p>
+    <p class="dash-note">随筛选联动 · 口径全厂· 与报告 KPI 同源</p>
   </div>
 
   <div class="dash-kpis" id="dash-kpis"></div>
@@ -1043,7 +1042,7 @@ td:first-child{color:var(--ink)}
     <figure class="dcard span4">
       <figcaption class="dcard-head">
         <h3>月度环比</h3>
-        <p class="dcard-sub">相对上月的涨跌，零线在图中。<b>11 月为负、12 月为正，含月长效应</b>（详见报告「口径边界」）。首月无上月，线在此断开。</p>
+        <p class="dcard-sub">相对相邻上月的变化。月长与首尾月份的覆盖天数会影响结果。没有上月数据或上月为零时不计算。</p>
       </figcaption>
       <div class="dchart" data-dchart="dmom"></div>
       <div class="dlegend" id="dlg-mom"></div>
@@ -1061,7 +1060,7 @@ td:first-child{color:var(--ink)}
     <figure class="dcard span7">
       <figcaption class="dcard-head">
         <h3>车间能耗排行</h3>
-        <p class="dcard-sub">条形为综合能耗，点为碳排强度（tCO₂/tce）。W07 蒸汽供其他车间二次消费。</p>
+        <p class="dcard-sub">条形为综合能耗，点为碳排强度（tCO₂/tce）。</p>
       </figcaption>
       <div class="dchart" data-dchart="dws"></div>
     </figure>
@@ -1174,8 +1173,8 @@ function semanticSelection(){
    建一张 (日期×车间×能源) 的哈希表反而更慢也更占内存。 */
 function aggAll(){
   var e = D.energy_daily, w = D.ws_daily;
-  var byEnergy = {}, byWs = {}, byMonth = {}, byDay = {}, byTypeDays = {};
-  var K = {tce:0, cost:0, co2:0, qty:0, days:0, daytypeDays:byTypeDays};
+  var byEnergy = {}, byWs = {}, byMonth = {}, byDay = {};
+  var K = {tce:0, cost:0, co2:0, qty:0, days:0};
 
   // 日型筛选要**同时**作用到能耗立方体上, 否则 KPI(走 ws_daily) 与
   // 结构卡(走立方体)会在同一个筛选状态下给出两个总数 —— 这份报告的立身之本
@@ -1208,14 +1207,10 @@ function aggAll(){
   var daySeen = {};
   for (var j = 0; j < w.length; j++){
     var q = w[j];
-    if (!wsMatch(q.code) || !dateMatch(q.d)) continue;
-    // 日型块本身要显示全部三档(否则把"周末"筛掉后那一行就凭空消失, 读者
-    // 会以为数据里没有周末), 所以计数不按 dayMatch 过筛; 但**均值**要按
-    // 档内实际纳入的天数来除, 不然被筛掉的那档会留下一个除零出来的 0。
+    if (!wsMatch(q.code) || !dateMatch(q.d) || !dayMatch(q.day)) continue;
+    // Q28 是车间日。各日型的日均值也要用选中的自然日去重，不能除以车间日数。
     var dt = byDay[q.day] || (byDay[q.day] = {days:0, tce:0, cost:0, co2:0});
-    var dtd = byTypeDays[q.day] || (byTypeDays[q.day] = 0);
-    dt.days += 1; byTypeDays[q.day] = dtd + 1;
-    if (!dayMatch(q.day)) continue;
+    if (!daySeen[q.d]) dt.days += 1;
     dt.tce += q.tce; dt.cost += q.cost; dt.co2 += q.co2;
     K.tce += q.tce; K.cost += q.cost; K.co2 += q.co2; K.qty += q.qty;
     daySeen[q.d] = 1;
@@ -1227,8 +1222,7 @@ function aggAll(){
   K.cost = metrics.total_cost_yuan.value === null ? 0 : metrics.total_cost_yuan.value;
   K.co2 = metrics.total_carbon_tco2.value === null ? 0 : metrics.total_carbon_tco2.value;
   K.tce_ex = metrics.net_energy_tce.value;
-  return {byEnergy:byEnergy, byWs:byWs, byMonth:byMonth, byDay:byDay,
-          daytypeDays:byTypeDays, K:K};
+  return {byEnergy:byEnergy, byWs:byWs, byMonth:byMonth, byDay:byDay, K:K};
 }
 
 /* 把聚合结果写成 D 顶层字段的同构替身, 让既有的 drawX/TABLES 一字不改地复用。 */
@@ -1264,7 +1258,7 @@ function rebuildView(A){
   var monthly = Object.keys(A.byMonth).sort().map(function(ym){
     return {ym:ym, tce:A.byMonth[ym].tce, cost:A.byMonth[ym].cost,
             co2:A.byMonth[ym].co2, mom:null,
-            ci: A.byMonth[ym].tce ? A.byMonth[ym].co2 / A.byMonth[ym].tce : 0};
+            ci: A.byMonth[ym].tce ? A.byMonth[ym].co2 / A.byMonth[ym].tce : null};
   });
   // 环比在筛选后重算: 只有当上一个月也在区间内时才有意义, 否则留 null(显示 "—")
   for (var i = 0; i < monthly.length; i++){
@@ -1278,9 +1272,8 @@ function rebuildView(A){
   var daytype = Object.keys(A.byDay).sort(function(a, b){
     return ORDER[a] - ORDER[b];
   }).map(function(nm){
-    var v = A.byDay[nm], n = A.daytypeDays[nm] || 0;
-    return {name:nm, days:v.days, tce: n ? v.tce / n : 0,
-            cost: n ? v.cost / n : 0, co2: n ? v.co2 / n : 0};
+    var v = A.byDay[nm], n = v.days;
+    return {name:nm, days:n, tce:v.tce / n, cost:v.cost / n, co2:v.co2 / n};
   });
 
   VIEW = Object.create(D);          // 原型指向 D: 没覆写的字段(unit_series 等)照常取到
@@ -1292,7 +1285,6 @@ function rebuildView(A){
   VIEW.workshops = workshops;
   VIEW.monthly = monthly;
   VIEW.daytype = daytype;
-  VIEW.daytypeDays = A.daytypeDays;   // 日型卡的"工作日=基准"参考点
   VIEW.filterNote = FILTER.note;        // 筛选栏右端那行小字
   VIEW.isFiltered = true;
   return VIEW;
@@ -1319,6 +1311,8 @@ function num(v, d){
   return Number(v).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
 }
 function pct(v, d){ d = (d === undefined) ? 1 : d; return (v>0?"+":"") + Number(v).toFixed(d) + "%"; }
+function optionalValue(v, d){ return Number.isFinite(v) ? v.toFixed(d) : "—"; }
+function changeLabel(v, d=2){ return Number.isFinite(v) ? v.toFixed(d) + "%" : "—"; }
 function niceStep(span, count){
   var raw = span / (count || 3);
   var mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
@@ -1326,6 +1320,7 @@ function niceStep(span, count){
   return mag * (nrm <= 1 ? 1 : nrm <= 2 ? 2 : nrm <= 2.5 ? 2.5 : nrm <= 5 ? 5 : 10);
 }
 function ticks(max, count){
+  if (!(max > 0) || !Number.isFinite(max)) max = 1;
   var step = niceStep(max || 1, count || 4);
   var top = Math.ceil(max / step) * step;
   var out = [];
@@ -1375,6 +1370,7 @@ function hideTip(host){
 /* ================= chart: 能源品种双口径 ================= */
 function drawMix(host, W, T, narrow){
   var rows = VIEW.energy_mix;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
   var nameW = narrow ? 74 : 96;
   var padR = narrow ? 46 : 56;
   var padT = 26, axisH = 26;
@@ -1447,6 +1443,7 @@ function drawMix(host, W, T, narrow){
 /* ================= chart: 车间排名（重点式） ================= */
 function drawWorkshops(host, W, T, narrow){
   var rows = VIEW.workshops;
+  if (!rows.length){ host.textContent = "当前筛选区间没有数据"; return; }
   var nameW = narrow ? 84 : 104;
   var padR = narrow ? 80 : 100;
   var padT = 24, axisH = 26;
@@ -1504,6 +1501,7 @@ function drawWorkshops(host, W, T, narrow){
 /* ================= 折线图通用 ================= */
 function drawLine(host, W, T, opt){
   var rows = opt.rows, color = opt.color, label = opt.label;
+  if (!rows.length){ host.textContent = "所选区间没有可用的" + label + "数据"; return; }
   var narrow = W < 460;
   var padL = narrow ? 44 : 54, padR = narrow ? 46 : 62, padT = 22, padB = 30;
   var H = opt.height || 248;
@@ -1582,7 +1580,7 @@ var anomSel = 0;   // 当前选中车间在 D.unit_series 里的下标
 
 function drawAnomaly(host, W, T, narrow){
   var gs = D.unit_series;
-  if (!gs || !gs.length) return;
+  if (!gs || !gs.length){ host.textContent = "分析期内的有效记录不足以计算控制带"; return; }
   if (anomSel >= gs.length) anomSel = 0;
   var g = gs[anomSel], pts = g.points;
 
@@ -1631,7 +1629,7 @@ function drawAnomaly(host, W, T, narrow){
                 "stroke-dasharray":r[2], "stroke-opacity":r[3]}, svg);
   });
 
-  // ---- x 轴刻度抽稀: 731 个点必须抽, 否则标签糊成一片 ----
+  // ---- x 轴刻度抽稀: 日点密集时必须抽, 否则标签糊成一片 ----
   var last = pts.length - 1, minGap = 50;
   var step = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor(plotW / minGap))));
   var idxs = [];
@@ -1694,7 +1692,7 @@ var baseSel = 0;
 
 function drawBaseline(host, W, T, narrow){
   var gs = D.baseline;
-  if (!gs || !gs.length) return;
+  if (!gs || !gs.length){ host.textContent = "分析期内的有效记录不足以拟合产量基线"; return; }
   if (baseSel >= gs.length) baseSel = 0;
   var g = gs[baseSel], pts = g.points;
 
@@ -1849,7 +1847,7 @@ var cusumSel = 0;
 
 function drawCusum(host, W, T, narrow){
   var gs = D.cusum;
-  if (!gs || !gs.length) return;
+  if (!gs || !gs.length){ host.textContent = "分析期内没有可用的累积和序列"; return; }
   if (cusumSel >= gs.length) cusumSel = 0;
   var g = gs[cusumSel], pts = g.points, H = g.h;
 
@@ -1951,6 +1949,7 @@ function drawCusum(host, W, T, narrow){
 /* ================= chart: 气温分档 small multiples ================= */
 function drawTemp(host, W, T, narrow){
   var bins = D.temp_bins, corr = D.temp_corr;
+  if (!bins.length){ host.textContent = "分析期内没有可用气温样本"; return; }
   var series = [
     {key:"elec",  name:"电力", unit:"kWh", color:T.m1, r:corr.elec,  fmt:function(v){ return num(v, 0); }},
     {key:"gas",   name:"天然气", unit:"m³", color:T.m1, r:corr.gas,   fmt:function(v){ return num(v, 0); }},
@@ -1980,7 +1979,7 @@ function drawTemp(host, W, T, narrow){
 
     tx(svg, ox, oy + 12, s.name + " · " + s.unit, "c-name hot");
     var rt = mk("text", {x:ox + panelW - padR, y:oy + 12, class:"c-label", "text-anchor":"end"}, svg);
-    rt.textContent = "r = " + (s.r > 0 ? "+" : "−") + Math.abs(s.r).toFixed(3);
+    rt.textContent = "r = " + (s.r === null ? "—" : (s.r >= 0 ? "+" : "−") + Math.abs(s.r).toFixed(3));
 
     sc.list.forEach(function(v){
       var y = baseY - v / sc.top * panelH;
@@ -2029,9 +2028,10 @@ function drawTemp(host, W, T, narrow){
   });
 }
 
-/* ================= chart: 单耗同比 ================= */
+/* ================= chart: 单耗{{period.change}} ================= */
 function drawUnit(host, W, T, narrow){
-  var rows = D.unit_yoy.slice().sort(function(a,b){ return a.pct - b.pct; });
+  var rows = D.unit_yoy.filter(r => Number.isFinite(r.pct)).sort(function(a,b){ return a.pct - b.pct; });
+  if (!rows.length){ host.textContent = "暂无可比较的单耗变化率，可在表格中查看各期单耗"; return; }
   var nameW = narrow ? 84 : 100;
   var padR = narrow ? 52 : 62;
   var padT = 24, axisH = 26, rowH = narrow ? 29 : 32;
@@ -2042,7 +2042,7 @@ function drawUnit(host, W, T, narrow){
   var x = function(v){ return plotX + v / sc.top * plotW; };
 
   var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
-                       "aria-label":"各车间单位产品能耗同比降幅"});
+                       "aria-label":"各车间单位产品能耗{{period.change}}幅度"});
   host.appendChild(svg);
 
   sc.list.forEach(function(v){
@@ -2050,13 +2050,16 @@ function drawUnit(host, W, T, narrow){
     mk("line", {x1:x(v), y1:padT-4, x2:x(v), y2:padT + rows.length*rowH, class:"c-grid"}, svg);
   });
   mk("line", {x1:plotX, y1:padT-4, x2:plotX, y2:padT + rows.length*rowH, class:"c-axis"}, svg);
-  sc.list.forEach(function(v){ tx(svg, x(v), padT - 10, (v === 0 ? "" : "−") + num(v) + "%", "c-label", "middle"); });
+  var declinesOnly = rows.every(r => r.pct <= 0);
+  sc.list.forEach(function(v){
+    tx(svg, x(v), padT - 10, (declinesOnly && v ? "−" : "") + num(v) + "%", "c-label", "middle");
+  });
 
   var barH = 12;
   rows.forEach(function(r, i){
     var midY = padT + i * rowH + rowH / 2;
     var y = midY - barH / 2;
-    var w = Math.max(2, x(Math.abs(r.pct)) - plotX);
+    var w = x(Math.abs(r.pct)) - plotX;
     var rad = Math.min(4, w / 2);
     tx(svg, 0, midY + 4, r.name, "c-name");
     mk("path", {
@@ -2074,9 +2077,9 @@ function drawUnit(host, W, T, narrow){
       var b = host.getBoundingClientRect();
       showTip(host, ev.clientX - b.left, ev.clientY - b.top,
         '<span class="tip-t">' + r.name + "</span>" +
-        '<div class="tip-r"><span>2024 单耗</span><span>' + r.y2024.toFixed(4) + "</span></div>" +
-        '<div class="tip-r"><span>2025 单耗</span><span>' + r.y2025.toFixed(4) + "</span></div>" +
-        '<div class="tip-r"><span>同比</span><span>' + r.pct.toFixed(2) + "%</span></div>");
+        '<div class="tip-r"><span>{{period.baseline_column}} 单耗</span><span>' + optionalValue(r["{{period.baseline_key}}"], 4) + "</span></div>" +
+        '<div class="tip-r"><span>{{period.comparison_column}} 单耗</span><span>' + optionalValue(r["{{period.comparison_key}}"], 4) + "</span></div>" +
+        '<div class="tip-r"><span>{{period.change}}</span><span>' + r.pct.toFixed(2) + "%</span></div>");
     });
     rect.addEventListener("mouseleave", function(){ hideTip(host); });
   });
@@ -2088,7 +2091,7 @@ function drawUnit(host, W, T, narrow){
 // 用中性单色 + 语义只由标题和数值承担。
 function drawSaveChain(host, W, T, narrow){
   var rows = D.savings || [];
-  if (!rows.length){ host.textContent = "没有可归因的节能量"; return; }
+  if (!rows.length){ host.textContent = "暂无可比较的基线差额"; return; }
   var nameW = narrow ? 84 : 104;
   var padR = narrow ? 58 : 72;
   var padT = 24, axisH = 26, rowH = narrow ? 29 : 32;
@@ -2134,7 +2137,7 @@ function drawSaveChain(host, W, T, narrow){
       showTip(host, ev.clientX - b.left, ev.clientY - b.top,
         '<span class="tip-t">' + r.name + "</span>" +
         '<div class="tip-r"><span><i class="tip-k" style="background:' + T.m1 + '"></i>节能量</span><span>' + num(r.save, 1) + " tce</span></div>" +
-        '<div class="tip-r"><span>单耗同比</span><span>' + r.pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>单耗{{period.change}}</span><span>' + changeLabel(r.pct) + "</span></div>" +
         '<div class="tip-r"><span>折碳减排</span><span>' + num(co2, 1) + " tCO₂</span></div>" +
         '<div class="tip-r"><span>折费用</span><span>¥' + num(yuan / 1e4, 1) + " 万</span></div>");
     });
@@ -2145,18 +2148,20 @@ function drawSaveChain(host, W, T, narrow){
 /* ================= chart: 增速差 ================= */
 function drawDeco(host, W, T, narrow){
   var rows = D.deco;
+  if (!rows.length){ host.textContent = "暂无可同时比较的产量和单耗"; return; }
   var padL = narrow ? 40 : 46, padR = narrow ? 8 : 12, padT = 30, padB = 32;
   var H = 236;
   var plotW = Math.max(60, W - padL - padR), plotH = H - padT - padB;
   var bandW = plotW / rows.length;
   var maxV = Math.max.apply(null, rows.map(function(r){ return Math.max(r.a, r.b); }));
   var minV = Math.min.apply(null, rows.map(function(r){ return Math.min(r.a, r.b); }));
-  var lo = Math.min(0, minV) * 1.15, hi = maxV * 1.15;
+  var lo = Math.min(0, minV) * 1.15, hi = Math.max(0, maxV) * 1.15;
+  if (lo === hi) hi = 1;
   var tc = rangeTicks(lo, hi, 3);
   var y = function(v){ return padT + plotH - (v - lo) / (hi - lo) * plotH; };
 
   var svg = mk("svg", {width:W, height:H, viewBox:"0 0 "+W+" "+H, role:"img",
-                       "aria-label":"各车间产量同比与单位产品能耗同比"});
+                       "aria-label":"各车间产量{{period.change}}与单位产品能耗{{period.change}}"});
   host.appendChild(svg);
 
   tc.list.forEach(function(v){
@@ -2172,7 +2177,7 @@ function drawDeco(host, W, T, narrow){
       var v = p[0], col = p[1], side = p[2];
       var bx = cx + (side < 0 ? -gap/2 - barW : gap/2);
       var y0 = y(0), y1 = y(v);
-      var top = Math.min(y0, y1), h = Math.max(2, Math.abs(y1 - y0));
+      var top = Math.min(y0, y1), h = Math.abs(y1 - y0);
       var rad = Math.min(4, barW / 2, h / 2);
       mk("path", {
         d: v >= 0
@@ -2183,7 +2188,7 @@ function drawDeco(host, W, T, narrow){
         fill:col
       }, svg);
     });
-    tx(svg, cx, H - padB + 19, r.name.replace(/车间$/, ""), "c-label", "middle");
+    tx(svg, cx, H - padB + (bandW < 52 && i % 2 ? 30 : 16), r.name.replace(/车间$/, ""), "c-label", "middle");
   });
 
   var hit = mk("g", null, svg);
@@ -2193,9 +2198,9 @@ function drawDeco(host, W, T, narrow){
       var b = host.getBoundingClientRect();
       showTip(host, ev.clientX - b.left, ev.clientY - b.top,
         '<span class="tip-t">' + r.name + "</span>" +
-        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>产量同比</span><span>' + r.a.toFixed(2) + "%</span></div>" +
-        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>单位产品能耗同比</span><span>' + r.b.toFixed(2) + "%</span></div>" +
-        '<div class="tip-r"><span>能耗同比（推算）</span><span>' + (r.a + r.b).toFixed(2) + "%</span></div>");
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>产量{{period.change}}</span><span>' + r.a.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>单位产品能耗{{period.change}}</span><span>' + r.b.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>能耗{{period.change}}（推算）</span><span>' + (r.a + r.b).toFixed(2) + "%</span></div>");
     });
     rect.addEventListener("mouseleave", function(){ hideTip(host); });
   });
@@ -2204,6 +2209,7 @@ function drawDeco(host, W, T, narrow){
 /* ================= chart: 待机损耗 ================= */
 function drawStandby(host, W, T, narrow){
   var rows = D.standby;
+  if (!rows.length){ host.textContent = "分析期内没有停产记录"; return; }
   var nameW = narrow ? 92 : 108;
   var padR = narrow ? 54 : 62;
   var padT = 24, axisH = 26, rowH = narrow ? 32 : 36;
@@ -2247,7 +2253,7 @@ function drawStandby(host, W, T, narrow){
         '<span class="tip-t">' + r.name + "</span>" +
         '<div class="tip-r"><span>停产天数</span><span>' + r.days + " 天</span></div>" +
         '<div class="tip-r"><span>待机能耗</span><span>' + r.tce.toFixed(2) + " tce</span></div>" +
-        '<div class="tip-r"><span>占车间能耗</span><span>' + r.pct.toFixed(2) + "%</span></div>" +
+        '<div class="tip-r"><span>占车间能耗</span><span>' + changeLabel(r.pct) + "</span></div>" +
         '<div class="tip-r"><span>折合浪费</span><span>¥' + num(r.waste, 0) + "</span></div>");
     });
     rect.addEventListener("mouseleave", function(){ hideTip(host); });
@@ -2274,7 +2280,7 @@ var CHARTS = {
   },
   carbon: function(h,W,T,n){
     drawLine(h, W, T, {
-      rows: VIEW.monthly.map(function(r){ return {k:r.ym, v:r.ci, raw:r}; }),
+      rows: VIEW.monthly.filter(r => Number.isFinite(r.ci)).map(function(r){ return {k:r.ym, v:r.ci, raw:r}; }),
       color:T.m3, label:"月度碳排放强度", height:300,
       tickFmt: function(v){ return v.toFixed(1); },
       endFmt: function(v){ return v.toFixed(2); },
@@ -2349,7 +2355,7 @@ var TABLES = {
   },
   carbon: function(){
     return buildTable(["年月","碳排放 tCO₂","综合能耗 tce","碳排强度 tCO₂/tce"],
-      VIEW.monthly.map(function(r){ return [r.ym, num(r.co2,2), num(r.tce,2), r.ci.toFixed(4)]; }));
+      VIEW.monthly.map(function(r){ return [r.ym, num(r.co2,2), num(r.tce,2), optionalValue(r.ci,4)]; }));
   },
   temp: function(){
     return buildTable(["气温区间","天数","区间均温 ℃","日均电耗 kWh","日均气耗 m³","日均蒸汽 t"],
@@ -2358,8 +2364,8 @@ var TABLES = {
       }));
   },
   unittrend: function(){
-    return buildTable(["车间","2024 单耗","2025 单耗","同比"],
-      D.unit_yoy.map(function(r){ return [r.name, r.y2024.toFixed(4), r.y2025.toFixed(4), r.pct.toFixed(2)+"%"]; }));
+    return buildTable(["车间","{{period.baseline_column}} 单耗","{{period.comparison_column}} 单耗","{{period.change}}"],
+      D.unit_yoy.map(function(r){ return [r.name, optionalValue(r["{{period.baseline_key}}"], 4), optionalValue(r["{{period.comparison_key}}"], 4), changeLabel(r.pct)]; }));
   },
   savechain: function(){
     var tce = D.save_total || 1;
@@ -2371,7 +2377,7 @@ var TABLES = {
                   num(D.save_cost/1e4,1), "—"]]));
   },
   deco: function(){
-    return buildTable(["车间","产量同比","单耗同比","能耗同比（推算）"],
+    return buildTable(["车间","产量{{period.change}}","单耗{{period.change}}","能耗{{period.change}}（推算）"],
       D.deco.map(function(r){
         return [r.name, r.a.toFixed(2)+"%", r.b.toFixed(2)+"%", (r.a + r.b).toFixed(2)+"%"];
       }));
@@ -2379,16 +2385,17 @@ var TABLES = {
   standby: function(){
     return buildTable(["车间","停产天数","待机能耗 tce","车间能耗 tce","待机占比","折合浪费 元"],
       D.standby.map(function(r){
-        return [r.name, String(r.days), r.tce.toFixed(2), num(r.total,2), r.pct.toFixed(2)+"%", num(r.waste,2)];
+        return [r.name, String(r.days), r.tce.toFixed(2), num(r.total,2), changeLabel(r.pct), num(r.waste,2)];
       }));
   },
   daytype: function(){
     return buildTable(["日型","天数","日均能耗 tce","日均费用 元","日均碳排 tCO₂"],
       VIEW.daytype.map(function(r){ return [r.name, String(r.days), r.tce.toFixed(3), num(r.cost,2), r.co2.toFixed(3)]; }));
   },
-  // 只列超限点 —— 当前车间的完整序列有 731 行, 全列出来没人看
+  // 只列超限点 —— 当前车间的完整序列可能很长, 全列出来没人看
   anomaly: function(){
     var g = D.unit_series[anomSel];
+    if (!g) return "暂无车间记录";
     var d = g.mu < 1 ? 4 : 2;
     var rows = g.points.filter(function(p){ return p.out; });
     if (!rows.length){
@@ -2403,6 +2410,7 @@ var TABLES = {
   // 产量基线法检出的日子, 多带一列"固定阈值是否也认" —— 两法都认的更可能是真异常
   baseline: function(){
     var g = D.baseline[baseSel];
+    if (!g) return "暂无车间记录";
     var d = g.mu_r === 0 || Math.abs(g.mu_r) < 1 ? 3 : 2;
     var ued = g.points[0] && g.points[0].ue < 1 ? 4 : 2;
     var rows = g.points.filter(function(p){ return p.out; });
@@ -2421,6 +2429,7 @@ var TABLES = {
   // 曲线的其余部分都是回落过程, 列出来只是背景。
   cusum: function(){
     var g = D.cusum[cusumSel];
+    if (!g) return "暂无车间记录";
     var rows = g.points.filter(function(p){ return p.alarm; });
     if (!rows.length){
       return '<p class="card-sub" style="padding:12px 0">该车间在 h = ' + g.h.toFixed(1) +
@@ -2437,6 +2446,7 @@ var TABLES = {
 // 卡片副标题随选中车间变化 —— μ/σ/n 都是按车间算的, 不能写死在 HTML 里
 function anomCaption(){
   var g = D.unit_series[anomSel];
+  if (!g) return "暂无车间记录";
   var d = g.mu < 1 ? 4 : 2;
   return "均值 μ = <b>" + g.mu.toFixed(d) + "</b>　标准差 σ = <b>" + g.sd.toFixed(d) +
     "</b>　变异系数 σ/μ = <b>" + g.cv + "%</b>　检出 <b>" + g.n_out + "</b> / " +
@@ -2445,6 +2455,7 @@ function anomCaption(){
 
 function baseCaption(){
   var g = D.baseline[baseSel];
+  if (!g) return "暂无车间记录";
   var d = Math.abs(g.mu_r) < 1 ? 3 : 2;
   return "残差 μ = <b>" + g.mu_r.toFixed(d) + "</b>　残差 σ = <b>" + g.sd_r.toFixed(d) +
     "</b>　基线法检出 <b>" + g.n_out + "</b> 天，固定阈值法检出 <b>" + g.n_fixed +
@@ -2453,7 +2464,7 @@ function baseCaption(){
 
 function cusumCaption(){
   var g = D.cusum[cusumSel];
-  return "判定限 h = <b>" + g.h.toFixed(1) + "σ</b>（按 731 天样本量标定）　" +
+  return "判定限 h = <b>" + g.h.toFixed(1) + "σ</b>（来自 Q27）　" +
     "峰值 S⁺ = <b>" + g.max_hi.toFixed(1) + "σ</b>，S⁻ = <b>" + g.max_lo.toFixed(1) +
     "σ</b>　报警 <b>" + g.n_alarm + "</b> 天，构成 <b>" + g.n_seg + "</b> 段，方向持续<b>" +
     g.side + "</b>；未白化对照峰值 <b>" + g.max_raw.toFixed(1) + "σ</b>。";
@@ -2473,10 +2484,10 @@ function renderCmp(){
         String(c.n_cusum), String(c.n_seg),
         c.cusum_hi > c.cusum_lo ? "持续偏高" : (c.cusum_lo > c.cusum_hi ? "持续偏低" : "—"),
         String(c.n_both), String(c.only_fixed), String(c.only_base),
-        c.fixed_holiday_pct.toFixed(1) + "%",
-        c.base_holiday_pct.toFixed(1) + "%",
-        c.cusum_holiday_pct.toFixed(1) + "%",
-        c.noise_ratio.toFixed(3)
+        changeLabel(c.fixed_holiday_pct, 1),
+        changeLabel(c.base_holiday_pct, 1),
+        changeLabel(c.cusum_holiday_pct, 1),
+        optionalValue(c.noise_ratio, 3)
       ];
     }));
 }
@@ -2564,17 +2575,17 @@ function initToggles(){
    必须幂等: 只写自身容器, 不注册任何监听器(监听器都在 initToggles/initSwitches 里)。 */
 function initStatic(){
   var T = VIEW.totals;
-  var nd = T.filtered ? T.days : 731;
+  var nd = T.days;
 
   var f = document.querySelector('[data-fill="tce"]');
-  f.innerHTML = num(T.tce, 2) + '<span class="hero-unit">tce</span>';
+  f.innerHTML = nd ? num(T.tce, 2) + '<span class="hero-unit">tce</span>' : "—";
 
-  // hero 的标题/副题必须跟着口径走 —— 一个写着"两年"却显示单月数字的大字
-  // 比没有这个数字更糟。
+  // 标题跟随当前筛选口径。
+
   document.getElementById("hero-label").textContent =
-    T.filtered ? "筛选区间综合能耗" : "两年综合能耗";
+    T.filtered ? "筛选区间综合能耗" : "{{period.duration}}综合能耗";
   document.getElementById("hero-note").textContent =
-    T.filtered ? "折标煤当量值 · 已按筛选条件重算" : "折标煤当量值，含公用工程口径";
+    !nd ? "当前筛选区间没有数据" : T.filtered ? "折标煤当量值 · 已按筛选条件重算" : "折标煤当量值，含公用工程口径";
 
   // 净用能按语义层从车间日明细重算；没有净用能数据时隐藏。
   var exWrap = document.getElementById("tce-ex-wrap");
@@ -2584,19 +2595,19 @@ function initStatic(){
     // 占比也一并插值: 早先手写 72.7%, 实算 72.774% 应进位到 72.8% —— 手写的是
     // 截断值。这个数随数据变, 手写必然漂。
     document.querySelector('[data-fill="tce_ex-pct"]').textContent =
-      (T.tce ? T.tce_ex / T.tce * 100 : 0).toFixed(1) + "%";
+      T.tce ? changeLabel(T.tce_ex / T.tce * 100, 1) : "—";
   }
 
   var kpis = [
-    {l:"能源费用合计", v:"¥" + (T.cost/1e8).toFixed(3) + " 亿", u:"",
-     n:(T.filtered ? "筛选区间 " : "两年 ") + nd + " 天，日均 ¥" + num(T.cost/nd, 0)},
-    {l:"碳排放合计", v:num(T.co2, 2), u:"tCO₂",
-     n:"日均 " + (T.co2/nd).toFixed(1) + " tCO₂"},
-    {l:"日均综合能耗", v:(T.tce/nd).toFixed(2), u:"tce",
-     n:"相当于日均 " + num(T.tce/nd*1000, 0) + " kgce"},
+    {l:"能源费用合计", v:nd ? "¥" + (T.cost/1e8).toFixed(3) + " 亿" : "—", u:"",
+     n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天，日均 ¥" + num(T.cost/nd, 0) : "筛选区间 0 天"},
+    {l:"碳排放合计", v:nd ? num(T.co2, 2) : "—", u:"tCO₂",
+     n:nd ? "日均 " + (T.co2/nd).toFixed(1) + " tCO₂" : "无日均数据"},
+    {l:"日均综合能耗", v:nd ? (T.tce/nd).toFixed(2) : "—", u:"tce",
+     n:nd ? "相当于日均 " + num(T.tce/nd*1000, 0) + " kgce" : "无日均数据"},
     (T.filtered
       ? {l:"纳入统计", v:String(T.days), u:"天", n:"筛选后明细"}
-      : {l:"统计范围", v:"8 × 6", u:"车间 × 能源", n:"731 天 · 19,006 条能耗明细"})
+      : {l:"统计范围", v:D.workshops.length + " × " + D.energy_mix.length, u:"车间 × 能源", n:D.totals.days + " 天 · " + num(D.energy_daily.length, 0) + " 条能耗明细"})
   ];
   document.getElementById("kpis").innerHTML = kpis.map(function(k){
     return '<div class="kpi"><p class="kpi-label">' + k.l + '</p>' +
@@ -2611,15 +2622,15 @@ function initStatic(){
   if (bcap) bcap.innerHTML = baseCaption();
 
   var ccap = document.getElementById("cusum-cap");
-  if (ccap) ccap.innerHTML = cusumCaption();
+  if (ccap) ccap.innerHTML = D.cusum.length ? cusumCaption() : "暂无车间记录";
   renderCmp();
 
   document.getElementById("lg-mix").innerHTML =
     '<span><i style="background:'+cssv("--mark-1")+'"></i>折标煤口径占比（能耗）</span>' +
     '<span><i style="background:'+cssv("--mark-2")+'"></i>费用口径占比（成本）</span>';
   document.getElementById("lg-deco").innerHTML =
-    '<span><i style="background:'+cssv("--mark-1")+'"></i>产量同比</span>' +
-    '<span><i style="background:'+cssv("--mark-2")+'"></i>单位产品能耗同比</span>';
+    '<span><i style="background:'+cssv("--mark-1")+'"></i>产量{{period.change}}</span>' +
+    '<span><i style="background:'+cssv("--mark-2")+'"></i>单位产品能耗{{period.change}}</span>';
 
   // 日型: 基准档必须是"没被日型筛选排除"的那一档, 否则差值全是相对一个读者
   // 看不见的幽灵基准算出来的。优先工作日, 它被筛掉时退到区间内第一档。
@@ -2627,14 +2638,14 @@ function initStatic(){
   for (var bi = 0; bi < VIEW.daytype.length; bi++){
     if (VIEW.daytype[bi].name === "工作日"){ baseRow = VIEW.daytype[bi]; }
   }
-  if (!baseRow || !VIEW.daytypeDays || !VIEW.daytypeDays["工作日"]) baseRow = VIEW.daytype[0];
+  if (!baseRow) baseRow = VIEW.daytype[0];
   document.getElementById("daytype").innerHTML = VIEW.daytype.map(function(r){
-    var d = (baseRow && baseRow.tce) ? (r.tce - baseRow.tce) / baseRow.tce * 100 : 0;
+    var d = baseRow.tce ? (r.tce - baseRow.tce) / baseRow.tce * 100 : null;
     return '<div class="dt-row">' +
       '<div><div class="dt-name">' + r.name + '</div>' +
       '<div class="dt-days">' + r.days + " 天 · 日均 ¥" + num(r.cost, 0) + "</div></div>" +
       '<div class="dt-val">' + r.tce.toFixed(2) + '<u>tce</u></div>' +
-      '<div class="dt-delta">' + (r === baseRow ? "基准" : d.toFixed(2) + "%") + "</div>" +
+      '<div class="dt-delta">' + (r === baseRow ? "基准" : changeLabel(d)) + "</div>" +
       "</div>";
   }).join("");
 
@@ -2674,82 +2685,82 @@ function fillProse(){
     "tce-peak":     function(){ return num(dv.tce_peak, 2) + " tce"; },
     "tce-trough-ym": function(){ return dv.tce_trough_ym; },
     "tce-trough":   function(){ return num(dv.tce_trough, 2) + " tce"; },
-    "ci-max":       function(){ return dv.ci_max.toFixed(2); },
-    "ci-min":       function(){ return dv.ci_min.toFixed(2); },
+    "ci-max":       function(){ return optionalValue(dv.ci_max, 2); },
+    "ci-min":       function(){ return optionalValue(dv.ci_min, 2); },
     // 环保绩效: 节能量链。折算系数(碳强度/单位能耗成本)与节能量本身都从
     // 查询结果算, 模板里一个字都不写死 —— 换数据区间这三行跟着变。
     "ci-all":       function(){
       return (D.totals.co2 / D.totals.tce).toFixed(4) + " tCO₂/tce";
     },
-    "save-tce":     function(){ return num(D.save_total, 1); },
+    "save-tce":     function(){ return D.save_total === null ? "—" : num(D.save_total, 1); },
     "save-co2":     function(){ return num(D.save_co2, 1); },
     "save-cost":    function(){ return num(D.save_cost / 1e4, 1); },
-    "save-pct":     function(){ return D.save_pct.toFixed(2) + "%"; },
-    "save-top2-pct": function(){ return D.save_top2_pct.toFixed(1) + "%"; },
+    "save-pct":     function(){ return changeLabel(D.save_pct); },
+    "save-top2-pct": function(){ return changeLabel(D.save_top2_pct, 1); },
     // 直观参照: 京沪单程 ~1,080 客公里 x 0.15 kgCO₂/客公里 = 0.162 tCO₂/趟。
     // 换成"棵树"会得到 10 万+ 这种量级, 读者第一反应是"这数编的吧" ——
     // 参照物太大反而伤可信度, 换成航班同样直观但量级正常。
     "save-plane":   function(){ return num(D.save_co2 / 0.162, 0); },
     "standby-tce":  function(){ return dv.standby_tce.toFixed(2) + " tce"; },
     "standby-cost": function(){ return "¥" + (dv.standby_cost / 1e4).toFixed(1) + " 万"; },
-    "dt-weekend-pct": function(){ return dv.dt_weekend_pct + "%"; },
-    "dt-holiday-pct": function(){ return dv.dt_holiday_pct + "%"; },
-    // 11 月的环比按年份取。年份本身也不写死 —— 从 mom_nov 的键排序后取,
-    // 换数据区间时正文引用的仍是"最早/最晚那两个 11 月"。
-    // 两位小数: 与告警表同精度(它也显示两位), pct() 默认一位会把尾零吃掉, 与表对不上。
-    "mom-nov-2024": function(){ return pct(novMom(0), 2); },
-    "mom-nov-2025": function(){ return pct(novMom(1), 2); },
-    // 剔除月长效应后的"真实抬升"。与上面两个并排出现, 读者才看得出 3.9pp 有多大。
-    // 算法在 make_report.py 的 _mom_daily_nov, 与 tools/decompose_mom.py 同源。
-    "nov-real-2024": function(){ return pct(novDaily(0), 2); },
-    "nov-real-2025": function(){ return pct(novDaily(1), 2); },
-    // 月长贡献 = 原始 − 日均, 负值(11 月变短), 取绝对值并保留两位。
-    // 正文只说"约 X pp"一个数, 所以取**最早那个 11 月**(与 nov-real-2024 同年),
-    // 两年之差只有 0.01pp(3.90 vs 3.91), 并列出来反而更啰嗦。
-    "nov-len-gap": function(){
-      return Math.abs(novMom(0) - novDaily(0)).toFixed(2) + "pp";
-    },
-
-    // ---- 2026-09-22 补: 图表脚注与检测卡片里漏掉的三处手写数字 ----
+    "dt-weekend-pct": function(){ return changeLabel(dv.dt_weekend_pct, 0); },
+    "dt-holiday-pct": function(){ return changeLabel(dv.dt_holiday_pct, 0); },
+    "day-counts": () => D.daytype.map(r => r.name + " " + r.days + " 天").join("、"),
+    "energy-count": () => D.energy_mix.length,
+    "observed-days": () => D.totals.days,
+    "temperature-days": () => D.temp_corr.n,
+    "temperature-bins": () => D.temp_bins.length,
+    "savings-description": () => D.save_total === null
+      ? "缺少可比单耗或对比期产量，无法估算基线差额。仍可查看对比期的节能情景。"
+      : "以下差额来自 " + D.savings.length + " 个有可比单耗和对比期产量的车间。",
     // 与上面那批同源(都走 D.derived), 只是当初按"卡片"扫 A 类时漏了脚注。
     // 相关系数带符号, 用 toFixed(3) 与 Q12 的原始精度一致; 正数补 "+"。
     "corr-elec":  function(){ return signed(dv.corr_elec, 3); },
     "corr-gas":   function(){ return signed(dv.corr_gas, 3); },
     "corr-steam": function(){ return signed(dv.corr_steam, 3); },
-    "cmp-asm-fixed":   function(){ return String(dv.cmp_装配_fixed); },
-    "cmp-asm-holiday": function(){ return String(dv.cmp_装配_holiday); },
-    "cmp-sfc-fixed":   function(){ return String(dv.cmp_表面处理_fixed); },
-    "cmp-sfc-holiday": function(){ return String(dv.cmp_表面处理_holiday); },
-    "cmp-mc-fixed":    function(){ return String(dv.cmp_机加工_fixed); },
-    "cmp-mc-holiday":  function(){ return String(dv.cmp_机加工_holiday); },
-    // 基线法在这三个间歇型车间的检出量, 正文写成 "14 / 8 / 7" 的顺序
-    "cmp-base-trio": function(){
-      return [dv.cmp_装配_base, dv.cmp_表面处理_base, dv.cmp_机加工_base].join(" / ");
+    "ws-count": () => D.workshops.length,
+    "utilities": () => D.workshops.filter(w => w.utility).map(w => w.name).join("、") || "无",
+    "ws-ranking": () => "能耗前 " + Math.min(4,D.workshops.length) + " 位为 " + D.workshops.slice(0,4).map(w => w.name).join("、"),
+    "unit-headline": function(){
+      var rows = D.unit_yoy.filter(w => Number.isFinite(w.pct));
+      return rows.length ? rows.length + " 个可比车间中，" + rows.filter(w => w.pct < 0).length + " 个单耗下降"
+                         : "单位产品能耗暂无可比变化率";
     },
-    // 熔炼 / 轧制两法对比。顺序固定为 固定阈值检出 / 产量基线检出 / 两法一致,
-    // 正文两句话各自引用自己那一组, 所以拆成独立的键而不是拼一个字符串。
-    "cmp-melt-fixed":  function(){ return String(dv.cmp_熔炼_fixed); },
-    "cmp-melt-base":   function(){ return String(dv.cmp_熔炼_base); },
-    "cmp-melt-both":   function(){ return String(dv.cmp_熔炼_both); },
-    "cmp-roll-fixed":  function(){ return String(dv.cmp_轧制_fixed); },
-    "cmp-roll-base":   function(){ return String(dv.cmp_轧制_base); },
-    "cmp-roll-both":   function(){ return String(dv.cmp_轧制_both); },
-    // 噪声压低比区间: 两位小数, 与 Q26 的原始精度一致
-    "cmp-noise-lo": function(){ return dv.cmp_noise_min.toFixed(2); },
-    "cmp-noise-hi": function(){ return dv.cmp_noise_max.toFixed(2); },
-    // "解释掉了 26% ~ 75%" —— 就是 1 − 压低比。范围两端各自算, 别写死。
-    "cmp-noise-explain-lo": function(){ return Math.round((1 - dv.cmp_noise_max) * 100); },
-    "cmp-noise-explain-hi": function(){ return Math.round((1 - dv.cmp_noise_min) * 100); },
-    // 白化降幅最大的两个车间, 连名字一起插值 —— 名字若写死, 换数据后会
-    // 出现"轧制降了 73.7%"而实际是别的车间降得最多的情况。
-    "white-cut0-name":  function(){ return dv.white_cut0_name; },
-    "white-cut0-raw":   function(){ return dv.white_cut0_raw.toFixed(1); },
-    "white-cut0-white": function(){ return dv.white_cut0_white.toFixed(1); },
-    "white-cut0-pct":   function(){ return dv.white_cut0_pct.toFixed(1) + "%"; },
-    "white-cut1-name":  function(){ return dv.white_cut1_name; },
-    "white-cut1-raw":   function(){ return dv.white_cut1_raw.toFixed(1); },
-    "white-cut1-white": function(){ return dv.white_cut1_white.toFixed(1); },
-    "white-cut1-pct":   function(){ return dv.white_cut1_pct.toFixed(1) + "%"; },
+    "deco-count": () => D.deco.length,
+    "standby-count": () => D.standby.length,
+    "saving-leaders": function(){
+      var top = D.savings.slice(0,2);
+      if (!top.length || !D.save_total) return "暂无可比较的占比。";
+      return top.map(w => w.name).join("、") + " 的差额占总差额的 " + D.save_top2_pct + "%。";
+    },
+    "alert-count": () => D.alerts.length,
+    "nov-comparison": function(){
+      return Object.keys(dv.mom_nov).sort().filter(ym =>
+        Number.isFinite(dv.mom_nov[ym]) && Number.isFinite(dv.mom_nov_daily[ym])
+      ).map(ym => ym + " 总量环比 " + pct(dv.mom_nov[ym],2) +
+        "，按有数据日计算的日均环比 " + pct(dv.mom_nov_daily[ym],2) + "。").join("");
+    },
+    "alert-max": function(){
+      var top = D.alerts.slice().sort((a,b) => b.mom - a.mom)[0];
+      return top ? "最大增幅为 " + top.ws + "（" + top.ym + "）的 " + top.mom + "%。" : "";
+    },
+    "holiday-comparison": () => D.cmp.filter(c => c.fixed_holiday).map(c =>
+      c.name + " 的 " + c.n_fixed + " 个超限日中有 " + c.fixed_holiday + " 个节假日"
+    ).join("；") || "未记录节假日超限。",
+    "method-comparison": () => D.cmp.map(c =>
+      c.name + "：固定阈值 " + c.n_fixed + " 天，基线 " + c.n_base + " 天，重合 " + c.n_both + " 天"
+    ).join("；") || "暂无对比记录。",
+    "noise-comparison": function(){
+      var row = D.cmp.filter(c => Number.isFinite(c.noise_ratio)).sort((a,b) => b.noise_ratio - a.noise_ratio)[0];
+      return row ? "噪声压低比最高的是 " + row.name + "（" + row.noise_ratio + "）。" : "暂无对比记录。";
+    },
+    "alarm-directions": () => D.cmp.map(c =>
+      c.name + " 偏高 " + c.cusum_hi + " 天、偏低 " + c.cusum_lo + " 天"
+    ).join("；") || "暂无记录",
+    "white-comparison": () => [0,1].filter(i => dv["white_cut"+i+"_name"]).map(function(i){
+      var k = "white_cut"+i+"_";
+      return dv[k+"name"] + "：" + dv[k+"raw"] + " → " + dv[k+"white"] + "，降幅 " + dv[k+"pct"] + "%";
+    }).join("；") || "暂无可比较峰值。",
     // 清洗量级
     "clean-raw":     function(){ return num(dv.clean_raw, 0); },
     "clean-dup":     function(){ return num(dv.clean_dup, 0); },
@@ -2788,6 +2799,7 @@ function fillProse(){
   // 带符号的三位小数: +0.174 / −0.956。用真正的减号 U+2212 而不是连字符,
   // 与正文其余数字的记法一致(负号在中文排版里比 hyphen 清晰)。
   function signed(v, d){
+    if (!Number.isFinite(v)) return "—";
     return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
   }
 
@@ -2802,16 +2814,6 @@ function fillProse(){
   });
 }
 
-function novMom(i){
-  var ks = Object.keys(D.derived.mom_nov || {}).sort();
-  return D.derived.mom_nov[ks[i]];
-}
-
-// 日均口径的 11 月环比(已剔除月长)。键与 mom_nov 一致, 按同样顺序取。
-function novDaily(i){
-  var ks = Object.keys(D.derived.mom_nov_daily || {}).sort();
-  return D.derived.mom_nov_daily[ks[i]];
-}
 
 /* ---------------- 筛选栏 (#14 动态筛选) ----------------
    只做三件事: 读控件 -> 写 FILTER -> applyFilter()。所有取舍留在 aggAll/rebuildView,
@@ -2828,9 +2830,7 @@ function maxDate(){ return D.filter_meta.max_date; }
 function shiftMonths(ymd, n){
   var y = Number(ymd.slice(0, 4)), mo = Number(ymd.slice(5, 7)) - 1 + n;
   y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
-  // 日号必须夹到目标月的最后一天: 锚点是 2025-12-31, 直接带过去会得到
-  // "2025-06-31" 这个不存在的日期。而 dateMatch 是字符串比较, 6 月 30 日
-  // ("2025-06-30" < "2025-06-31") 会被判在区间外 —— 静默少算一天。
+  // 日号夹到目标月的最后一天，避免从 31 日回退时漏掉较短月份的最后一天。
   var last = new Date(y, mo + 1, 0).getDate();
   var day = Math.min(Number(ymd.slice(8, 10)), last);
   return y + "-" + ("0" + (mo + 1)).slice(-2) + "-" + ("0" + day).slice(-2);
@@ -2909,7 +2909,8 @@ function setPreset(k){
     FILTER.to = document.getElementById("f-to").value;
   } else {
     FILTER.to = maxDate();
-    FILTER.from = shiftMonths(maxDate(), k === "12m" ? -12 : -6);
+    var start = shiftMonths(maxDate(), k === "12m" ? -12 : -6);
+    FILTER.from = start < minDate() ? minDate() : start;
   }
   document.getElementById("f-from").value = FILTER.from || minDate();
   document.getElementById("f-to").value = FILTER.to || maxDate();
@@ -2984,7 +2985,7 @@ function rangeLabel(){
   return (FILTER.from || "起点") + " ~ " + (FILTER.to || "终点");
 }
 function filterNote(){
-  if (!isFiltered()) return "全厂口径（含 W07 公用工程）· 未筛选";
+  if (!isFiltered()) return "全厂口径· 未筛选";
   var parts = [];
   var r = rangeLabel();
   if (r) parts.push(r);
@@ -3017,7 +3018,7 @@ function dashTokens(){
    第六格"待机能耗"是唯一一个不随筛选变的量 —— 它来自 Q13 的停产日口径, 没有
    立方体支撑; 调暗并注明"全期口径", 而不是编一个随筛选变化的假数字。 */
 function drawDashKpis(){
-  var T = VIEW.totals, nd = T.filtered ? T.days : 731;
+  var T = VIEW.totals, nd = T.days;
   var semantics = semanticSelection();
   var cost = semantics.total_cost_yuan.value === null ? 0 : semantics.total_cost_yuan.value;
   var co2 = semantics.total_carbon_tco2.value === null ? 0 : semantics.total_carbon_tco2.value;
@@ -3055,12 +3056,12 @@ function drawDashKpis(){
   var mom = mm && mm.mom !== null && mm.mom !== undefined ? mm.mom : null;
 
   var tiles = [
-    {l:"综合能耗", v:num(T.tce, 1), u:"tce",
-     n:(T.filtered ? "筛选区间 " : "两年 ") + nd + " 天 · 日均 " + (T.tce / nd).toFixed(2)},
-    {l:"能源费用", v:"¥" + (cost / 1e8).toFixed(3), u:"亿",
-     n:"日均 ¥" + num(cost / nd, 0)},
-    {l:"碳排放", v:num(co2, 1), u:"tCO₂",
-     n:"碳排强度 " + (T.tce ? (co2 / T.tce).toFixed(3) : "0.000") + " tCO₂/tce"},
+    {l:"综合能耗", v:nd ? num(T.tce, 1) : "—", u:"tce",
+     n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天 · 日均 " + (T.tce / nd).toFixed(2) : "筛选区间 0 天"},
+    {l:"能源费用", v:nd ? "¥" + (cost / 1e8).toFixed(3) : "—", u:"亿",
+     n:nd ? "日均 ¥" + num(cost / nd, 0) : "无日均数据"},
+    {l:"碳排放", v:nd ? num(co2, 1) : "—", u:"tCO₂",
+     n:"碳排强度 " + (T.tce ? (co2 / T.tce).toFixed(3) : "—") + " tCO₂/tce"},
     {l:"单位产品能耗", v:ue === null ? "—" : ue.toFixed(1), u:ue === null ? "" : "kgce/产量单位",
      n:ueNote},
     {l:"末期环比", v:mom === null ? "—" : pct(mom, 1), u:"",
@@ -3347,7 +3348,7 @@ function drawDashWs(host, W, T, narrow){
 
   // 碳强度点(右轴独立): 单耗类口径要剔除公用工程, 但碳强度是"总量比"不涉及单耗,
   // 所以这里保留 W07 —— 与 Q21 的口径一致。
-  var ci = rows.map(function(r){ return r.tce > 0 ? r.co2 / r.tce : 0; });
+  var ci = rows.map(function(r){ return r.tce > 0 ? r.co2 / r.tce : null; });
   var ciMax = Math.max.apply(null, ci.concat([0.0001]));
   var cx0 = plotX + plotW + 16, cx1 = W - 8;
   var cxo = function(v){ return cx0 + (cx1 - cx0) * (v / ciMax); };
@@ -3363,7 +3364,7 @@ function drawDashWs(host, W, T, narrow){
                 fill: r.utility ? T.m1 : T.dim}, svg);
     tx(svg, plotX + w + 6, midY + 4, r.tce_pct.toFixed(1) + "%", "c-value");
 
-    mk("circle", {cx:cxo(ci[i]), cy:midY, r:4, fill:T.d3, stroke:T.surface, "stroke-width":2}, svg);
+    if (ci[i] !== null) mk("circle", {cx:cxo(ci[i]), cy:midY, r:4, fill:T.d3, stroke:T.surface, "stroke-width":2}, svg);
   });
   tx(svg, cx0, padT - 10, "tCO₂/tce", "c-label", "middle");
 
@@ -3376,7 +3377,7 @@ function drawDashWs(host, W, T, narrow){
         '<span class="tip-t">' + r.name + "（" + r.process + "）</span>" +
         '<div class="tip-r"><span><i class="tip-k" style="background:' + (r.utility ? T.m1 : T.dim) + '"></i>综合能耗</span><span>' + num(r.tce, 2) + " tce</span></div>" +
         '<div class="tip-r"><span>能耗占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
-        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d3 + '"></i>碳排强度</span><span>' + ci[i].toFixed(3) + " tCO₂/tce</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:' + T.d3 + '"></i>碳排强度</span><span>' + optionalValue(ci[i],3) + " tCO₂/tce</span></div>" +
         '<div class="tip-r"><span>能源费用</span><span>¥' + num(r.cost, 0) + "</span></div>" +
         (r.utility ? '<div class="tip-r"><span>口径</span><span>公用工程·重复计入</span></div>' : ""));
     });
@@ -3746,7 +3747,7 @@ function renderDash(force){
   var nd = VIEW.totals.days;
   document.getElementById("dash-sub").innerHTML =
     "<b>" + lo + " ~ " + hi + "</b> · " + nd + " 天 · " +
-    (VIEW.totals.tce / nd).toFixed(2) + " tce/日 · 全厂口径（含 W07 公用工程）";
+    (nd ? (VIEW.totals.tce / nd).toFixed(2) : "—") + " tce/日 · 全厂口径";
   document.getElementById("dlg-month").innerHTML =
     '<span><i style="background:' + T.d1 + '"></i>综合能耗</span>';
   document.getElementById("dlg-mom").innerHTML =
@@ -3873,6 +3874,17 @@ function initViewSwitch(){
     });
     frame.addEventListener("error", function(){ showOpsFallback("local"); });
   }
+  // 入口页可以直接落到某个视图: /report?view=dash|ops|report。
+  // 先落到报告视图, 等图表渲染完再切, 否则切过去的视图按空的 DOM 尺寸布局。
+  window.applyReportView = function(){
+    var wanted = new URLSearchParams(location.search).get("view");
+    if (wanted === "dash" || wanted === "ops") {
+      // 报告布局脚本首屏会把视图踢回"报告", 这里是它唯一该让路的一刻。
+      window.__reportViewKept = true;
+      setView(wanted);
+    }
+    window.addEventListener("hashchange", function(){ setView(wanted === "dash" || wanted === "ops" ? wanted : "report"); });
+  };
 }
 
 function initRecentEvidence(){
@@ -3944,6 +3956,7 @@ function initRecentEvidence(){
   try { initRecentEvidence(); } catch (e) { console.error("最近阶段证据渲染失败:", e); }
   try { initStatic(); } catch (e) { console.error("静态内容渲染失败:", e); }
   renderAll(true);
+  try { if (window.applyReportView) window.applyReportView(); } catch (e) { console.error("指定视图打开失败:", e); }
 })();
 
 var raf = null;

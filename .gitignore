@@ -67,7 +67,7 @@ bigdata_benchmark/data/*.csv
 bigdata_benchmark/data/*.part
 bigdata_benchmark/output/dwd_1min_parquet/
 bigdata_benchmark/tmp/
-# 大部分 output/ 仍是可重建产物；阶段一真集群验收证据例外，随代码版本留存。
+# 运行目录默认忽略。以下 extensions、phase5 与 paper 的旧例外保留到缺失项单独核对。
 output/*
 !output/extensions/
 output/extensions/*
@@ -98,46 +98,6 @@ output/paper/uci_steel/*
 !output/paper/uci_steel/uci_steel_experiment_summary.json
 !output/paper/uci_steel/uci_steel_ablation_by_fold.csv
 output/phase5_asset_review/asset_daily_comparison.csv
-!output/spark_performance.jsonl
-!output/spark_scale_benchmark_20260926.jsonl
-!output/hive_soft_delete_runtime_20260927.json
-!output/hive_scale_probe_10x_20260927.json
-!output/hive_scale_probe_100x_20260927.json
-!output/hive_scale_quality_20260927.json
-!output/hive_scale_tombstone_20260927.json
-!output/isolated_lakehouse_replay_20260927.json
-!output/isolated_datax_sync_20260927.json
-!output/datax_to_ads_20260927.json
-!output/lakehouse_ssh_smoke_20260927.json
-!output/phase4_runtime_verification_20260928.json
-!output/phase4_browser_verification_20260928.json
-!output/phase4_browser_dashboard_20260928.png
-!output/phase4_browser_drill_20260928.png
-!output/engine_comparison.json
-!output/lakehouse_validation.json
-!output/pandas_daily.csv
-!output/mysql_daily.csv
-!output/spark_daily.csv
-!output/ml_model_metrics.json
-!output/ml_deep_metrics.json
-!output/ml_deep_metrics.json
-!output/attribution_eval.json
-!output/metabase_runtime_20260925.json
-!output/metabase_dashboard_filtered_20260925.png
-!output/streaming_experiment_20260925_utf8.json
-!output/streaming_experiment_raw_20260926.json
-!output/streaming_experiment_schema_20260926.json
-!output/streaming_experiment_temporal_20260926.json
-!output/streaming_experiment_poison_20260926.json
-!output/streaming_experiment_delete_20260926.json
-!output/mysql_cdc_readiness_20260926.json
-!output/kafka_snapshot_v1_20260926.json
-!output/kafka_snapshot_v1_20260926.jsonl
-!output/streaming_experiment_keys_20260926.json
-!output/streaming_experiment_metadata_20260926.json
-!output/kafka_snapshot_smoke_20260926.json
-!output/kafka_snapshot_smoke_20260926.jsonl
-
 # 临时调试产物(非项目文件)
 !output/extensions/outbox_runtime.json
 !output/extensions/kafka_outbox_runtime.json
@@ -231,6 +191,10 @@ pytest_cache/
 *.sqlite3-wal
 *.sqlite3-shm
 
-# 当前分析结果由流水线生成，不再作为历史证据跟踪
-/output/ml_model_metrics.json
-/output/attribution_eval.json
+# 阶段一的备份、压缩包与日志仅进入仓库外的受控归档。
+/evidence/**/*.gz
+/evidence/**/*.zip
+/evidence/**/*.tar
+/evidence/**/*.sql
+/evidence/**/files/
+/evidence/**/worktree/

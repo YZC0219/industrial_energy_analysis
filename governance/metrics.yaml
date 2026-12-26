@@ -33,7 +33,7 @@ metrics:
   source_query: Q01
   aggregation: sql_result
   result_kind: table
-  definition: 全厂 2024-2025 综合能耗、费用、碳排放总量与日均水平
+  definition: 分析期内全厂综合能耗、费用、碳排放总量与日均水平
   unit: per_column
 - id: analysis_Q02
   name: 剔除公用工程后的能耗总览
@@ -68,7 +68,7 @@ metrics:
   source_query: Q06
   aggregation: sql_result
   result_kind: table
-  definition: 2025 年 vs 2024 年综合能耗同比, 产量增长的同时能耗是否同步增长
+  definition: 对比期相对基准期的车间综合能耗变化
   unit: per_column
 - id: analysis_Q07
   name: 各车间单位产品能耗月度趋势
@@ -82,7 +82,7 @@ metrics:
   source_query: Q08
   aggregation: sql_result
   result_kind: table
-  definition: 以年度平均单耗衡量各车间节能改造的实际成效
+  definition: 各期按车间取月单耗的算术平均值。边界月先截取当期日记录，再计算月单耗。
   unit: per_column
 - id: analysis_Q09
   name: 能源费用帕累托分析
@@ -264,7 +264,7 @@ metrics:
 queries:
 - id: Q01
   name: 能源消费总览
-  description: 全厂 2024-2025 综合能耗、费用、碳排放总量与日均水平
+  description: 分析期内全厂综合能耗、费用、碳排放总量与日均水平
   artifact: Q01_能源消费总览.csv
   logic_source: sql/analysis.sql
   logic_marker: '@@name Q01_能源消费总览'
@@ -458,7 +458,7 @@ queries:
   artifact: Q05_月度能耗趋势与环比.csv
   logic_source: sql/analysis.sql
   logic_marker: '@@name Q05_月度能耗趋势与环比'
-  sql_sha256: f8887e3cdcba9cf92f2a33bcbff576622a3e2517cfb362acd109dcf606d776cd
+  sql_sha256: 06a05b2056938094003a6407b514541438b750c644d08fc7686513eb44a3e8f7
   columns:
   - name: 年月
     type: string
@@ -494,11 +494,11 @@ queries:
   scope: canonical SQL scope; artifact filtering does not recompute window statistics
 - id: Q06
   name: 各车间能耗同比
-  description: 2025 年 vs 2024 年综合能耗同比, 产量增长的同时能耗是否同步增长
+  description: 对比期相对基准期的车间综合能耗变化
   artifact: Q06_各车间能耗同比.csv
   logic_source: sql/analysis.sql
   logic_marker: '@@name Q06_各车间能耗同比'
-  sql_sha256: e629e4a53ff5e50a5cb5f56c56655c7dc937cba62a83a589d756c73b18240d5a
+  sql_sha256: 196b25d20071dcd8d288c14e43b8e48ae441e27852fdbc405ad421e98b66c326
   columns:
   - name: 车间编码
     type: string
@@ -569,11 +569,11 @@ queries:
   scope: canonical SQL scope; artifact filtering does not recompute window statistics
 - id: Q08
   name: 单位产品能耗同比_节能改造效果
-  description: 以年度平均单耗衡量各车间节能改造的实际成效
+  description: 各期按车间取月单耗的算术平均值。边界月先截取当期日记录，再计算月单耗。
   artifact: Q08_单位产品能耗同比_节能改造效果.csv
   logic_source: sql/analysis.sql
   logic_marker: '@@name Q08_单位产品能耗同比_节能改造效果'
-  sql_sha256: 018d3767fcc12a42d997c733b1ff320a9351c6581501e1688b2c5564108c3323
+  sql_sha256: 428d4e236e02fa3b7c32d69fbce6ae36e0fa81e79ccf4e7a6a15f4dc9e966b09
   columns:
   - name: 车间
     type: string
@@ -1093,7 +1093,7 @@ queries:
   artifact: Q22_能耗突增预警_环比超25pct.csv
   logic_source: sql/analysis.sql
   logic_marker: '@@name Q22_能耗突增预警_环比超25pct'
-  sql_sha256: 5420d253fc6e79c80ab5ea095f4187d8a4c6ca52f5bbd34789b766c00df88876
+  sql_sha256: 79663357db32255d532903770d3ae7d589dabdca5fd8f8f6ce99be07bbf06084
   columns:
   - name: 年月
     type: string

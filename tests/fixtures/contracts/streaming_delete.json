@@ -1,0 +1,38 @@
+{
+  "success": true,
+  "invalid_temporal_delete_blocked": true,
+  "delete_event_route_tested": true,
+  "late_side_output_tested": true,
+  "alert": {
+    "event_count": 3,
+    "total_cost": 155
+  },
+  "malformed_events": [
+    {
+      "quality_error": "invalid_json"
+    },
+    {
+      "quality_error": "invalid_utf8"
+    },
+    {
+      "quality_error": "unsupported_schema_version"
+    },
+    {
+      "quality_error": "invalid_numeric_field"
+    },
+    {
+      "quality_error": "invalid_event_time"
+    },
+    {
+      "quality_error": "invalid_updated_at",
+      "payload_base64": "eyJ1cGRhdGVkX2F0IjoiMjAyNi0wMi0zMFQwMDowMDowMFoiLCJldmVudF9pZCI6ImY2MWNmODZlLWJhZC11cGRhdGVkLWF0Iiwib3AiOiJVUFNFUlQifQ=="
+    },
+    {
+      "quality_error": "invalid_record_date"
+    },
+    {
+      "quality_error": "invalid_updated_at",
+      "payload_base64": "eyJ1cGRhdGVkX2F0IjoiMjAyNi0wMi0zMFQwMDowMDowMFoiLCJldmVudF9pZCI6ImY2MWNmODZlLWJhZC1kZWxldGUtdGltZSIsIm9wIjoiREVMRVRFIn0="
+    }
+  ]
+}

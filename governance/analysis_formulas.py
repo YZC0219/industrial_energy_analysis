@@ -5,11 +5,13 @@ import json
 import math
 from pathlib import Path
 import yaml
+from domain.energy.analysis_context import DEFAULT_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def contract():
+def contract(*, context=DEFAULT_CONTEXT):
+    context.require_factory()
     value = yaml.safe_load((ROOT / 'governance/analysis_formulas.yaml').read_text(encoding='utf-8'))
     expected = {'monthly_energy_change': ('adjacent_month_change', 'tce'),
                 'daily_energy_average': ('trailing_calendar_mean', 'tce'),
@@ -45,13 +47,22 @@ def contract():
         'residual_control_band': {'sigma_multiplier': 2, 'lower_bound': 'preserve_negative'},
         'historical_cusum_summary': {'threshold_source': 'Q27', 'classification': 'stored_sql_flags',
                                      'segment_rule': 'observed_false_to_true'},
-        'proportional_energy_scenario': {'report_year': 2025, 'report_rates_percent': [3, 5, 10],
+        'proportional_energy_scenario': {'period_source': 'comparison_period', 'report_rates_percent': [3, 5, 10],
                                         'exclude_workshop': 'W07', 'conversion': 'per_energy_observed_cost_and_carbon'},
     }
     for ident, settings in reviewed.items():
         if any(type(value['formulas'][ident].get(key)) is not type(expected_value)
                or value['formulas'][ident][key] != expected_value for key, expected_value in settings.items()):
             raise ValueError('Industrial analytical policy requires review')
+    scenario = value['formulas']['proportional_energy_scenario']
+    period = context.comparison_period
+    scope = (('report_year', period.start.year) if context == DEFAULT_CONTEXT else
+             ('report_period', {'start': period.start.isoformat(), 'end': period.end.isoformat(),
+                                'label': period.label}))
+    # Preserve the published contract's key order as well as its digest.
+    value['formulas']['proportional_energy_scenario'] = dict(
+        scope if key == 'period_source' else (key, item) for key, item in scenario.items()
+    )
     value['sha256'] = hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return value
 

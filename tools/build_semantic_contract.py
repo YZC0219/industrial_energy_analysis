@@ -13,7 +13,8 @@ from src.import_mysql import parse_analysis
 def build():
     path = ROOT / "governance/metrics.yaml"
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    sql = dict(parse_analysis(str(ROOT / "sql/analysis.sql")))
+    # Pin the reviewed source independently of any one snapshot's calendar bounds.
+    sql = dict(parse_analysis(str(ROOT / "sql/analysis.sql"), context=None))
     config["version"] = 2
     config["source_of_truth"] = "sql/analysis.sql; pinned SQL blocks and typed table contracts; no averaging or summing derived analytical results"
     config["metrics"] = [m for m in config["metrics"] if m["aggregation"] != "sql_result"]

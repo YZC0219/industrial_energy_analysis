@@ -34,6 +34,7 @@ import os
 import re
 import sys
 from datetime import datetime
+from pathlib import Path
 
 import pymysql
 
@@ -41,6 +42,10 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+from domain.energy.analysis_context import DEFAULT_CONTEXT, PERIOD_KEYS, add_period_arguments, context_from_args
+from governance.period_sql import bind_query, view_bodies
 SQL_DIR = os.path.join(BASE_DIR, "sql")
 OUT_DIR = os.path.join(BASE_DIR, "output")
 
@@ -419,11 +424,15 @@ def advance_watermark(cur, db: str, table: str, wm_col: str,
     return new_str or lower or ""
 
 
-def parse_analysis(path: str):
-    """解析 analysis.sql: 以 '-- @@name X' 标记切分查询块, 忽略注释行"""
+def parse_analysis(path: str, *, context=DEFAULT_CONTEXT):
+    """生成按日期限定的查询。仅校验原始 SQL 契约时显式传入 context=None。"""
     with open(path, encoding="utf-8") as f:
         content = f.read()
 
+    views = {}
+    if context is not None:
+        context.require_factory()
+        views = view_bodies(split_sql((Path(SQL_DIR) / "create_table.sql").read_text(encoding="utf-8")))
     blocks = re.split(r"^--\s*@@name\s+", content, flags=re.MULTILINE)[1:]
     queries = []
     for blk in blocks:
@@ -434,7 +443,7 @@ def parse_analysis(path: str):
                      if not ln.strip().startswith("--") and ln.strip()]
         sql = "\n".join(sql_lines).strip().rstrip(";")
         if sql:
-            queries.append((name, sql))
+            queries.append((name, bind_query(name.split("_", 1)[0], sql, context, views)))
     return queries
 
 
@@ -447,6 +456,8 @@ def main() -> None:
     ap.add_argument("--db", default=os.getenv("MYSQL_DB", "industrial_energy"))
     ap.add_argument("--init", action="store_true", help="执行 create_table.sql 重建表结构")
     ap.add_argument("--run-analysis", action="store_true", help="执行 analysis.sql 并导出结果")
+    add_period_arguments(ap)
+    ap.add_argument("--analysis-output-dir", type=Path, help="按周期导出完整快照到独立空目录")
     ap.add_argument("--truncate", action="store_true", help="装载前清空事实表")
     ap.add_argument("--full", action="store_true",
                     help="以全量为准: 忽略水位线, 装完整 clean_energy.csv, 并把水位线重置为全量最大值")
@@ -455,6 +466,17 @@ def main() -> None:
     ap.add_argument("--batch-dir", default=OUT_DIR,
                     help=f"读取 clean_batch_*.csv 的目录 (默认 {OUT_DIR})")
     args = ap.parse_args()
+    scoped = args.analysis_output_dir is not None or any(getattr(args, k) is not None for k in PERIOD_KEYS)
+    if scoped:
+        if not args.run_analysis or args.analysis_output_dir is None:
+            ap.error("周期导出请同时指定 --run-analysis 与 --analysis-output-dir，避免覆盖已有快照")
+        if args.analysis_output_dir.exists() and (not args.analysis_output_dir.is_dir()
+                                                 or any(args.analysis_output_dir.iterdir())):
+            ap.error("--analysis-output-dir 必须是新的空目录")
+        try:
+            context = context_from_args(args)
+        except ValueError as exc:
+            ap.error(str(exc))
 
     # --init 会 DROP 并重建事实表, 而水位线是**故意的**不随之重置。这两个凑在一起
     # 会产生最坏的一种错位: 水位线说"已装到 2025-12-31", 表里却一行没有, 下一批
@@ -614,9 +636,17 @@ def main() -> None:
     log(f"      fact_production            {n_prd:>8,} 行")
 
     # ---- 3. 分析 ---------------------------------------------------------
+    if scoped:
+        from governance.export import export_all
+        try:
+            manifest = export_all(conn, args.analysis_output_dir, context=context)
+            log(f"[3/3] 已按周期导出 {len(manifest['queries'])} 条查询到 {args.analysis_output_dir}")
+        finally:
+            conn.close()
+        return
     if args.run_analysis:
         log("\n[3/3] 执行 sql/analysis.sql ...")
-        queries = parse_analysis(os.path.join(SQL_DIR, "analysis.sql"))
+        queries = parse_analysis(os.path.join(SQL_DIR, "analysis.sql"), context=DEFAULT_CONTEXT)
         ok = 0
         for i, (name, sql) in enumerate(queries, 1):
             try:

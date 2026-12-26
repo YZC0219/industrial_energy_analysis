@@ -1,0 +1,13 @@
+{
+  "result": "pass",
+  "checked_at_utc": "2026-09-28T06:53:33.513612+00:00",
+  "filter": {
+    "workshop_code": "W04",
+    "date_from": "2025-01-01",
+    "date_to": "2025-01-31",
+    "rows": 93,
+    "cost_yuan": "375635.34"
+  },
+  "api_verified_cost_yuan": "375635.34",
+  "drillthrough_rows": 93
+}

@@ -15,7 +15,7 @@ In November 2025, the surface treatment shop (W05) used **41.92 more tonnes of c
 
 At October's energy use per square metre, the extra work would have taken **29.51 tce**. The remaining **12.41 tce** came from using more energy per square metre. That's where I'd start looking for waste.
 
-[![The workbench shows W05 going from 142.376 to 184.296 tce and separates the effects of output and energy per square metre.](docs/assets/energytrace-decisions.png)](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support)
+[![The workbench shows W05 going from 142.376 to 184.296 tce and separates the effects of output and energy per square metre.](docs/assets/energytrace-decisions.png)](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support)
 
 Here are three things to try after opening this alert.
 
@@ -25,16 +25,16 @@ Here are three things to try after opening this alert.
 
 ## Try the workbench
 
-The workbench is on the [development branch in PR #1](https://github.com/YZC0219/industrial_energy_analysis/pull/1). Use Python 3.12 or 3.13. The demo includes a snapshot of the simulated factory.
+Use Python 3.12 or 3.13. The demo includes a snapshot of the simulated factory.
 
 ```bash
-git clone --branch feat/energytrace-decision-workbench --single-branch https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
+git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
 cd energytrace-demo
 python -m pip install -e ".[extensions]"
 python -m apps.platform --demo
 ```
 
-Open the [local workbench](http://127.0.0.1:8020/decisions) and choose **表面处理车间 · 2025-11**. The interface is in Chinese. The [English walkthrough](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
+Open the [local workbench](http://127.0.0.1:8020/decisions) and choose **表面处理车间 · 2025-11**. The interface is in Chinese. The [English walkthrough](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
 
 ## What's in the online report?
 
@@ -55,10 +55,10 @@ I started with Python scripts to clean meter records, a MySQL star schema and 29
 | Follow the data | Start here |
 |---|---|
 | From a raw reading to a reported figure | [Clean](src/clean_data.py) → [Load](src/import_mysql.py) → [Run SQL](sql/) → [Check definitions](governance/) |
-| From a date range and workshop to a report | [Analysis context](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/analysis_context.py) → [Read, assemble and render](https://github.com/YZC0219/industrial_energy_analysis/tree/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/apps/report) |
-| From an alert to a follow-up | [Application](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/apps/platform.py) → [Energy analysis](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/decision_analysis.py) → [Tasks and reviews](https://github.com/YZC0219/industrial_energy_analysis/blob/52eb2a1a12ecad3324eb29f616a0191d2fbaae31/domain/energy/remediation.py) |
+| From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
+| From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
-The last two rows point to the workbench branch. The report and API still run through `src/make_report.py` and `src.api:app`.
+The report and API still run through `src/make_report.py` and `src.api:app`.
 
 ## A separate experiment with 1.057 GB of public data
 

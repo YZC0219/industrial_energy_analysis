@@ -1,8 +1,6 @@
 """Guard the isolated execution boundary for production lakehouse SQL."""
 
-import json
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
@@ -10,7 +8,6 @@ from tools.check_isolated_lakehouse_replay import isolated_sql, validate_databas
 
 
 DB = "energy_contract_probe_20260927"
-REPORT = Path(__file__).resolve().parents[1] / "output" / "isolated_lakehouse_replay_20260927.json"
 
 
 def test_probe_database_must_be_new_narrowly_named_namespace():
@@ -45,8 +42,8 @@ def test_sql_refuses_unmapped_table_locations(sql):
         isolated_sql(sql, DB)
 
 
-def test_committed_four_phase_replay_evidence():
-    report = json.loads(REPORT.read_text(encoding="utf-8"))
+def test_committed_four_phase_replay_evidence(contract_record):
+    report = contract_record("isolated_lakehouse_replay", "warehouse/isolated_lakehouse_replay_20260927.json")
     assert report["success"] is True
     assert report["database"] == DB
     assert report["location"].endswith(f"/warehouse/{DB}")

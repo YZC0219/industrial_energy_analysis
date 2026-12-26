@@ -4,9 +4,8 @@ conftest.py — 测试共用夹具
 
 两条设计原则:
 
-1. **测试不得污染被测产物**。管道脚本把结果写到固定的 data/ 与 output/ 路径
-   (没有可配置的输出目录), 所以任何会重跑管道的测试都必须先把这两个目录
-   整体备份、跑完再还原。`preserve_outputs` 夹具做的就是这件事。
+1. **测试不得污染被测产物**。离线清洗在临时目录执行。
+   在仓库内跑完整管道时，要先备份 data/ 与 output/ 并在结束后还原。
 
 2. **需要 MySQL 的测试默认跳过**。本项目的净化/分析逻辑大多可以离线验证,
    真正依赖数据库的只有装载一致性与 SQL 结果回归。把后者标记为 `db`,
@@ -16,9 +15,12 @@ conftest.py — 测试共用夹具
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -45,6 +47,49 @@ DB_PARAMS = {
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "db: 需要 MySQL 的测试")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--phase1-archive", action="store_true",
+                     help="在离线用例之外，追加阶段一历史记录复核，缺文件时报错")
+
+
+def pytest_generate_tests(metafunc):
+    if "phase1_archive" in metafunc.fixturenames and metafunc.config.getoption("--phase1-archive"):
+        metafunc.parametrize("phase1_archive", [None, Path(BASE_DIR) / "evidence" / "phase1"],
+                             ids=["offline", "archive"], scope="session")
+
+
+@pytest.fixture(scope="session")
+def phase1_archive():
+    """Default to offline inputs without inspecting the runtime directory."""
+    return None
+
+
+@pytest.fixture
+def contract_record(phase1_archive):
+    """Small reviewed test vectors by default. No fallback during archive verification."""
+    def read(sample, archive_path):
+        path = (phase1_archive / archive_path if phase1_archive is not None
+                else Path(__file__).parent / "fixtures" / "contracts" / f"{sample}.json")
+        raw = path.read_text(encoding="utf-8")
+        if path.suffix == ".jsonl":
+            return [json.loads(line) for line in raw.splitlines()]
+        return json.loads(raw)
+
+    return read
+
+
+@pytest.fixture(scope="session")
+def clean_artifacts(tmp_path_factory):
+    """Run the actual CLI once, independently of any previous workspace run."""
+    project = tmp_path_factory.mktemp("clean")
+    for name in ("src/clean_data.py", "data/raw_energy_data.csv"):
+        target = project / name
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(Path(BASE_DIR) / name, target)
+    subprocess.run([sys.executable, "src/clean_data.py"], cwd=project, check=True)
+    return project / "output"
 
 
 def _db_reachable() -> bool:

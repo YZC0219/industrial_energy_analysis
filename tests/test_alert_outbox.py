@@ -1,6 +1,4 @@
 import pytest
-import json
-from pathlib import Path
 from types import SimpleNamespace
 from streaming.alert_outbox import Outbox, work_one
 from urllib.error import HTTPError
@@ -68,10 +66,26 @@ def test_redis_auth_failure_goes_dead(tmp_path, monkeypatch):
 
 def test_kafka_evidence_rejects_stale_and_incomplete_reports():
     from tools.summarize_extension_runtime import validate_kafka_outbox
-    report = json.loads((Path(__file__).resolve().parents[1] / "output/extensions/kafka_outbox_runtime.json").read_text(encoding="utf-8"))
-    sources, alerts_hash = report["source_hashes"], report["source_alerts_sha256"]
+    # A validator unit test must not require a deployment or trust the report
+    # under test to supply its own expected fingerprints.
+    sources, alerts_hash = {"code": "expected-code"}, "expected-alerts"
+    report = {
+        "success": True, "source_hashes": {"code": "expected-code"},
+        "source_alerts_sha256": "expected-alerts", "records_published": 22,
+        "unique_durable_alerts": 20, "webhook_unique_received": 20,
+        "offset_before_restart": None, "offset_after_replay": 21, "poison_offset": 21,
+        "final_states": {"sent": 20}, "crash_after_persist_before_commit_recovered": True,
+        "duplicate_replay_deduplicated": True, "poison_restarts_blocked_without_commit": True,
+        "all_flink_alert_payloads_match": True,
+    }
     validate_kafka_outbox(report, sources, alerts_hash)
+    for missing in report:
+        incomplete = {key: value for key, value in report.items() if key != missing}
+        with pytest.raises(ValueError, match="Kafka outbox"):
+            validate_kafka_outbox(incomplete, sources, alerts_hash)
     for key, value in (("webhook_unique_received", 19), ("offset_after_replay", 22),
+                       ("success", "false"), ("source_hashes", {"code": "stale"}),
+                       ("offset_before_restart", 0), ("final_states", {"sent": 19, "pending": 1}),
                        ("crash_after_persist_before_commit_recovered", False), ("source_alerts_sha256", "stale")):
         with pytest.raises(ValueError):
             validate_kafka_outbox({**report, key: value}, sources, alerts_hash)

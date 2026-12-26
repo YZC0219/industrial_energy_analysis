@@ -218,8 +218,28 @@ def dashboard(now=None):
             'report': report, 'notices': notices[:10]}
 
 
+def last_collected_at():
+    path = output_dir() / 'pipeline_status.json'
+    item = read_json(path)
+    return moment(item.get('checked_at')) if item else None
+
+
+_last_pull_attempt = None
+
+
 @router.get('/api/v1/pipeline', tags=['运行状态'])
-def pipeline_status():
+def pipeline_status(refresh: bool = False):
+    # refresh=1 pulls from the scheduler when the saved snapshot is older than
+    # the collector interval, so one server works without a collector thread.
+    # A failed pull backs off for a full interval instead of retrying every poll.
+    global _last_pull_attempt
+    collected = last_collected_at()
+    now = datetime.now(timezone.utc)
+    stale = collected is None or (now - collected).total_seconds() >= 60
+    if refresh and stale and (_last_pull_attempt is None or (now - _last_pull_attempt).total_seconds() >= 60):
+        _last_pull_attempt = now
+        from tools.collect_pipeline_status import collect
+        collect(persist=False)
     return dashboard()
 
 
