@@ -39,7 +39,7 @@ Windows 本机可使用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
    ```
 
    `%` 用于本地 Compose 容器之间的动态地址；如有固定网络地址范围，可以进一步收紧。
-4. 复制 [`cdc/connect-secrets.example.properties`](../cdc/connect-secrets.example.properties)
+4. 复制 [`cdc/connect-secrets.example.properties`](../pipelines/cdc/connect-secrets.example.properties)
    到 `cdc/secrets/connect-secrets.properties` 并填入同一口令。真实文件被
    `cdc/secrets/.gitignore` 忽略，只读挂载到容器。Kafka Connect 的 REST 请求和
    配置主题只保存 `${file:/opt/connect-secrets.properties:db-password}` 引用，
@@ -145,9 +145,9 @@ DWD、DWS、ADS 的硬删除传播。上述探针的通过结果只覆盖所列�
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
-| 真实 INSERT → 物理 DELETE → Kafka tombstone | PASS；源表 0 行，SQLite 投影 1 → 0，完整重放后 0 | [源端报告](../evidence/phase1/cdc/mysql_cdc_probe_20260930193749.json) |
-| 重启连接器后再次执行真实删除，并重放重启前删除的记录 | PASS；connector/task RUNNING，新旧探针删除后及完整重放后均 0 | [重启后报告](../evidence/phase1/cdc/mysql_cdc_probe_restart_20260930193749.json) |
-| 将捕获的真实 CDC 行镜像写入独立 Hive ODS/DWD/DWS | PASS；有效行数 1 → 0 → 0，DWD 保留删除标记 | [Hive 报告](../evidence/phase1/cdc/mysql_cdc_hive_projection_20260930193749.json) |
+| 真实 INSERT → 物理 DELETE → Kafka tombstone | PASS；源表 0 行，SQLite 投影 1 → 0，完整重放后 0 | [源端报告](../experiments/evidence/phase1/cdc/mysql_cdc_probe_20260930193749.json) |
+| 重启连接器后再次执行真实删除，并重放重启前删除的记录 | PASS；connector/task RUNNING，新旧探针删除后及完整重放后均 0 | [重启后报告](../experiments/evidence/phase1/cdc/mysql_cdc_probe_restart_20260930193749.json) |
+| 将捕获的真实 CDC 行镜像写入独立 Hive ODS/DWD/DWS | PASS；有效行数 1 → 0 → 0，DWD 保留删除标记 | [Hive 报告](../experiments/evidence/phase1/cdc/mysql_cdc_hive_projection_20260930193749.json) |
 
 Hive 校验使用 `tools/verify_cdc_hive_projection.py`，读取源端报告里的真实
 行镜像、Kafka 分区/offset 和 binlog 位点，按单分区 Kafka offset 判定最新版本。

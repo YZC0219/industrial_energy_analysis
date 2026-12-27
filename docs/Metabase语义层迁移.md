@@ -29,6 +29,6 @@ python -m tools.migrate_metabase_semantics --restore D:\industrial_energy_analys
 - 浏览器普通用户筛选 W04 / 2025 年 1 月，两图可见，费用 ¥375,635.34，下钻 93 行。
 - 新编译器测试验证拒绝其他数据源、原始字段、平均值和多阶段查询，并保持输入、维度和过滤条件。
 
-证据：[迁移运行报告](../output/extensions/metabase_semantic_runtime.json)、[浏览器报告](../output/extensions/metabase_semantic_4bec720a7d3c/browser.json)。截图、备份及方案保留本地 D 盘，未加入版本控制。
+证据：[迁移运行报告](../experiments/legacy_outputs/extensions/metabase_semantic_runtime.json)、[浏览器报告](../experiments/legacy_outputs/extensions/metabase_semantic_4bec720a7d3c/browser.json)。截图、备份及方案保留本地 D 盘，未加入版本控制。
 
 此模块是在生成/迁移时读取语义注册表，Metabase 运行时仍执行保存的查询构建器表达式；修改 YAML 后需要重新核验、生成和应用，不能声称 Metabase 每次查询会调用 FastAPI。默认核验生成待应用方案，不能代替确认当前卡片已受管。现有前端的全部衍生公式及更多 BI 指标仍待逐项迁移。

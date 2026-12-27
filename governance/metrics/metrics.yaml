@@ -1,7 +1,7 @@
 version: 2
 schema_version: '3.0'
 metric_registry_version: 3.0.0
-source_of_truth: sql/analysis.sql; pinned SQL blocks and typed table contracts; no
+source_of_truth: infrastructure/mysql/analysis.sql; pinned SQL blocks and typed table contracts; no
   averaging or summing derived analytical results
 metrics:
 - id: total_energy_tce
@@ -866,7 +866,7 @@ queries:
   name: 能源消费总览
   description: 分析期内全厂综合能耗、费用、碳排放总量与日均水平
   artifact: Q01_能源消费总览.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q01_能源消费总览'
   sql_sha256: 818cf4ca189be8a2854189fa91cf330517b427312ff35a38815cfbcda8dd1940
   columns:
@@ -916,7 +916,7 @@ queries:
   name: 剔除公用工程后的能耗总览
   description: 动力站(公用工程)产出的蒸汽被其他车间二次消费, 全厂口径会重复计算,
   artifact: Q02_剔除公用工程后的能耗总览.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q02_剔除公用工程后的能耗总览'
   sql_sha256: 748dbfa6d8d9b129c2f4cb3d262f7fceb50a68712b6869cb6c3c40e4753d558e
   columns:
@@ -941,7 +941,7 @@ queries:
   name: 各车间综合能耗排名
   description: 折标煤口径的车间能耗排名, 含占比与费用强度
   artifact: Q03_各车间综合能耗排名.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q03_各车间综合能耗排名'
   sql_sha256: 2f73080b4cc614f6e6332c2db3d3d488b90a6ecad2a77ee7a42384addf1a7bbd
   columns:
@@ -996,7 +996,7 @@ queries:
   name: 能源结构_折标煤与费用双口径
   description: 各能源品种的实物量、折标煤占比、费用占比、碳排放
   artifact: Q04_能源结构_折标煤与费用双口径.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q04_能源结构_折标煤与费用双口径'
   sql_sha256: 9dcfe0fc6658de3d17357f8197717126b3eba68930bbd711e08438159e4421f8
   columns:
@@ -1056,7 +1056,7 @@ queries:
   name: 月度能耗趋势与环比
   description: 逐月综合能耗、费用, 并用窗口函数计算环比(MoM)
   artifact: Q05_月度能耗趋势与环比.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q05_月度能耗趋势与环比'
   sql_sha256: 06a05b2056938094003a6407b514541438b750c644d08fc7686513eb44a3e8f7
   columns:
@@ -1096,7 +1096,7 @@ queries:
   name: 各车间能耗同比
   description: 对比期相对基准期的车间综合能耗变化
   artifact: Q06_各车间能耗同比.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q06_各车间能耗同比'
   sql_sha256: 196b25d20071dcd8d288c14e43b8e48ae441e27852fdbc405ad421e98b66c326
   columns:
@@ -1131,7 +1131,7 @@ queries:
   name: 各车间单位产品能耗月度趋势
   description: 单位产品综合能耗(kgce/单位产量), 口径为剔除公用工程后的生产车间
   artifact: Q07_各车间单位产品能耗月度趋势.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q07_各车间单位产品能耗月度趋势'
   sql_sha256: 012e8a95b2359c826cdde9b386f6c0e8a7e677f08de21911fe340462d358b984
   columns:
@@ -1171,7 +1171,7 @@ queries:
   name: 单位产品能耗同比_节能改造效果
   description: 各期按车间取月单耗的算术平均值。边界月先截取当期日记录，再计算月单耗。
   artifact: Q08_单位产品能耗同比_节能改造效果.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q08_单位产品能耗同比_节能改造效果'
   sql_sha256: 428d4e236e02fa3b7c32d69fbce6ae36e0fa81e79ccf4e7a6a15f4dc9e966b09
   columns:
@@ -1201,7 +1201,7 @@ queries:
   name: 能源费用帕累托分析
   description: 车间能源费用降序累计占比, 识别关键少数(通常前 3 个车间占 70%+)
   artifact: Q09_能源费用帕累托分析.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q09_能源费用帕累托分析'
   sql_sha256: 403d967f671ab82c58be1ddd74af64d4bda6bfe7fbb71f96dc7e5d48432bfaf9
   columns:
@@ -1231,7 +1231,7 @@ queries:
   name: 各车间能耗结构
   description: '交叉表: 每个车间各能源品种的折标煤消耗, 定位各车间的用能特征'
   artifact: Q10_各车间能耗结构.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q10_各车间能耗结构'
   sql_sha256: f98124287219418ce8b061897ee43bd7eacae4be2aec0db77fd25567703b64f1
   columns:
@@ -1281,7 +1281,7 @@ queries:
   name: 气温与能耗的关系_分档
   description: 仅取连续型车间(全年不停产), 排除停产日对气温信号的干扰。
   artifact: Q11_气温与能耗的关系_分档.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q11_气温与能耗的关系_分档'
   sql_sha256: 7cef47c91eed9e14f85922af14e3fecdd278eb5924eadeb0c874c3c6db539a8b
   columns:
@@ -1321,7 +1321,7 @@ queries:
   name: 气温与各能源相关系数
   description: 手算 Pearson 相关系数(MySQL 无 CORR 函数), 同样限定连续型车间。
   artifact: Q12_气温与各能源相关系数.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q12_气温与各能源相关系数'
   sql_sha256: 1194a0dcfa050bad5bd3c64c196f451f931a259a4fa828e1069b4afebc75e1e9
   columns:
@@ -1351,7 +1351,7 @@ queries:
   name: 停产日待机损耗分析
   description: 非生产日仍发生的能耗即待机损耗, 是节能挖潜的重点
   artifact: Q13_停产日待机损耗分析.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q13_停产日待机损耗分析'
   sql_sha256: a02134f3e3f3ff38de38c58057b2cc20c8f17423dc1fc4883c39dbe4de83511d
   columns:
@@ -1396,7 +1396,7 @@ queries:
   name: 工作日与周末节假日能耗对比
   description: 对比不同日型的日均能耗与日均费用
   artifact: Q14_工作日与周末节假日能耗对比.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q14_工作日与周末节假日能耗对比'
   sql_sha256: eea985bfb24f34830da6304995b144473e40eb89fc98b14560cab813af562711
   columns:
@@ -1431,7 +1431,7 @@ queries:
   name: 各节假日能耗水平
   description: 按 年份+节日 统计停工期能耗, 识别长假期间的能源浪费
   artifact: Q15_各节假日能耗水平.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q15_各节假日能耗水平'
   sql_sha256: 9b17898e45b828297f88fd46c0077b19b33eb904c58903b41852fd983d900f9d
   columns:
@@ -1471,7 +1471,7 @@ queries:
   name: 单耗异常日检测_2sigma
   description: 单位产品能耗超过车间自身 均值+2倍标准差 的日期, 用于能效诊断
   artifact: Q16_单耗异常日检测_2sigma.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q16_单耗异常日检测_2sigma'
   sql_sha256: 6764028586061cc7a2914c935eb8791f82c67a56e81c952b2d9a557e70fdc6ed
   columns:
@@ -1516,7 +1516,7 @@ queries:
   name: 能耗连续三日上涨
   description: 窗口函数识别连续 3 天能耗递增的车间, 及时发现跑冒滴漏与设备劣化
   artifact: Q17_能耗连续三日上涨.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q17_能耗连续三日上涨'
   sql_sha256: 13dc08820370e44e54483cfabbe1e5d412d0d6c4511bf5a498a0b55b7372f05f
   columns:
@@ -1556,7 +1556,7 @@ queries:
   name: 全厂能耗7日移动平均
   description: 平滑日波动, 观察能耗趋势与波动区间
   artifact: Q18_全厂能耗7日移动平均.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q18_全厂能耗7日移动平均'
   sql_sha256: bacba64d63f9649d9cde3833d11c855ef41d78a127fe893f98ab6df9bc8c47cd
   columns:
@@ -1586,7 +1586,7 @@ queries:
   name: 能源采购单价月度波动
   description: 实际结算均价 vs 主数据参考价, 监控采购价偏离与成本风险
   artifact: Q19_能源采购单价月度波动.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q19_能源采购单价月度波动'
   sql_sha256: 09672b4a2c60c6af823e3599a0c1186fea6e4d813bcaa40a794d5eb3b22a11d5
   columns:
@@ -1631,7 +1631,7 @@ queries:
   name: 电耗强度月度趋势
   description: 单位产量电耗(kWh/单位), 电力是最主要的二次能源成本项
   artifact: Q20_电耗强度月度趋势.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q20_电耗强度月度趋势'
   sql_sha256: 3de6c3fe490a13a62440f028a045620ff45ff9aed75cf503e0b5b4303e45743d
   columns:
@@ -1661,7 +1661,7 @@ queries:
   name: 碳排放强度
   description: 月度碳排放总量与单位标煤碳排强度, 反映能源结构清洁化程度
   artifact: Q21_碳排放强度.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q21_碳排放强度'
   sql_sha256: 6ec5dd280ce02428555e46166c996f1830daa9cdbe5ae56a33c80a64d48c9645
   columns:
@@ -1691,7 +1691,7 @@ queries:
   name: 能耗突增预警_环比超25pct
   description: 月度环比增幅超 25% 的车间, 作为能效异常的第一道告警
   artifact: Q22_能耗突增预警_环比超25pct.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q22_能耗突增预警_环比超25pct'
   sql_sha256: 79663357db32255d532903770d3ae7d589dabdca5fd8f8f6ce99be07bbf06084
   columns:
@@ -1726,7 +1726,7 @@ queries:
   name: 能耗最高的车间日TOP20
   description: 绝对能耗最高的车间-日, 用于峰值负荷与容量费管理
   artifact: Q23_能耗最高的车间日TOP20.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q23_能耗最高的车间日TOP20'
   sql_sha256: a2184ba21dcb2f4aa6ec5f53fcad9db53f64c46d208fee0af4223ebadf4e26ad
   columns:
@@ -1766,7 +1766,7 @@ queries:
   name: 产量基线单耗期望值
   description: 【#10 考虑产量的能耗基线】按 产量 + 季节 拟合该车间的"期望单耗", 再拿
   artifact: Q25_产量基线单耗期望值.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q25_产量基线单耗期望值'
   sql_sha256: 51aa80839b88a1975eac1d31469d10b689666c5ea0fd6f7389931a2ae1ad70e9
   columns:
@@ -1836,7 +1836,7 @@ queries:
   name: 三种检测方法对比
   description: 【#12 算法对比实验】固定 2σ 阈值法 / 产量基线残差法 / CUSUM 累积和法
   artifact: Q26_三种检测方法对比.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q26_三种检测方法对比'
   sql_sha256: 0ff64c18ef2d7c4664702e6c49e9338a39b104f251d8133663ca8999b139b931
   columns:
@@ -1966,7 +1966,7 @@ queries:
   name: 单耗CUSUM累积和序列
   description: 【#11 CUSUM 累积和控制图】每个车间的 S⁺/S⁻ 逐日轨迹, 供报告画累积和控制图。
   artifact: Q27_单耗CUSUM累积和序列.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q27_单耗CUSUM累积和序列'
   sql_sha256: e72d9969b04a5cac302b42789ac05db182b550385ce235323037aceebf132ac3
   columns:
@@ -2031,7 +2031,7 @@ queries:
   name: 各车间日度能耗与产量
   description: 【#14 动态筛选的数据底座】把 车间 × 日 一行的"能耗 × 费用 × 碳排 × 产量 ×
   artifact: Q28_各车间日度能耗与产量.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q28_各车间日度能耗与产量'
   sql_sha256: eefe55f4c22c6139f722a5320db31f5eae592aa8c13cff604aeb9cb491e3c0a3
   columns:
@@ -2096,7 +2096,7 @@ queries:
   name: 各车间日度能耗结构
   description: 【#14 动态筛选的数据底座, 结构用】日 × 车间 × 能源 的"实物量 × 折标煤 ×
   artifact: Q29_各车间日度能耗结构.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q29_各车间日度能耗结构'
   sql_sha256: c806a306f2d9e708f491200c540f747ea6f6d38ef19a7334fd876e0ff83379e0
   columns:
@@ -2141,7 +2141,7 @@ queries:
   name: 单耗每日序列与2sigma带
   description: 每个车间的每日单位产品能耗, 附该车间自身的均值与标准差, 供报告画
   artifact: Q24_单耗每日序列与2sigma带.csv
-  logic_source: sql/analysis.sql
+  logic_source: infrastructure/mysql/analysis.sql
   logic_marker: '@@name Q24_单耗每日序列与2sigma带'
   sql_sha256: 9d6d3bd9ebfce290f606260d3bfe48503b27e392a482442c1969056f1a5d8378
   columns:

@@ -402,3 +402,13 @@ class TestMeasuredBaselineNumbers:
             f"字典残留了与基线不符的全厂总量: {sorted(stale)} "
             f"(基线是 {sorted(allowed)} 即 {tce})"
         )
+
+
+def test_metric_catalog_points_to_active_sql():
+    from governance.semantic.catalog import catalog
+
+    schema = catalog()
+    sql = "infrastructure/mysql/analysis.sql"
+    assert os.path.isfile(os.path.join(BASE_DIR, sql))
+    assert schema["source_of_truth"].startswith(sql)
+    assert {q["logic_source"] for q in schema["queries"]} == {sql}

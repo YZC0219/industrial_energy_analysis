@@ -1,18 +1,18 @@
 # PR-11 历史产物管理
 
 从 Gate C 的 `a32fbe9` 开始核对。[原始盘点表](phase1-output.csv)保留盘点当时的状态。
-[迁移清单](../evidence/phase1/manifest.csv)只登记在盘的 101 项，列出原路径、类别、目标路径、字节数和 SHA-256。
+[迁移清单](../experiments/evidence/phase1/manifest.csv)只登记在盘的 101 项，列出原路径、类别、目标路径、字节数和 SHA-256。
 
 | 类别 | 数量 | 位置与用途 |
 | --- | ---: | --- |
 | 测试样本 | 2 | [Kafka 消息](../tests/fixtures/)保留原始字节，用于有界导出和流批对账 |
-| 验收证据 | 88 | [仓库归档](../evidence/phase1/)按 CDC 50、数仓 16、流处理 10、BI 10、模型与归因 2 分组 |
+| 验收证据 | 88 | [仓库归档](../experiments/evidence/phase1)按 CDC 50、数仓 16、流处理 10、BI 10、模型与归因 2 分组 |
 | 受控归档 | 11 | 9 个压缩包和 2 份日志在仓库外，清单的 `files/` 相对于受控目录 |
 | 工作树缺失，暂缓处理 | 90 | Git 路径和内容保持原状，含测试样本 5、演示数据 20、验收证据 62、临时产物 3 |
 
 ## 测试与复核
 
-在项目根目录执行。普通离线测试可在完全没有 `output/` 和 `evidence/` 的副本中运行。
+在项目根目录执行。普通离线测试可在完全没有 `output/` 和 `experiments/evidence/` 的副本中运行。
 
 ```bash
 python -m pytest -q

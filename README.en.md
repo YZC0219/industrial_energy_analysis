@@ -7,7 +7,19 @@
   <a href="README.md"><strong>中文版</strong></a>
 </p>
 
-**EnergyTrace** is an industrial energy decision support platform. Compare forecasts with grid imports at three real sites, find the hours that changed most and check individual meters. The simulated factory lets you try load shifting, assign an action and review its outcome.
+**EnergyTrace** is an industrial energy decision support platform. When a plant buys less power than expected, which hours changed? Did equipment draw less power, or did solar generation increase? Compare the forecast with grid imports and individual meters. Use the simulated plant to estimate load shifting costs, assign a task and review the outcome.
+
+## Explore a dataset
+
+| Dataset | What to look for |
+|---|---|
+| [Simulated plant P01](https://yzc0219.github.io/industrial_energy_analysis/) | Separate output changes from energy intensity. Run a corrective action and its review locally. |
+| [German industrial meters](https://yzc0219.github.io/industrial_energy_analysis/plants/OPSD_DE.html) · [Weekly selection](https://yzc0219.github.io/industrial_energy_analysis/plants/OPSD_DE-auto.html) | The four-week median flags 107 site-days. Weekly model selection flags 98 on the same data. Inspect [hourly meter evidence in English](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en). |
+| [Korean steel mill](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_STEEL_KR.html) | Compare electricity use, peak load and weather across 96 readings per day. |
+| [Irish manufacturing plant](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_FACTORY_25.html) | Use four workshop groups and 43 meters to distinguish zero demand from missing readings. |
+| [European steam study](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_HYBRID_24.html) | Estimate electric boiler costs from the study's hourly steam demand and electricity prices. The demand series is a model input. |
+
+Switch datasets at the top right of any report. These reports are in Chinese. Costs use reference prices. [Sources, sampling rules and reproduction steps](data/real_diagnostics/README.md)
 
 ## Imports fell 1,514.810 kWh short of the forecast. Where would you look first?
 
@@ -49,16 +61,22 @@ Here are three things to try after opening this alert.
 
 ## Try the workbench
 
-Use Python 3.12 or 3.13. The repository includes a simulated factory and hourly data from three grid meters and 24 auxiliary meters. The demo runs without MySQL or separate data downloads.
+Use Python 3.12 or 3.13. The included snapshots let you run the demo without MySQL or downloading the raw datasets.
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
 cd energytrace-demo
 python -m pip install -e ".[extensions]"
-python -m apps.platform --demo
+python -m apps.platform --demo --open
 ```
 
-Open [Real sites in English](http://127.0.0.1:8020/decisions?source=opsd&lang=en). Use the header to switch between public meters and the local demo. Windows users can also run [start_decisions.cmd](start_decisions.cmd) after installing dependencies.
+On Windows, you can also run [start_decisions.cmd](start_decisions.cmd) after installing dependencies. One process serves all three entry points.
+
+- [Decision workspace](http://127.0.0.1:8020/decisions) for simulated actions and [German meter replay in English](http://127.0.0.1:8020/decisions?source=opsd&lang=en).
+- [Plant workspace](http://127.0.0.1:8020/opsd/) for plant selection, anomaly evidence, reports and dashboards.
+- [Application directory](http://127.0.0.1:8020/applications) for the pipeline monitor, data explorer, [v1 API](http://127.0.0.1:8020/docs) and [decision API](http://127.0.0.1:8020/decisions/docs).
+
+If port `8020` is busy, add `--port 8021` and use that port in the links above.
 
 For the [simulated factory](http://127.0.0.1:8020/decisions), choose **表面处理车间 · 2025-11**. The simulated factory interface is in Chinese. The [English walkthrough](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
 
@@ -78,14 +96,16 @@ Across four workshops, standby energy cost about **CNY 793,900** over 58 idle da
 
 I started with Python scripts to clean meter records, a MySQL star schema and 29 SQL analyses. The first report told me how much energy each workshop used and what it cost. I built the workbench to answer the next question. What should I check when a number looks wrong?
 
+The [application](apps/) runs as one Python process. [Pipelines](pipelines/) prepare readings, [domain modules](domain/) handle meters and corrective actions, and [governance](governance/) keeps metric definitions consistent. [Forecasting, attribution and scheduling](intelligence/) and [database and deployment files](infrastructure/) live in separate folders. Legacy commands use these same implementations.
+
 | Follow the data | Start here |
 |---|---|
-| From a raw reading to a reported figure | [Clean](src/clean_data.py) → [Load](src/import_mysql.py) → [Run SQL](sql/) → [Check definitions](governance/) |
+| From a raw reading to a reported figure | [Clean](pipelines/cleaning/clean_data.py) → [Load](pipelines/warehouse/import_mysql.py) → [Run SQL](infrastructure/mysql) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
-| From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/decision_ui/electricity.js) |
+| From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/web/decision_ui/electricity.js) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
-The report and API still run through `src/make_report.py` and `src.api:app`.
+The original `python src/make_report.py` and `src.api:app` entry points still work. Add functionality under [apps/report](apps/report/) or [API routes](apps/api/routers/).
 
 ## A separate experiment with 1.057 GB of public data
 
@@ -93,7 +113,7 @@ This broader benchmark includes more points than the three grid meters and 24 au
 
 The minute-level meter file went from **850.7 MB** of CSV to **100.89 MB** of Parquet, an **8.43×** compression ratio. The 24 meters yielded 55,371,192 observations, including 35,504,339 nulls. The job flagged 3 readings as `EXTREME_SPIKE` and found 35 daily outliers using the 2σ rule.
 
-[Reproduce the benchmark](bigdata_benchmark/README.md) · [Run log](bigdata_benchmark/output/bigdata_run_report.json) · [HTML report file](bigdata_benchmark/output/bigdata_report.html)
+[Reproduce the benchmark](experiments/bigdata_benchmark/README.md) · [Run log](experiments/bigdata_benchmark/output/bigdata_run_report.json) · [HTML report file](experiments/bigdata_benchmark/output/bigdata_report.html)
 
 ## Two bugs I learned from
 
@@ -105,14 +125,14 @@ The minute-level meter file went from **850.7 MB** of CSV to **100.89 MB** of Pa
 
 ## Build the report
 
-Use the `main` branch, Python 3.12 and MySQL 8.0+. [Configure the connection](docs/项目完整说明.md) using `MYSQL_USER` and `MYSQL_PWD`. Start with an empty practice database. The first run below rebuilds tables. For later incremental loads, use `python src/import_mysql.py`.
+Use the `main` branch, Python 3.12 and MySQL 8.0+. [Configure the connection](docs/项目完整说明.md) using `MYSQL_USER` and `MYSQL_PWD`. Start with an empty practice database. The first run below rebuilds tables. For later incremental loads, use `python -m pipelines.warehouse.import_mysql`.
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-extensions.txt
-python src/generate_data.py
-python src/clean_data.py
-python src/import_mysql.py --init --full --run-analysis
-python src/make_report.py
+python -m pip install -e ".[extensions]"
+python -m pipelines.ingestion.generate_data
+python -m pipelines.cleaning.clean_data
+python -m pipelines.warehouse.import_mysql --init --full --run-analysis
+python -m apps.report.cli
 ```
 
 Open `output/report.html` in your browser.
@@ -134,7 +154,7 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8010
 <details>
 <summary><strong>Airflow and regression tests</strong></summary>
 
-Run `docker compose up -d --build` and trigger `energy_pipeline` in [Airflow](http://localhost:8080). See the [Windows guide](docs/Windows_Docker_故障排查与答辩演示.md).
+Run `docker compose -f infrastructure/docker/docker-compose.yml up -d --build` and trigger `energy_pipeline` in [Airflow](http://localhost:8080). See the [Windows guide](docs/Windows_Docker_故障排查与答辩演示.md).
 
 ```bash
 python -m pytest -q
@@ -152,7 +172,7 @@ The default test suite skips MySQL tests. The project keeps snapshots of 29 quer
 
 The following guides are in Chinese.
 
-- [System design](docs/系统设计文档.md) · [SQL cleaning across engines](sql/declarative/README.md) · [Warehouse layers](docs/阶段一_分层数仓与分布式计算.md)
+- [System design](docs/系统设计文档.md) · [SQL cleaning across engines](infrastructure/mysql/declarative/README.md) · [Warehouse layers](docs/阶段一_分层数仓与分布式计算.md)
 - [Forecasting](docs/阶段二_预测与智能归因.md) · [Real-time data](docs/阶段三_数据质量与实时管道.md) · [Recovery and retries](docs/告警与整体验收复验_20261004.md)
 - [Reports and APIs](docs/语义层消费迁移_报告与API.md) · [Metabase](docs/Metabase语义层迁移.md) · [Delivery](docs/阶段四_服务化与可视化交付.md)
 - [Energy baselines](docs/阶段五_能效基线与节能情景.md) · [Scheduling](docs/工业数据生命周期_四方向扩展.md) · [Experiments and next steps](docs/项目交付与剩余事项.md)

@@ -33,10 +33,10 @@
 
 ## 产物与复现
 
-- [原入口生成的新报告](../output/extensions/report_entry_789de89e9be8/local/report.html)
-- [原命令与 Airflow 报告任务验收](../output/extensions/report_entry_789de89e9be8/verification.md)
-- [浏览器验收记录](../output/extensions/analysis_formulas_e66fde8f03e9/verification.md)
-- [情景区域截图](../output/extensions/analysis_formulas_e66fde8f03e9/scenarios.png)
+- 原入口生成的新报告（本地生成） `output/extensions/report_entry_789de89e9be8/local/report.html`
+- 原命令与 Airflow 报告任务验收（本地生成） `output/extensions/report_entry_789de89e9be8/verification.md`
+- 浏览器验收记录（本地生成） `output/extensions/analysis_formulas_e66fde8f03e9/verification.md`
+- 情景区域截图（本地生成） `output/extensions/analysis_formulas_e66fde8f03e9/scenarios.png`
 
 新产物均保存到 D 盘独立目录，未覆盖原报告。
 
