@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from apps.api.dependencies import ROOT, business_date, generated_at, number, output_dir, read_csv
 from apps.api.routers import (
     anomalies as anomaly_routes,
@@ -171,10 +171,12 @@ footer code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size
   </div>
 </section>
 
+__PLATFORM_SECTION__
+
 <div class="secondary">
   <a class="tile" href="/pipeline"><span class="tag">运行</span><h3>运行看板</h3><p>最近一次数据管道批次、各环节是否跟上、环境检查与启动延迟。</p></a>
   <a class="tile" href="/data-explorer"><span class="tag">数据</span><h3>数据探索</h3><p>导入 JSON / XML / CSV，自动识别字段并生成图表，可存回 MySQL。</p></a>
-  <a class="tile" href="/docs"><span class="tag">接口</span><h3>接口文档</h3><p>OpenAPI：语义层指标、异常、报告摘要与诊断接口。</p></a>
+  <a class="tile" href="/docs"><span class="tag">接口 v1</span><h3>基础接口文档</h3><p>查看指标、资产、工厂排名、报告摘要和诊断接口。</p></a>
 </div>
 
 <footer>
@@ -185,13 +187,28 @@ footer code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size
 """
 
 
+PLATFORM_SECTION_HTML = """
+<section class="primary" style="margin-top:14px" aria-labelledby="g-platform">
+  <div class="primary-head">
+    <h2 id="g-platform">决策与 v2.0 接口</h2>
+    <p>查看预警、试算移峰费用，再把处理结果记入任务。</p>
+  </div>
+  <div class="views">
+    <a class="view" href="/decisions"><b>智能决策工作台</b><span>异常处置闭环、节能情景推演、整改派单与 OPSD 逐周四模型回测。</span><small>05 / DECISIONS</small></a>
+    <a class="view" href="/decisions/docs"><b>决策接口文档 v2.0</b><span>查询预警、试算排程、跟踪整改任务和回放公开电表。</span><small>06 / API V2</small></a>
+  </div>
+</section>
+"""
+
+
 @app.get("/", include_in_schema=False)
-def index():
+def index(request: Request):
     from fastapi.responses import HTMLResponse
-    return HTMLResponse(entry_page(), headers={"Cache-Control": "no-store"})
+    port = str(request.url.port) if request.url.port else "8010"
+    return HTMLResponse(entry_page(port=port, platform_mode=False), headers={"Cache-Control": "no-store"})
 
 
-def entry_page():
+def entry_page(*, port: str = "8010", platform_mode: bool = False):
     from apps.api.routers.reports import report_html_path
     data_source = "MySQL" if mysql_enabled() else "分析快照 CSV"
     has_report = report_html_path() is not None
@@ -200,7 +217,8 @@ def entry_page():
             .replace("__REPORT_STATE__", "已生成" if has_report else "缺失")
             .replace("__REPORT_CLASS__", "ok" if has_report else "warn")
             .replace("__MODEL_STATE__", model_state)
-            .replace("__PORT__", "8010"))
+            .replace("__PORT__", port)
+            .replace("__PLATFORM_SECTION__", PLATFORM_SECTION_HTML if platform_mode else ""))
 
 
 @app.get("/data-explorer", include_in_schema=False)
