@@ -5,14 +5,14 @@ import argparse
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from apps.api.routers.decisions import router
 from apps.decisions import is_demo
 from src.api import app as legacy
-from src.api import index as application_directory
+from src.api import entry_page as application_entry_page
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "apps" / "decision_ui"
@@ -22,7 +22,13 @@ app = FastAPI(
     redoc_url=None, swagger_ui_oauth2_redirect_url=None,
 )
 app.include_router(router)
-app.add_api_route("/applications", application_directory, methods=["GET"], include_in_schema=False)
+
+
+@app.get("/applications", include_in_schema=False)
+def applications(request: Request):
+    port = str(request.url.port) if request.url.port else "8020"
+    return HTMLResponse(application_entry_page(port=port, platform_mode=True),
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/", include_in_schema=False)

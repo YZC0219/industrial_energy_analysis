@@ -571,7 +571,14 @@ td:first-child{color:var(--ink)}
   }));
   // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
   if (location.protocol !== 'file:') {
-    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => { link.hidden = false; });
+    const isLocalOrigin = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => {
+      if (isLocalOrigin && link.href.startsWith('http://127.0.0.1:8010/')) {
+        const suffix = link.getAttribute('href').slice('http://127.0.0.1:8010'.length);
+        link.setAttribute('href', location.origin + suffix);
+      }
+      link.hidden = false;
+    });
   }
   system.addEventListener('change', sync);
   sync();

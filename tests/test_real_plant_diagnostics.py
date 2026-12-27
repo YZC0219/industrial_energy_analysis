@@ -261,4 +261,8 @@ def test_demo_report_override_serves_report_without_touching_baseline(tmp_path, 
         ok = client.get("/report")
         assert ok.status_code == 200 and 'id="dashboard"' in ok.text
         assert client.get("/report?view=dash").status_code == 200
-        assert "已生成" in client.get("/applications").text
+        apps_html = client.get("/applications").text
+        assert "已生成" in apps_html
+        assert 'href="/decisions"' in apps_html
+        assert 'href="/decisions/docs"' in apps_html
+        assert 'href="/docs"' in apps_html
