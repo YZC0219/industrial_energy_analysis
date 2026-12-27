@@ -746,9 +746,12 @@ def get_real_bundle(plant_id: str, forecast: str = "baseline") -> dict[str, Any]
     raise KeyError(f"未知真实工厂：{plant_id}")
 
 
-def list_plants_summary(p01_count: int, forecast: str = "baseline") -> list[dict[str, Any]]:
+def list_plants_summary(p01_count: int | None, forecast: str = "baseline", *,
+                        allowed: set[str] | None = None) -> list[dict[str, Any]]:
     out = []
     for p in PLANT_DEFS:
+        if allowed is not None and p["plant_id"] not in allowed:
+            continue
         info = dict(p)
         if p["is_real"]:
             try:
@@ -759,6 +762,7 @@ def list_plants_summary(p01_count: int, forecast: str = "baseline") -> list[dict
             except (ValueError, OSError):
                 info.update(available=False, incident_count=None, workshop_count=None)
         else:
+            info["available"] = p01_count is not None
             info["incident_count"] = p01_count
             info["workshop_count"] = 8
         out.append(info)

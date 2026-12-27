@@ -2,10 +2,11 @@
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from apps import opsd
+from apps.api.auth import Principal, authorize_plant, get_current_principal, workspace_plant
 from apps.api.dependencies import ROOT
 from apps.report.industrial import SOURCES, report
 
@@ -35,8 +36,10 @@ def opsd_page(request: Request):
 
 
 @router.get("/opsd/{asset}")
-def opsd_asset(asset: str):
+def opsd_asset(asset: str, request: Request):
     if asset in ("industrial1.json", "industrial2.json", "industrial3.json"):
+        principal = get_current_principal(request)
+        authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
         try:
             return Response(opsd.site_json(Path(asset).stem), media_type="application/json", headers=NO_STORE)
         except (OSError, ValueError) as exc:
@@ -48,7 +51,9 @@ def opsd_asset(asset: str):
 
 
 @router.get("/real-report/{plant_id}")
-def real_report_page(plant_id: str, forecast: Literal["baseline", "auto"] = "baseline"):
+def real_report_page(plant_id: str, forecast: Literal["baseline", "auto"] = "baseline",
+                     principal: Principal = Depends(get_current_principal)):
+    authorize_plant(principal, workspace_plant(principal, plant_id))
     if plant_id not in SOURCES:
         raise HTTPException(404, "工业报告不存在")
     try:

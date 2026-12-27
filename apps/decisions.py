@@ -9,7 +9,8 @@ from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from apps.api.dependencies import ROOT, output_dir, read_csv
+from apps.api.dependencies import ROOT, output_dir, read_csv, resolve_request_context
+from domain.assets.models import DEFAULT_PLANT_ID
 from apps.decision_store import Ledger
 from apps.report.workshops import Workshops
 from domain.energy.decision_analysis import DAY, EvidenceGap, Series, event_period, explain, outlook, total, trailing
@@ -45,17 +46,17 @@ def case_key(event):
     return fingerprint([event["workshop_code"], event["event_date"], event["alert_type"]])
 
 
-def queue():
-    events, stamp = diagnostics.incidents()
+def queue(*, principal=None):
+    events, stamp = diagnostics.incidents(principal=principal)
     for event in events:
         event["case_key"] = case_key(event)
     return {"items": events, "generated_at": stamp, "demo": is_demo(), "today": today(),
             "backend": "mysql" if mysql_enabled() else "csv"}
 
 
-def _series(event: dict, *, match_name: bool) -> Series:
-    daily = read_csv("Q28_各车间日度能耗与产量.csv")
-    roster = Workshops(read_csv("Q03_各车间综合能耗排名.csv"), daily)
+def _series(event: dict, *, match_name: bool, context=None) -> Series:
+    daily = read_csv("Q28_各车间日度能耗与产量.csv", context=context)
+    roster = Workshops(read_csv("Q03_各车间综合能耗排名.csv", context=context), daily)
     code = event["workshop_code"]
     if not code or code not in roster.names:
         raise EvidenceGap("缺少有效的车间编码，暂停关联")
@@ -73,7 +74,7 @@ def _series(event: dict, *, match_name: bool) -> Series:
     units = {}
     filename = "Q07_各车间单位产品能耗月度趋势.csv"
     if mysql_enabled() or (output_dir() / filename).is_file():
-        for row in read_csv(filename):
+        for row in read_csv(filename, context=context):
             if code not in roster.aliases.get(row["车间"], ()):
                 continue
             if roster.resolve(row)["车间编码"] != code:
@@ -97,16 +98,16 @@ def _feedback(incident_id):
         return dict(row) if row else None
 
 
-def _monthly_source(event):
-    rows = [row for row in read_csv(event["evidence_source"])
+def _monthly_source(event, *, context=None):
+    rows = [row for row in read_csv(event["evidence_source"], context=context)
             if row["年月"] == event["event_date"][:7] and row["车间"] == event["workshop"]]
     if len(rows) != 1:
         raise EvidenceGap("月度证据已变化，请刷新后重新核对")
     return {k: rows[0].get(k) for k in ("上月能耗_tce", "当月能耗_tce")}
 
 
-def assessment(incident_id: str) -> dict:
-    events, _ = diagnostics.incidents()
+def assessment(incident_id: str, *, principal=None) -> dict:
+    events, _ = diagnostics.incidents(principal=principal)
     matches = [e for e in events if e["id"] == incident_id]
     if not matches:
         raise LookupError("当前批次中没有这条预警")
@@ -121,12 +122,13 @@ def assessment(incident_id: str) -> dict:
         "blockers": [], "demo": is_demo(),
     }
     try:
-        series = _series(event, match_name=True)
+        context = resolve_request_context(plant_id=DEFAULT_PLANT_ID, principal=principal)
+        series = _series(event, match_name=True, context=context)
         try:
             result["forecast"] = outlook(series, end)
         except EvidenceGap as exc:
             result["forecast_gap"] = str(exc)
-        source = _monthly_source(event) if event["period"] == "month" else {}
+        source = _monthly_source(event, context=context) if event["period"] == "month" else {}
         result["analysis"] = explain({**event, **source}, series)
         points = series.observations(trailing(end))
         total(points)
@@ -142,8 +144,8 @@ def assessment(incident_id: str) -> dict:
     return result
 
 
-def checked(incident_id: str, token: str):
-    snapshot = assessment(incident_id)
+def checked(incident_id: str, token: str, *, principal=None):
+    snapshot = assessment(incident_id, principal=principal)
     if snapshot["token"] != token:
         raise Conflict("预警证据已变化，请刷新后重新核对")
     if snapshot["blockers"]:
@@ -161,8 +163,8 @@ def scenario(snapshot, inputs):
     return {"outcome": outcome, "token": fingerprint([snapshot["token"], inputs, outcome])}
 
 
-def assign(incident_id: str, body: dict):
-    snapshot = checked(incident_id, body["token"])
+def assign(incident_id: str, body: dict, *, principal=None):
+    snapshot = checked(incident_id, body["token"], principal=principal)
     if body["due_date"] <= snapshot["cutoff"]:
         raise ValueError("计划完成日必须晚于预警期")
     plan = None
@@ -178,20 +180,21 @@ def assign(incident_id: str, body: dict):
     return ledger().create(snapshot["case_key"], data, body["actor"])
 
 
-def preview(task):
+def preview(task, *, principal=None):
     if task["status"] != "implemented":
         raise Conflict("请先记录实施情况")
     snapshot = task["snapshot"]
     feedback = _feedback(snapshot["incident"]["id"])
     if feedback and feedback["status"] == "false_positive":
         raise Conflict("诊断已改判为误报，暂停复核。请核对诊断反馈或取消任务。")
-    series = _series(snapshot["incident"], match_name=False)
+    context = resolve_request_context(plant_id=DEFAULT_PLANT_ID, principal=principal)
+    series = _series(snapshot["incident"], match_name=False, context=context)
     implemented = date.fromisoformat(task["events"][-1]["implemented_on"])
     review = verify(series, snapshot["baseline"], implemented, today())
     return {"review": review, "token": fingerprint([task["id"], task["revision"], feedback, review])}
 
 
-def record(task_id: str, body: dict):
+def record(task_id: str, body: dict, *, principal=None):
     store = ledger()
     task = store.get(task_id)
     op = body["operation"]
@@ -209,7 +212,7 @@ def record(task_id: str, body: dict):
     elif body.get("implemented_on"):
         raise ValueError("仅记录实施时可指定实施日")
     if op == "review":
-        result = preview(task)
+        result = preview(task, principal=principal)
         if result["token"] != body.get("review_token"):
             raise Conflict("请先查看最新的复核结果再确认")
         event["review"] = result["review"]

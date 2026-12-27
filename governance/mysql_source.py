@@ -20,18 +20,49 @@ def connect(dict_rows=False):
     return pymysql.connect(**options)
 
 
-def analytical_rows(entry, sql):
+from typing import Any
+
+
+def analytical_rows(entry, sql, params=()):
     conn = None
     try:
         conn = connect()
         with conn.cursor() as cursor:
             cursor.execute('START TRANSACTION READ ONLY')
-            cursor.execute(sql)
+            if params:
+                cursor.execute(sql, params)
+            else:
+                cursor.execute(sql)
             headers = [column[0] for column in cursor.description]
             if headers != [column['name'] for column in entry['columns']]:
                 raise ValueError('MySQL result schema differs from semantic definition')
             return [dict(zip(headers, ['' if value is None else str(value) for value in row]))
                     for row in cursor.fetchall()]
+    except pymysql.MySQLError as exc:
+        raise OSError('MySQL analytical source unavailable') from exc
+    finally:
+        if conn is not None:
+            conn.rollback()
+            conn.close()
+
+
+def query_rows(sql: str, params=()) -> list[dict[str, Any]]:
+    """Execute an allowlisted parameterized read-only SQL query and return row dicts."""
+    if not isinstance(sql, str) or not sql.strip():
+        raise ValueError('Read-only SQL statement must be a non-empty string')
+    conn = None
+    try:
+        conn = connect()
+        with conn.cursor() as cursor:
+            cursor.execute('START TRANSACTION READ ONLY')
+            if params:
+                cursor.execute(sql, params)
+            else:
+                cursor.execute(sql)
+            if not cursor.description:
+                return []
+            headers = [column[0] for column in cursor.description]
+            return [dict(zip(headers, row)) for row in cursor.fetchall()]
     except pymysql.MySQLError as exc:
         raise OSError('MySQL analytical source unavailable') from exc
     finally:

@@ -5,13 +5,27 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from apps.api.dependencies import ROOT, business_date, generated_at, number, output_dir, read_csv
-from apps.api.routers import anomalies as anomaly_routes, metrics as metric_routes, reports, semantic
+from apps.api.routers import (
+    anomalies as anomaly_routes,
+    assets as asset_routes,
+    metrics as metric_routes,
+    plants as plant_routes,
+    reports,
+    semantic,
+)
 
 # Preserve the existing Python handler imports alongside src.api:app.
 from apps.api.routers.anomalies import anomalies
 from apps.api.routers.metrics import metrics
+from apps.api.routers.plants import get_plant_ranking
 from apps.api.routers.reports import report_page, report_summary
-from apps.api.routers.semantic import get_semantic_catalog, get_semantic_metric, get_semantic_query
+from apps.api.routers.semantic import (
+    get_semantic_catalog,
+    get_semantic_definition,
+    get_semantic_definitions,
+    get_semantic_metric,
+    get_semantic_query,
+)
 
 app = FastAPI(
     title="Industrial Energy Analysis API",
@@ -202,3 +216,8 @@ app.include_router(reports.page_router)
 
 from src.document_store import router as document_router
 app.include_router(document_router)
+
+# Phase 2 routers appended after all 15 Phase 1 OpenAPI operations so legacy operationId order is preserved.
+app.include_router(semantic.definitions_router)
+app.include_router(asset_routes.router)
+app.include_router(plant_routes.router)

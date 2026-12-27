@@ -1,6 +1,11 @@
 """Analysis dates are calendar dates, inclusive at both ends."""
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
 from datetime import date
+from typing import Any
+
+from domain.assets.models import validate_identifier
 
 
 class UnsupportedScope(ValueError):
@@ -58,6 +63,18 @@ class Period:
                 self.check_date(value, f"{source} 的{key}", monthly=key == "年月")
 
 
+PERIOD_KEYS = ("baseline_period", "comparison_period", "analysis_period")
+ASSET_SCOPE_KEYS = (
+    "group_id",
+    "plant_id",
+    "workshop_id",
+    "line_id",
+    "equipment_id",
+    "meter_id",
+)
+_MANIFEST_ALLOWED_KEYS = frozenset((*PERIOD_KEYS, *ASSET_SCOPE_KEYS, "metric_codes"))
+
+
 @dataclass(frozen=True)
 class AnalysisContext:
     baseline_period: Period | None = Period(date(2024, 1, 1), date(2024, 12, 31))
@@ -66,6 +83,10 @@ class AnalysisContext:
     plant_id: str | None = None
     workshop_id: str | None = None
     equipment_id: str | None = None
+    group_id: str | None = None
+    line_id: str | None = None
+    meter_id: str | None = None
+    metric_codes: tuple[str, ...] | None = None
 
     def __post_init__(self):
         baseline = self.baseline_period
@@ -78,18 +99,54 @@ class AnalysisContext:
         if (self.analysis_period.start > (baseline or self.comparison_period).start
                 or self.analysis_period.end < self.comparison_period.end):
             raise ValueError("分析期必须覆盖基准期和对比期")
-        for key in ("plant_id", "workshop_id", "equipment_id"):
+        for key in ASSET_SCOPE_KEYS:
             value = getattr(self, key)
-            if value is not None and (not isinstance(value, str) or not value.strip()):
-                raise ValueError(f"{key} 必须是非空标识")
+            if value is not None:
+                validate_identifier(value, key)
+        if self.metric_codes is not None:
+            if not isinstance(self.metric_codes, tuple):
+                raise ValueError("metric_codes 必须是字符串元组")
+            if not self.metric_codes:
+                raise ValueError("metric_codes 不能为空")
+            for code in self.metric_codes:
+                validate_identifier(code, "metric_codes")
+            if len(set(self.metric_codes)) != len(self.metric_codes):
+                raise ValueError("metric_codes 不能包含重复指标编码")
+
+    @property
+    def period(self) -> Period:
+        """Primary analysis period convenience accessor."""
+        return self.analysis_period
 
     def require_factory(self):
-        for key in ("plant_id", "workshop_id", "equipment_id"):
+        for key in ASSET_SCOPE_KEYS:
             if getattr(self, key) is not None:
                 raise UnsupportedScope(f"当前报告不支持 {key} 筛选")
 
+    def asset_scope(self) -> dict[str, str | None]:
+        return {key: getattr(self, key) for key in ASSET_SCOPE_KEYS}
+
+    def has_asset_scope(self) -> bool:
+        return any(getattr(self, key) is not None for key in ASSET_SCOPE_KEYS)
+
+    def with_scope(self, **kwargs: Any) -> AnalysisContext:
+        if "metric_codes" in kwargs and isinstance(kwargs["metric_codes"], list):
+            kwargs = dict(kwargs)
+            kwargs["metric_codes"] = tuple(kwargs["metric_codes"])
+        return replace(self, **kwargs)
+
     def periods(self):
         return {key: str(period) if (period := getattr(self, key)) else None for key in PERIOD_KEYS}
+
+    def to_manifest_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = self.periods()
+        for key in ASSET_SCOPE_KEYS:
+            value = getattr(self, key)
+            if value is not None:
+                payload[key] = value
+        if self.metric_codes is not None:
+            payload["metric_codes"] = list(self.metric_codes)
+        return payload
 
     @classmethod
     def from_periods(cls, values):
@@ -99,8 +156,38 @@ class AnalysisContext:
             raise ValueError("分析周期格式错误")
         return cls(**{k: Period.parse(v) if v is not None else None for k, v in values.items()})
 
+    @classmethod
+    def from_manifest_dict(cls, values: dict[str, Any]) -> AnalysisContext:
+        if not isinstance(values, dict):
+            raise ValueError("分析上下文清单必须是字典")
+        keys = set(values)
+        if not set(PERIOD_KEYS).issubset(keys):
+            raise ValueError("缺少完整的分析周期")
+        unknown = keys - _MANIFEST_ALLOWED_KEYS
+        if unknown:
+            raise ValueError(f"包含未支持的分析上下文字段: {sorted(unknown)}")
+        parsed_periods: dict[str, Period | None] = {}
+        for key in PERIOD_KEYS:
+            raw = values[key]
+            if raw is None:
+                parsed_periods[key] = None
+            elif isinstance(raw, str):
+                parsed_periods[key] = Period.parse(raw)
+            else:
+                raise ValueError("分析周期格式错误")
+        scope_kwargs: dict[str, Any] = {
+            key: values.get(key) for key in ASSET_SCOPE_KEYS
+        }
+        raw_metrics = values.get("metric_codes")
+        if raw_metrics is None:
+            metric_codes = None
+        elif isinstance(raw_metrics, (list, tuple)):
+            metric_codes = tuple(raw_metrics)
+        else:
+            raise ValueError("metric_codes 必须是字符串列表或元组")
+        return cls(**parsed_periods, **scope_kwargs, metric_codes=metric_codes)
 
-PERIOD_KEYS = ("baseline_period", "comparison_period", "analysis_period")
+
 DEFAULT_CONTEXT = AnalysisContext()
 
 
@@ -115,7 +202,7 @@ def context_from_args(args):
         Period.parse(value) if (value := getattr(args, key)) is not None else None
         for key in PERIOD_KEYS
     )
-    identifiers = {k: getattr(args, k, None) for k in ("plant_id", "workshop_id", "equipment_id")}
+    identifiers = {k: getattr(args, k, None) for k in ASSET_SCOPE_KEYS}
     # PR-08 callers could pass any subset of the default options.
     if all(period is None or period == getattr(DEFAULT_CONTEXT, key)
            for key, period in zip(PERIOD_KEYS, (baseline, comparison, analysis))):

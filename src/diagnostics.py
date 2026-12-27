@@ -14,10 +14,20 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from apps.api.auth import (
+    Principal,
+    authorize_plant,
+    get_current_principal,
+    require_writer,
+    resolve_principal,
+    workspace_plant,
+)
+from apps.api.dependencies import authorize_snapshot, resolve_request_context
+from domain.assets.models import DEFAULT_PLANT_ID
 from ml.attribution_assistant import (GroundingError, analyze, load_evidence,
                                      load_scoped_evidence, openai_compatible_llm,
                                      validate_grounding, SUMMARY_GROUNDED,
@@ -46,7 +56,7 @@ _DAILY_INDEX_CACHE: dict[tuple, dict[str, list[dict]]] = {}
 _ASK_LLM_CACHE: dict[tuple[str, str, str, str], dict] = {}
 
 
-def _daily_for_workshop(workshop_code: str | None) -> list[dict]:
+def _daily_for_workshop(workshop_code: str | None, *, context=None) -> list[dict]:
     """Indexed O(1) lookup of Q28 daily rows by workshop_code (mtime-cached in CSV mode)."""
     from src.api import output_dir, read_csv
     from governance.mysql_source import enabled
@@ -60,7 +70,7 @@ def _daily_for_workshop(workshop_code: str | None) -> list[dict]:
         if key is not None:
             idx = _DAILY_INDEX_CACHE.get(key)
             if idx is None:
-                all_rows = read_csv("Q28_各车间日度能耗与产量.csv")
+                all_rows = read_csv("Q28_各车间日度能耗与产量.csv", context=context)
                 idx = {}
                 for row in all_rows:
                     code = row.get("车间编码") or ""
@@ -71,7 +81,7 @@ def _daily_for_workshop(workshop_code: str | None) -> list[dict]:
                     _DAILY_INDEX_CACHE.clear()
                 _DAILY_INDEX_CACHE[key] = idx
             return [dict(r) for r in idx.get(workshop_code or "", ())]
-    all_daily = read_csv("Q28_各车间日度能耗与产量.csv")
+    all_daily = read_csv("Q28_各车间日度能耗与产量.csv", context=context)
     return sorted(
         [r for r in all_daily if r.get("车间编码") == workshop_code],
         key=lambda r: r.get("日期", ""),
@@ -106,7 +116,8 @@ def model_status():
 
 
 @router.get('/api/v1/diagnostics-model')
-def get_model_status():
+def get_model_status(principal: Principal = Depends(get_current_principal)):
+    resolve_principal(principal)
     # Read configuration only: opening the page never triggers a paid model call.
     return model_status()
 
@@ -136,13 +147,16 @@ def history(incident_id):
     return [dict(row) for row in rows]
 
 
-def incidents(date_from=None, date_to=None, workshop_code=None):
+def incidents(date_from=None, date_to=None, workshop_code=None, *, principal=None):
     from src.api import anomalies
+    active_principal = resolve_principal(principal)
     # Read every page to avoid truncating evidence or feedback lookups.
-    first = anomalies(date_from, date_to, workshop_code, 1000, 0)
+    first = anomalies(date_from, date_to, workshop_code, 1000, 0, plant_id=DEFAULT_PLANT_ID, principal=active_principal)
     rows = first["items"]
     for offset in range(1000, first["total"], 1000):
-        rows.extend(anomalies(date_from, date_to, workshop_code, 1000, offset)["items"])
+        rows.extend(
+            anomalies(date_from, date_to, workshop_code, 1000, offset, plant_id=DEFAULT_PLANT_ID, principal=active_principal)["items"]
+        )
     for item in rows:
         key = "|".join(str(item.get(k) or "") for k in
                        ("event_date", "period", "workshop_code", "workshop", "alert_type"))
@@ -158,36 +172,39 @@ def incidents(date_from=None, date_to=None, workshop_code=None):
     return rows, first["generated_at"]
 
 
-def find_incident(incident_id):
-    rows, _ = incidents()
+def find_incident(incident_id, *, principal=None):
+    rows, _ = incidents(principal=principal)
     item = next((row for row in rows if row["id"] == incident_id), None)
     if item is None:
         raise HTTPException(404, "异常记录不存在或已不在当前分析批次")
     return item
 
 
-def find_any_incident(incident_id: str, plant_id: str | None = None):
-    """Resolve incident across P01 simulated baseline and real industrial plants."""
-    if is_real_plant(plant_id):
-        found = find_real_incident(incident_id, plant_id)
-        if found is None:
-            raise HTTPException(404, "异常记录不存在或已不在当前分析批次")
-        return found[0], found[1]
-    if plant_id in (None, "", "P01"):
+def _visible_plants(principal: Principal) -> set[str]:
+    return {pid for pid in PLANT_BY_ID if principal.allows_plant(workspace_plant(principal, pid))}
+
+
+def find_any_incident(incident_id: str, plant_id: str | None = None, *, principal=None):
+    """For legacy ID-only links, search only datasets the caller can read."""
+    active = resolve_principal(principal)
+    if plant_id:
+        authorize_plant(active, workspace_plant(active, plant_id))
+    targets = (plant_id,) if plant_id else _visible_plants(active)
+    if DEFAULT_PLANT_ID in targets:
         try:
-            rows, _ = incidents()
-            item = next((row for row in rows if row["id"] == incident_id), None)
-            if item is not None:
-                item.setdefault("plant_id", "P01")
-                item.setdefault("is_real", False)
-                return item, None
+            item = find_incident(incident_id, principal=active)
         except HTTPException:
-            if plant_id == "P01":
+            if plant_id:
                 raise
-    if plant_id in (None, ""):
-        found = find_real_incident(incident_id)
-        if found is not None:
-            return found[0], found[1]
+        else:
+            item.setdefault("plant_id", DEFAULT_PLANT_ID)
+            item.setdefault("is_real", False)
+            return item, None
+    for pid in targets:
+        if is_real_plant(pid):
+            found = find_real_incident(incident_id, pid)
+            if found:
+                return found
     raise HTTPException(404, "异常记录不存在或已不在当前分析批次")
 
 
@@ -216,9 +233,13 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
                    sort: Literal["recent", "priority"] = "recent",
                    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                    plant_id: str | None = None,
-                   forecast: Literal["baseline", "auto"] = "baseline"):
+                   forecast: Literal["baseline", "auto"] = "baseline",
+                   principal: Principal = Depends(get_current_principal)):
     from src.api import read_csv
-    active_plant = plant_id or "P01"
+    active = resolve_principal(principal)
+    active_plant = plant_id or DEFAULT_PLANT_ID
+    authorize_plant(active, workspace_plant(active, active_plant))
+    visible = _visible_plants(active)
     if active_plant not in PLANT_BY_ID:
         raise HTTPException(422, f"未知工厂编码：{active_plant}")
 
@@ -228,20 +249,22 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
                 active_plant, date_from, date_to, workshop_code, forecast)
         except (ValueError, OSError) as exc:
             raise HTTPException(503, "工业数据缺失或校验失败") from exc
-        try:
-            p01_rows, _ = incidents()
-            p01_count = len(p01_rows)
-        except (HTTPException, OSError, ValueError):
-            p01_count = 0
+        p01_count = None
+        if DEFAULT_PLANT_ID in visible:
+            try:
+                p01_count = len(incidents(principal=active)[0])
+            except (HTTPException, OSError, ValueError):
+                pass  # Optional P01 snapshot, independent of the selected public dataset.
     else:
-        rows, updated = incidents(date_from, date_to, workshop_code)
+        context = resolve_request_context(plant_id=DEFAULT_PLANT_ID, principal=active)
+        rows, updated = incidents(date_from, date_to, workshop_code, principal=active)
         for row in rows:
             row["plant_id"] = "P01"
             row["is_real"] = False
         workshops = [{"code": r["车间编码"], "name": r["车间"]}
-                     for r in read_csv("Q03_各车间综合能耗排名.csv")]
+                     for r in read_csv("Q03_各车间综合能耗排名.csv", context=context)]
         pmeta = plant_meta("P01")
-        p01_count = len(rows) if not (date_from or date_to or workshop_code) else len(incidents()[0])
+        p01_count = len(rows) if not (date_from or date_to or workshop_code) else len(incidents(principal=active)[0])
 
     with connection() as db:
         latest = {row["incident_id"]: dict(row) for row in db.execute(
@@ -265,26 +288,28 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
             "workshops": workshops,
             "plant_id": active_plant,
             "plant": pmeta,
-            "plants": list_plants_summary(p01_count, forecast),
+            "plants": list_plants_summary(p01_count, forecast, allowed=visible),
             "llm_configured": model_status()['configured'], "model_status": model_status()}
 
 
 @router.get("/api/v1/diagnostics/{incident_id}")
 def incident_detail(incident_id: str, plant_id: str | None = None,
-                   forecast: Literal["baseline", "auto"] | None = None):
+                   forecast: Literal["baseline", "auto"] | None = None,
+                   principal: Principal = Depends(get_current_principal)):
     from src.api import read_csv
-    item, bundle = find_any_incident(incident_id, plant_id)
+    item, bundle = find_any_incident(incident_id, plant_id, principal=principal)
     if bundle is not None:
         if forecast and bundle.get("forecast") and bundle["forecast"] != forecast:
             raise HTTPException(404, "该异常不属于所选预测方式")
         detail = real_incident_detail(item, bundle)
         detail["history"] = history(incident_id)
         return detail
-    source_rows = read_csv(item["evidence_source"])
+    context = resolve_request_context(plant_id=DEFAULT_PLANT_ID, principal=principal)
+    source_rows = read_csv(item["evidence_source"], context=context)
     key = "日期" if item["period"] == "day" else "年月"
     value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
     evidence = [r for r in source_rows if r.get(key) == value and r.get("车间") == item["workshop"]]
-    ws_daily = _daily_for_workshop(item["workshop_code"])
+    ws_daily = _daily_for_workshop(item["workshop_code"], context=context)
     daily = [r for r in ws_daily
              if (r.get("日期") == value if item["period"] == "day" else r.get("日期", "").startswith(value))]
     start = (date.fromisoformat(item["event_date"]) - timedelta(days=13)).isoformat()
@@ -312,8 +337,10 @@ class Feedback(BaseModel):
 
 
 @router.post("/api/v1/diagnostics/{incident_id}/feedback")
-def save_feedback(incident_id: str, body: Feedback):
-    find_any_incident(incident_id)
+def save_feedback(incident_id: str, body: Feedback, principal: Principal = Depends(get_current_principal)):
+    active = resolve_principal(principal)
+    require_writer(active)
+    find_any_incident(incident_id, principal=active)
     if not body.operator.strip():
         raise HTTPException(422, "请填写处理人")
     if body.status in ("confirmed", "false_positive", "resolved") and not body.reason.strip():
@@ -397,8 +424,11 @@ def answer_metrics(question, result):
 
 
 @router.post("/api/v1/diagnostics/ask")
-def ask(body: Question):
+def ask(body: Question, principal: Principal = Depends(get_current_principal)):
     from src.api import output_dir
+    active = resolve_principal(principal)
+    if body.plant_id:
+        authorize_plant(active, workspace_plant(active, body.plant_id))
     if body.plant_id and body.plant_id not in PLANT_BY_ID:
         raise HTTPException(422, "未知工厂")
     if is_real_plant(body.plant_id) and not body.incident_id:
@@ -410,12 +440,13 @@ def ask(body: Question):
         item = None
         real_bundle = None
         if body.incident_id:
-            item, real_bundle = find_any_incident(body.incident_id, body.plant_id)
+            item, real_bundle = find_any_incident(body.incident_id, body.plant_id, principal=active)
             period_value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
             if real_bundle is not None:
                 evidence = real_question_evidence(body.question, item, real_scoped_evidence(item, real_bundle))
                 question = f"{real_bundle['plant']['short_name']} {item['workshop']} {period_value} {body.question}"
             else:
+                authorize_snapshot(active, out_dir, expected=DEFAULT_PLANT_ID)
                 period_key = "日期" if item["period"] == "day" else "年月"
                 needed = {item["evidence_source"]}
                 for candidate in out_dir.glob("Q*.csv"):
@@ -433,6 +464,7 @@ def ask(body: Question):
                              "Q03_" in e.source_path)]
                 question = f"{item['workshop_code'] or ''} {item['workshop']} {period_value} {body.question}"
         else:
+            authorize_snapshot(active, out_dir, expected=DEFAULT_PLANT_ID)
             evidence = load_evidence(ROOT / "docs/指标字典.md", out_dir)
             question = body.question
         status = model_status()
@@ -505,15 +537,15 @@ def ask(body: Question):
         raise HTTPException(503, "问答服务或证据不可用，请检查数据与模型配置；未生成回答") from exc
 
 
-def _draft_evidence_scope(item: dict, output_path: Path):
+def _draft_evidence_scope(item: dict, output_path: Path, *, context=None):
     """Collect strictly scoped evidence rows and numeric summary for one incident."""
     from src.api import number, read_csv
-    source_rows = read_csv(item["evidence_source"])
+    source_rows = read_csv(item["evidence_source"], context=context)
     period_key = "日期" if item["period"] == "day" else "年月"
     period_value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
     event_rows = [r for r in source_rows
                   if r.get(period_key) == period_value and r.get("车间") == item["workshop"]]
-    ws_daily = _daily_for_workshop(item["workshop_code"])
+    ws_daily = _daily_for_workshop(item["workshop_code"], context=context)
     daily_rows = [
         r for r in ws_daily
         if (r.get("日期") == period_value if item["period"] == "day"
@@ -607,10 +639,11 @@ def _build_draft_prompt(item: dict, period_value: str, event_rows: list[dict],
 
 
 @router.post("/api/v1/diagnostics/{incident_id}/draft", include_in_schema=False)
-def generate_feedback_draft(incident_id: str, plant_id: str | None = None):
+def generate_feedback_draft(incident_id: str, plant_id: str | None = None,
+                            principal: Principal = Depends(get_current_principal)):
     """Generate an evidence-backed feedback draft for human review (never auto-saves)."""
     from src.api import output_dir
-    item, real_bundle = find_any_incident(incident_id, plant_id)
+    item, real_bundle = find_any_incident(incident_id, plant_id, principal=principal)
     status = model_status()
     if status["state"] in ("invalid_configuration", "incomplete_configuration"):
         raise HTTPException(503, status["message"])
@@ -618,7 +651,8 @@ def generate_feedback_draft(incident_id: str, plant_id: str | None = None):
         if real_bundle is not None:
             period_value, event_rows, daily_rows, summary = real_draft_context(item, real_bundle)
         else:
-            period_value, event_rows, daily_rows, summary = _draft_evidence_scope(item, output_dir())
+            context = resolve_request_context(plant_id=DEFAULT_PLANT_ID, principal=principal)
+            period_value, event_rows, daily_rows, summary = _draft_evidence_scope(item, output_dir(), context=context)
         analysis_id = str(uuid.uuid4())
         online = status["configured"]
         if online:

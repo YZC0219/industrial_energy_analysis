@@ -18,7 +18,7 @@ def view_bodies(statements):
     """Reuse the reviewed MySQL view definitions, including the CUSUM threshold."""
     result = {}
     for statement in statements:
-        match = re.fullmatch(r"CREATE VIEW (\w+) AS\s+(.+)", statement.strip(), re.S)
+        match = re.fullmatch(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(\w+)\s+AS\s+(.+)", statement.strip(), re.S)
         if match and match[1] in _VIEWS:
             result[match[1]] = match[2]
     if set(result) != set(_VIEWS):
@@ -54,8 +54,14 @@ def _scoped_sql(sql, period, views):
     return "WITH " + ",\n".join(sources.values()) + separator + body.removeprefix("WITH ")
 
 
-def bind_query(query_id, sql, context, views):
-    effective = context or DEFAULT_CONTEXT
+def has_custom_periods(context) -> bool:
+    """Return True when the context overrides any default 2024/2025 calendar period."""
+    return context is not None and context.periods() != DEFAULT_CONTEXT.periods()
+
+
+def apply_period_bindings(query_id, sql, effective):
+    """Bind @baseline_*/@comparison_* placeholders and period-specific headings."""
+    custom_periods = has_custom_periods(effective)
     if query_id in PERIOD_COLUMNS:
         for role in ("baseline", "comparison"):
             period = getattr(effective, role + "_period")
@@ -65,11 +71,17 @@ def bind_query(query_id, sql, context, views):
                     raise ValueError(f"{query_id} 缺少唯一的周期边界 {token}")
                 value = f"'{getattr(period, boundary)}'" if period else "NULL"
                 sql = sql.replace(token, value)
-        if effective != DEFAULT_CONTEXT:
+        if custom_periods:
             for legacy, current in PERIOD_COLUMNS[query_id].items():
                 sql = re.sub(rf"\b{legacy}\b", current, sql)
-    if effective != DEFAULT_CONTEXT and query_id in WITH_CODE:
+    if custom_periods and query_id in WITH_CODE:
         sql, count = re.subn(r"\bworkshop_name\s+AS 车间,", r"workshop_code AS 车间编码, \g<0>", sql)
         if count != 1:
             raise ValueError(f"{query_id} 车间绑定需要复核")
+    return sql
+
+
+def bind_query(query_id, sql, context, views):
+    effective = context or DEFAULT_CONTEXT
+    sql = apply_period_bindings(query_id, sql, effective)
     return _scoped_sql(sql, effective.analysis_period, views) if context is not None else sql

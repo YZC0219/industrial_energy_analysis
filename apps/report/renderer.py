@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from apps.report.compatibility import LEGACY, bind_period_labels, report_context
+from apps.report.compatibility import LEGACY, bind_period_labels, period_context, report_context
 
 SOURCES = Path(__file__).resolve().parents[2] / "src"
 DEFAULT_TEMPLATE = str(SOURCES / "report_template.html")
@@ -45,8 +45,9 @@ def render(data, *, template=DEFAULT_TEMPLATE):
     if i == -1 or j == -1:
         raise SystemExit(f"[错误] 模板 {template} 缺少 {start} ... {end} 占位区间")
     context = report_context(data)
+    p_ctx = period_context(context)
     from governance.browser import contract
-    semantic_contract = contract() if context == LEGACY else contract(context=context)
+    semantic_contract = contract() if p_ctx == LEGACY else contract(context=p_ctx)
     semantic = json.dumps(semantic_contract, ensure_ascii=False, allow_nan=False).replace('<', '\\u003c')
     engine = (SOURCES / 'semantic_metrics.js').read_text(encoding='utf-8')
     marker = '/*__SEMANTIC_ENGINE__*/'
@@ -54,7 +55,7 @@ def render(data, *, template=DEFAULT_TEMPLATE):
         raise ValueError('Semantic engine placeholder missing or duplicated')
     html = html.replace(marker, 'window.ENERGY_SEMANTIC_CONTRACT = ' + semantic + ';\n' + engine)
     from governance.analysis_report import integrate
-    html = bind_period_labels(integrate(html, context=context), context)
+    html = bind_period_labels(integrate(html, context=p_ctx), context)
     # Local and Pages artifacts embed the same layout and 3D scene, without a CDN.
     styles = '\n'.join((SOURCES / filename).read_text(encoding='utf-8')
                        for filename in ('report_layout.css', 'energy_scene.css'))
