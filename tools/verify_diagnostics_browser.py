@@ -34,11 +34,12 @@ def main():
             with page.expect_response(lambda r: "/api/v1/diagnostics?" in r.url):
                 page.get_by_role("button", name="筛选", exact=True).click()
             page.locator(".incident").first.click()
-            page.get_by_role("heading", name="异常原始证据").wait_for()
+            page.locator(".evidence-box details[open] summary").filter(has_text="异常原始证据").wait_for()
+            assert page.locator(".evidence-box details").first.locator("tbody tr").count() > 0
             assert page.locator('.trend svg').count() == 1
             assert page.locator('.incident.active').count() == 1
             assert sample["workshop"] in page.locator("#detail h2").inner_text()
-            page.get_by_placeholder("例如：本次异常有哪些证据？").fill("异常的证据是什么")
+            page.get_by_placeholder("点上方快捷问题").fill("异常的证据是什么")
             with page.expect_response(lambda r: '/diagnostics/ask' in r.url) as answer_response:
                 page.get_by_role("button", name="查看证据回答").click()
             answer_payload = answer_response.value.json()
@@ -49,11 +50,11 @@ def main():
                 page.get_by_role('button', name='同期能源费用是多少？', exact=True).click()
             assert cost_response.value.json()['answer_metrics']
             page.get_by_text('已引用日记录的费用合计', exact=False).first.wait_for()
-            page.get_by_placeholder("处理人", exact=True).fill("浏览器验收")
+            page.get_by_placeholder("输入处理人姓名", exact=True).fill("浏览器验收")
             page.get_by_placeholder("确认原因或判断依据", exact=False).fill("测试反馈，仅用于隔离验收")
-            page.get_by_placeholder("处理措施及结果").fill("已核对页面与接口")
+            page.get_by_placeholder("处理措施及现场核查计划").fill("已核对页面与接口")
             page.locator("#detail select").select_option("resolved")
-            with page.expect_response(lambda r: r.url.endswith('/feedback') and r.request.method == 'POST') as saved:
+            with page.expect_response(lambda r: '/feedback' in r.url and r.request.method == 'POST') as saved:
                 page.get_by_role("button", name="保存处理反馈").click()
             assert saved.value.status == 200
             page.locator(".history").first.wait_for()
@@ -67,8 +68,8 @@ def main():
             assert "浏览器验收" in page.locator(".history").first.inner_text()
             with page.expect_response(lambda r: '/api/v1/diagnostics?' in r.url and 'status=pending' in r.url):
                 page.get_by_role('button', name='待核查', exact=False).filter(has=page.locator('strong')).first.click()
-            page.get_by_text('选择一条异常，查看证据并记录处理结果。', exact=True).wait_for()
-            page.locator('.incident').filter(has_text='待核查').first.click()
+            page.locator('.incident.active').filter(has_text='待核查').wait_for()
+            assert page.locator('#status').input_value() == "pending"
             page.locator('.trend svg').wait_for()
             page.screenshot(path=str(args.output_dir / "desktop.png"), full_page=True)
             page.set_viewport_size({"width": 390, "height": 844})

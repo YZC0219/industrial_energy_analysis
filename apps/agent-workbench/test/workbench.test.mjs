@@ -78,7 +78,17 @@ test('运行任务可取消，不执行下一阶段', async t => {
   await waitJob(request, job.id, ['running']); await request(`/api/jobs/${job.id}/cancel`, 'POST', {});
   assert.equal((await waitJob(request, job.id, ['cancelled'])).status, 'cancelled'); assert.equal(calls, 1);
 });
+function isolateKey(t) {
+  const original = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => {
+    if (original === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = original;
+  });
+}
+
 test('密钥不出现在状态响应，非法设置不部分生效', async t => {
+  isolateKey(t);
   const { request } = await setup(t, async () => 'ok');
   assert.equal((await request('/api/settings', 'PUT', { deepseekKey: 'PRIVATE_KEY', deepseekModel: 'deepseek-chat', timeoutMinutes: 5 })).status, 200);
   const state = (await request('/api/state')).data;
@@ -95,6 +105,18 @@ test('拒绝跨站请求、路径穿越和不存在的项目目录', async t => 
   assert.equal((await request('/api/state', 'GET', undefined, { Host: 'evil.example:3210' })).status, 403);
   assert.equal((await request('/data/settings.json')).status, 404);
 });
+test('清空本地密钥后仍能使用环境配置，状态响应不包含密钥', async t => {
+  isolateKey(t);
+  process.env.DEEPSEEK_API_KEY = 'ENV_TEST_KEY';
+  const { request } = await setup(t, async () => 'ok');
+  await request('/api/settings', 'PUT', { deepseekKey: 'LOCAL_TEST_KEY', timeoutMinutes: 5 });
+  const cleared = await request('/api/settings', 'PUT', { clearKey: true, timeoutMinutes: 5 });
+  assert.equal(cleared.status, 200);
+  const state = (await request('/api/state')).data;
+  assert.equal(state.settings.hasDeepseekKey, true);
+  assert.doesNotMatch(JSON.stringify([cleared.data, state]), /ENV_TEST_KEY|LOCAL_TEST_KEY/);
+});
+
 test('Codex JSONL 解析最终消息和显式失败', () => {
   assert.equal(codexResult('{"type":"item.completed","item":{"type":"agent_message","text":"done"}}\n'), 'done');
   assert.throws(() => codexResult('{"type":"turn.failed","error":{"message":"failed"}}'), /failed/);
