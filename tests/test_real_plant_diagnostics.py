@@ -238,3 +238,27 @@ def test_dynamic_real_reports_and_platform_mount(client):
         assert opsd_plat.status_code == 200 and "__APPS__" not in opsd_plat.text
         assert pclient.get("/opsd/industrial1.json").status_code == 200
         assert pclient.get("/real-report/OPSD_DE").status_code == 200
+
+
+def test_demo_report_override_serves_report_without_touching_baseline(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from apps.platform import _ensure_demo_report, app as platform_app
+
+    empty_out = tmp_path / "empty_out"
+    empty_out.mkdir()
+    monkeypatch.setenv("ENERGY_OUTPUT_DIR", str(empty_out))
+    monkeypatch.delenv("ENERGY_REPORT_HTML", raising=False)
+
+    with TestClient(platform_app) as client:
+        # Without report.html or ENERGY_REPORT_HTML, contract 503 is preserved.
+        assert client.get("/report").status_code == 503
+
+        built = _ensure_demo_report(tmp_path / "demo-report.html")
+        assert built.is_file() and "63759.63" in built.read_text(encoding="utf-8")
+        assert not (empty_out / "report.html").exists()
+
+        monkeypatch.setenv("ENERGY_REPORT_HTML", str(built))
+        ok = client.get("/report")
+        assert ok.status_code == 200 and 'id="dashboard"' in ok.text
+        assert client.get("/report?view=dash").status_code == 200
+        assert "已生成" in client.get("/applications").text

@@ -69,6 +69,29 @@ def readonly_meter():
 app.mount("/", legacy)
 
 
+DEMO_REPORT_DEPS = (
+    "src/report_template.html",
+    "src/report_layout.css",
+    "src/report_layout.js",
+    "src/energy_scene.css",
+    "src/energy_scene.js",
+    "src/analysis_scenarios.js",
+)
+
+
+def _ensure_demo_report(target: Path, input_dir: Path | None = None) -> Path:
+    """Build an isolated demo P01 report HTML without writing into tests/baseline."""
+    src_dir = input_dir or (ROOT / "tests" / "baseline")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    newest_dep = max(
+        (ROOT / rel).stat().st_mtime for rel in DEMO_REPORT_DEPS if (ROOT / rel).is_file()
+    )
+    if not target.is_file() or target.stat().st_mtime < newest_dep:
+        from src.make_report import main as build_report
+        build_report(["--input-dir", str(src_dir), "--output", str(target)])
+    return target
+
+
 def main():
     import uvicorn
     parser = argparse.ArgumentParser(description=app.title)
@@ -84,6 +107,7 @@ def main():
         os.environ["ENERGY_DIAGNOSTICS_DB"] = str(ROOT / "var/demo-feedback.sqlite3")
         os.environ["ENERGY_DECISIONS_DB"] = str(ROOT / "var/demo-decisions.sqlite3")
         os.environ["LLM_API_URL"] = os.environ["LLM_MODEL"] = ""
+        os.environ["ENERGY_REPORT_HTML"] = str(_ensure_demo_report(ROOT / "var/demo-report.html"))
     url = f"http://127.0.0.1:{args.port}/decisions"
     print(f"{app.title}   {url}", flush=True)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port))
