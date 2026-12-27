@@ -72,12 +72,40 @@ $('theme').onclick = () => {
 };
 $('workFrame')?.addEventListener('load', () => syncIframeTheme(currentTheme));
 
+let opsdLoading = null;
+
 async function ensureOpsdLoaded() {
   if (opsdLoaded) return;
-  opsdLoaded = true;
-  const { setupLanguage } = await import('./locale.js');
-  setupLanguage(true);
-  await import('./electricity.js');
+  if (opsdLoading) return opsdLoading;
+  opsdLoading = (async () => {
+    try {
+      const { setupLanguage } = await import('./locale.js');
+      setupLanguage(true);
+      await import('./electricity.js');
+      opsdLoaded = true;
+    } catch (err) {
+      opsdLoaded = false;
+      const elec = $('electricity');
+      if (elec) {
+        elec.innerHTML =
+          '<div class="replay-loading" style="flex-direction:column;gap:12px">' +
+          '<div>电表回放模块加载失败，请确认本地服务正常运行后重试。</div>' +
+          '<button type="button" id="retryReplayBtn" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font-size:12px">重新加载</button>' +
+          '</div>';
+        const btn = $('retryReplayBtn');
+        if (btn) {
+          btn.onclick = () => {
+            elec.innerHTML = '<div class="replay-loading"><span class="spinner"></span><span>加载公开数据中 · Loading public data...</span></div>';
+            ensureOpsdLoaded();
+          };
+        }
+      }
+      throw err;
+    } finally {
+      opsdLoading = null;
+    }
+  })();
+  return opsdLoading;
 }
 
 function fadeIn(el) {
@@ -148,8 +176,10 @@ async function renderView(pushUrl = true) {
     if (langBtn) langBtn.hidden = false;
     if (badge) badge.textContent = new URLSearchParams(location.search).get('lang') === 'en' ? 'OPSD archive' : 'OPSD 24h 电表回放';
     document.title = '真实工厂 · 24h 电表回放 | EnergyTrace';
-    await ensureOpsdLoaded();
-    window.dispatchEvent(new Event('resize'));
+    try {
+      await ensureOpsdLoaded();
+      window.dispatchEvent(new Event('resize'));
+    } catch (_) {}
   } else {
     elec.hidden = true;
     workShell.hidden = false;

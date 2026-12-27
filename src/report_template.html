@@ -1991,18 +1991,25 @@ function drawCusum(host, W, T, narrow){
 /* ================= chart: 气温分档 small multiples ================= */
 function drawTemp(host, W, T, narrow){
   var bins = D.temp_bins, corr = D.temp_corr;
-  if (!bins.length){ host.textContent = "分析期内没有可用气温样本"; return; }
+  if (!bins.length){
+    host.textContent = D.source_info ? "本公开数据集未采集气象气温字段，暂不做气温相关性分析。" : "分析期内没有可用气温样本";
+    return;
+  }
   var series = [
     {key:"elec",  name:"电力", unit:"kWh", color:T.m1, r:corr.elec,  fmt:function(v){ return num(v, 0); }},
     {key:"gas",   name:"天然气", unit:"m³", color:T.m1, r:corr.gas,   fmt:function(v){ return num(v, 0); }},
     {key:"steam", name:"蒸汽", unit:"t",  color:T.m1, r:corr.steam, fmt:function(v){ return v.toFixed(1); }}
   ];
+  if (D.source_info){
+    var measured = series.filter(function(s){ return bins.some(function(b){ return Number(b[s.key]) > 0; }); });
+    if (measured.length) series = measured;
+  }
   var gap = 16;
-  var cols = narrow ? 1 : 3;
+  var cols = narrow ? 1 : Math.min(3, series.length);
   var panelW = Math.floor((W - gap * (cols - 1)) / cols);
   var panelH = narrow ? 132 : 148;
   var headH = 34, xAxisH = 22;
-  var totalH = cols === 1 ? (headH + panelH + xAxisH) * 3 + gap * 2 : headH + panelH + xAxisH;
+  var totalH = cols === 1 ? (headH + panelH + xAxisH) * series.length + gap * (series.length - 1) : headH + panelH + xAxisH;
 
   var svg = mk("svg", {width:W, height:totalH, viewBox:"0 0 "+W+" "+totalH, role:"img",
                        "aria-label":"分气温档的日均电力、天然气、蒸汽消耗"});
@@ -2672,9 +2679,27 @@ function initStatic(){
     }
     if (!document.body.dataset.realMethodBound){
       document.body.dataset.realMethodBound = "1";
+      var hasTemp = Array.isArray(D.temp_bins) && D.temp_bins.length > 0;
       document.querySelectorAll("section.sec").forEach(function(sec){
         var h2 = sec.querySelector(".sec-head h2");
-        if (!h2 || h2.textContent.indexOf("这份报告是怎么算出来的") < 0) return;
+        if (!h2) return;
+        if (!hasTemp && h2.textContent.indexOf("气温与各类能源消耗的关系") >= 0){
+          var tSub = sec.querySelector(".sec-head .sec-sub");
+          if (tSub) tSub.textContent = "本公开工业实测数据集未采集气象气温字段，因此本厂报告不展示气温分档与气温相关性分析（含气象观测的德国 OPSD 3 厂、韩国光阳钢厂可正常查看气温响应）。";
+          var card = sec.querySelector("figure.card");
+          if (card){
+            var ch3 = card.querySelector(".card-head h3");
+            var cSub = card.querySelector(".card-head .card-sub");
+            var cChart = card.querySelector('[data-chart="temp"]');
+            var cFoot = card.querySelector(".card-foot");
+            if (ch3) ch3.textContent = "本数据集未包含气象气温字段";
+            if (cSub) cSub.textContent = "未伪造或插补外部气温数据；如需查看气温对工业负荷的影响，请切换至含气象观测的德国 OPSD 3 厂或韩国光阳钢厂。";
+            if (cChart) cChart.hidden = true;
+            if (cFoot) cFoot.hidden = true;
+          }
+          return;
+        }
+        if (h2.textContent.indexOf("这份报告是怎么算出来的") < 0) return;
         var sub = sec.querySelector(".sec-head .sec-sub");
         if (sub) sub.textContent = "全部数字与智能诊断操作台共用同一批通过完整性校验的真实记录，动态现算生成。";
         var notes = sec.querySelectorAll(".stack .note");
