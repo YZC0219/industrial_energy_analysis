@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="能迹工业能源工作台 · 模拟基准厂与 4 座跨国真实工业工厂无缝切换，共享智能诊断、全厂体检报告与数据大屏三大主干模块。">
+  <title>能迹 EnergyTrace · 真实与模拟工厂一体化工作台</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./electricity.css">
+  <style>
+    :root { --pillar: 48px; }
+    .origins button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--sub);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .14s, color .14s;
+    }
+    .origins button:hover:not(:disabled) { background: var(--tint); color: var(--primary); }
+    .origins button.is-active,
+    .origins button.is-active:hover:not(:disabled),
+    .origins button[aria-current="page"],
+    .origins button[aria-current="page"]:hover:not(:disabled) {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .pillar-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      min-height: var(--pillar);
+      padding: 7px clamp(16px, 2.1vw, 32px);
+      background: var(--surface);
+      border-bottom: 1px solid var(--rule);
+    }
+    .pillar-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pillar-tabs button {
+      padding: 5px 12px;
+      font-size: 12.5px;
+      border-radius: 6px;
+      border: 1px solid var(--rule);
+      color: var(--sub);
+      background: var(--paper);
+    }
+    .pillar-tabs button[aria-pressed="true"] {
+      background: var(--tint);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .pillar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    .plant-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .plant-select-wrap label {
+      font-size: 12px;
+      color: var(--sub);
+      white-space: nowrap;
+    }
+    .plant-select-wrap select {
+      width: auto;
+      min-width: 240px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .work-shell {
+      display: flex;
+      flex-direction: column;
+      height: calc(100dvh - var(--header) - var(--pillar));
+      background: var(--paper);
+      overflow: hidden;
+    }
+    .work-frame {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      border: 0;
+      display: block;
+      background: var(--paper);
+    }
+    main#electricity {
+      height: calc(100dvh - var(--header) - var(--pillar));
+    }
+    .panel-fade { animation: panelFade 140ms ease; }
+    @keyframes panelFade { from { opacity: .68; } to { opacity: 1; } }
+    @media (max-width: 880px) {
+      main#electricity { height: auto; }
+      .plant-select-wrap select { min-width: 180px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .panel-fade { animation: none; } }
+  </style>
+  <script type="module" src="./boot.js"></script>
+</head>
+<body data-static>
+  <header>
+    <a class="brand" href="__WORKSPACE__" aria-label="返回能迹可视化总入口"><img width="34" height="34" src="./mark.svg" alt="">
+      <b>能迹</b><span>EnergyTrace</span>
+    </a>
+    <div class="origins" role="group" aria-label="无缝切换模拟工厂与真实工厂">
+      <button type="button" id="plantLink">模拟工厂</button>
+      <button type="button" id="publicLink" class="is-active" aria-current="page">真实工厂</button>
+    </div>
+    <nav aria-label="应用导航">
+      <button id="language" hidden>EN</button>
+      <span id="source" class="badge">真实实测 · 德国 OPSD</span>
+      <a class="external" href="/diagnostics">独立诊断台 ↗</a>
+      <a class="external" href="__APPS__">全部应用 ↗</a>
+      <button id="theme" class="icon" aria-label="切换深浅主题" title="切换深浅主题">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <div class="pillar-bar" aria-label="三大主干模块与厂区切换">
+    <div class="pillar-tabs" role="group" aria-label="主干模块">
+      <button type="button" data-pillar="diagnostics" aria-pressed="true">智能诊断操作台</button>
+      <button type="button" data-pillar="report" aria-pressed="false">全厂体检报告</button>
+      <button type="button" data-pillar="dash" aria-pressed="false">数据大屏</button>
+      <button type="button" data-pillar="replay" id="replayTab" aria-pressed="false">24h 电表回放</button>
+    </div>
+    <div class="pillar-right">
+      <div id="forecastWrap" class="plant-select-wrap">
+        <label for="forecastSelect">判断方式</label>
+        <select id="forecastSelect" aria-label="选择德国 OPSD 预测与异常判断方式" style="min-width:168px">
+          <option value="baseline">四周中位数 · 107 条</option>
+          <option value="auto">逐周自动选模 · 98 条</option>
+        </select>
+      </div>
+      <div id="realPlantWrap" class="plant-select-wrap">
+        <label for="realPlantSelect">当前真实厂区</label>
+        <select id="realPlantSelect" aria-label="选择真实工业工厂">
+          <option value="OPSD_DE">德国 OPSD 3 厂 · 107/98 条实测异常 (2015–2017)</option>
+          <option value="REAL_FACTORY_25">英国离散制造厂 · 57 条实测异常 (2025 · 43 表计)</option>
+          <option value="REAL_STEEL_KR">韩国光阳钢铁厂 · 25 条实测异常 (2018 · UCI)</option>
+          <option value="REAL_HYBRID_24">欧洲电热蒸汽厂 · 15 条实测异常 (2024 闰年 · 剔除 1 天缺采)</option>
+        </select>
+      </div>
+      <span id="simMeta" hidden>P01 模拟基准厂 · 2024–2025 · 63,759.63 tce · 55 条异常</span>
+      <a id="openRaw" href="/diagnostics?plant_id=OPSD_DE" target="_blank" rel="noopener">独立窗口打开 ↗</a>
+    </div>
+  </div>
+
+  <section id="workShell" class="work-shell" aria-label="主干工作区">
+    <iframe id="workFrame" class="work-frame" title="能迹工业能源主干工作区"></iframe>
+  </section>
+
+  <main id="electricity" aria-label="德国 OPSD 24 小时购电回放" hidden>
+    <p id="loading" class="loading" role="status">加载公开数据中 · Loading public data…</p>
+    <noscript>本页需要 JavaScript。 Please enable JavaScript.</noscript>
+  </main>
+</body>
+</html>

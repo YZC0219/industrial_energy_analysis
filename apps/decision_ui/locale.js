@@ -18,18 +18,23 @@ export function setupLanguage(online) {
     location.assign(url);
   };
   if (!english) return;
+  const isButtons = $('plantLink')?.tagName === 'BUTTON';
   $('publicLink').textContent = 'Real sites';
-  $('publicLink').href = online ? './?lang=en' : '/decisions?source=opsd&lang=en';
-  $('plantLink').textContent = online ? 'Report ↗' :
-    $('plantLink').textContent === '模拟工厂' ? 'Demo' : 'Local';
+  if (!isButtons) {
+    $('publicLink').href = online ? './?lang=en' : '/decisions?source=opsd&lang=en';
+  }
+  $('plantLink').textContent = isButtons ? 'Simulated' : (online ? 'Report ↗' :
+    $('plantLink').textContent === '模拟工厂' ? 'Demo' : 'Local');
   $('theme').title = 'Switch theme';
   $('theme').setAttribute('aria-label', 'Switch theme');
   $('electricity').setAttribute('aria-label', 'Industrial grid imports');
-  document.querySelector('.origins').setAttribute('aria-label', 'Data source');
-  document.querySelector('.brand').setAttribute('aria-label', 'EnergyTrace');
-  document.querySelector('nav').setAttribute('aria-label', 'Navigation');
-  if (!online) {
-    document.querySelector('[href="/diagnostics"]').textContent = 'Diagnostics ↗';
-    document.querySelector('[href="/applications"]').textContent = 'Apps ↗';
+  document.querySelector('.origins')?.setAttribute('aria-label', 'Data source');
+  document.querySelector('.brand')?.setAttribute('aria-label', 'EnergyTrace');
+  document.querySelector('nav')?.setAttribute('aria-label', 'Navigation');
+  if (!online || isButtons) {
+    const diag = document.querySelector('[href="/diagnostics"]');
+    if (diag) diag.textContent = 'Diagnostics ↗';
+    const apps = document.querySelector('[href="/applications"]') || document.querySelector('nav [href="/"]');
+    if (apps) apps.textContent = 'Apps ↗';
   }
 }

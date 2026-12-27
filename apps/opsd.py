@@ -62,11 +62,15 @@ def _build(raw: bytes, auxiliary: bytes | None) -> dict[str, bytes]:
     return result
 
 
-def site_json(site: str) -> bytes:
+def sites_json() -> dict[str, bytes]:
     # Re-read on each request so removal or replacement cannot serve a stale cache.
     raw = SNAPSHOT.read_bytes()
     try:
         auxiliary = CONTEXT.read_bytes()
     except OSError:
         auxiliary = None
-    return _build(raw, auxiliary)[site]
+    return _build(raw, auxiliary).copy()
+
+
+def site_json(site: str) -> bytes:
+    return sites_json()[site]
