@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import os
 import sys
 from datetime import date, datetime, timedelta
@@ -33,7 +32,11 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+from domain.energy.meter_attribution import CHANNELS
+from domain.energy.meter_replay import METERS
+from pipelines.ingestion.factory_windows import FLYNN_WORKSHOP_MAP, factory_days
 from tools.migrate_db import apply_migrations
+from tools.opsd_meter_audit import complete_meter_days
 
 DEFAULT_REAL_ROOT = Path(os.getenv("ENERGY_REAL_ROOT") or BASE_DIR / "data/real")
 DEFAULT_OPSD_ROOT = Path(os.getenv("ENERGY_OPSD_ROOT") or BASE_DIR / "experiments/bigdata_benchmark/data")
@@ -41,27 +44,8 @@ DEFAULT_OPSD_ROOT = Path(os.getenv("ENERGY_OPSD_ROOT") or BASE_DIR / "experiment
 WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 EUR_TO_CNY_REF = 7.80  # Illustrative fixed reference FX rate for cross-plant CNY comparison
 KRW_IND_TARIFF_CNY_REF = 0.65  # Illustrative Korea industrial electricity reference tariff (CNY/kWh)
-UK_IND_TARIFF_CNY_REF = 1.15   # Illustrative UK/IE industrial electricity reference tariff (CNY/kWh)
+UK_IND_TARIFF_CNY_REF = 1.15   # Reference tariff used for the Irish manufacturing dataset (CNY/kWh)
 STEAM_KWH_PER_TON_REF = 700.0  # Physical latent+sensible thermal energy (~0.70 MWh_th per ton steam)
-
-FLYNN_WORKSHOP_MAP = {
-    "Press_Main": ("F25_PRS", "冲压主压机车间", "冲压", 0, "件"),
-    "Press_Drive": ("F25_PRS", "冲压主压机车间", "冲压", 0, "件"),
-    "Press_Heating": ("F25_PRS", "冲压主压机车间", "冲压", 0, "件"),
-    "Press_IntegratedAutomationCell": ("F25_PRS", "冲压主压机车间", "冲压", 0, "件"),
-    "ProcessMixing": ("F25_MIX", "工艺混料车间", "混料", 0, "批次"),
-    "Automation_Robot": ("F25_AUT", "自动化机械臂车间", "装配", 0, "件"),
-    "Automation_Handling": ("F25_AUT", "自动化机械臂车间", "装配", 0, "件"),
-    "CompressedAir": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "HVAC_AHU": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "HVAC_HeatPump": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "HVAC_AirExtraction": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "Utilities": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "Electrical_Distribution": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "Electrical_GridImport": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-    "Electrical_PVGeneration": ("F25_UTL", "公用动力站", "公用工程", 1, "m³"),
-}
-
 
 def ensure_calendar_range(conn, start: date, end: date) -> int:
     rows = []
@@ -113,7 +97,7 @@ def load_carbon_factors(path: Path) -> dict[str, dict[str, float]]:
 def upsert_group_and_plant(conn, plant_id: str, name: str, region: str, industry: str, tz: str) -> None:
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT IGNORE INTO dim_group (group_id, group_name, status) VALUES ('G_REAL', '真实工业数据基准集团', 'active')"
+            "INSERT IGNORE INTO dim_group (group_id, group_name, status) VALUES ('G_REAL', '公开工业数据样本', 'active')"
         )
         cur.execute(
             """INSERT INTO dim_plant (plant_id, group_id, plant_code, plant_name, region, industry_type, timezone, status)
@@ -128,16 +112,58 @@ def upsert_carbon_factor(conn, plant_id: str, energy_code: str, eff_from: str, e
                          std_coal: float, co2: float, ref_price: float, source_standard: str) -> None:
     with conn.cursor() as cur:
         cur.execute(
-            "DELETE FROM dim_energy_factor_version WHERE plant_id=%s AND energy_code=%s AND effective_from=%s",
-            (plant_id, energy_code, eff_from),
-        )
-        cur.execute(
             """INSERT INTO dim_energy_factor_version
                (plant_id, energy_code, effective_from, effective_to, std_coal_factor, co2_factor, reference_price, source_standard)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+               ON DUPLICATE KEY UPDATE effective_to=VALUES(effective_to),
+                std_coal_factor=VALUES(std_coal_factor), co2_factor=VALUES(co2_factor),
+                reference_price=VALUES(reference_price), source_standard=VALUES(source_standard)""",
             (plant_id, energy_code, eff_from, eff_to, std_coal, co2, ref_price, source_standard),
         )
     conn.commit()
+
+
+def _complete_intervals(frame, timestamps, slots, required):
+    """Keep complete local days only. A repeated slot cannot hide a missing one."""
+    minute = 1440 // slots
+    stamp = timestamps.dt
+    frame = frame.assign(record_date=stamp.strftime("%Y-%m-%d"))
+    valid = (stamp.minute % minute == 0) & (stamp.second == 0) & (stamp.microsecond == 0)
+    valid &= ~timestamps.duplicated(keep=False) & np.isfinite(frame[required]).all(axis=1)
+    by_day = valid.groupby(frame["record_date"])
+    keep = by_day.transform("all") & (by_day.transform("size") == slots)
+    if not keep.any():
+        raise ValueError(f"No days with {slots} valid samples")
+    return frame.loc[keep].copy()
+
+
+def _opsd_prices(path: Path) -> dict[str, float]:
+    """Match the published daily mean and rounding. A missing quote is not a default tariff."""
+    raw = pd.read_csv(path, usecols=["utc_timestamp", "AT_price_day_ahead"])
+    ts = pd.to_datetime(raw["utc_timestamp"], utc=True, errors="raise")
+    if ts.duplicated().any():
+        raise ValueError("Duplicate OPSD price timestamp")
+    price = pd.to_numeric(raw["AT_price_day_ahead"], errors="coerce")
+    daily = price.where(np.isfinite(price)).groupby(ts.dt.strftime("%Y-%m-%d")).mean().dropna()
+    daily = daily.loc["2016-01-01":"2017-03-31"]
+    return ((daily / 1000.0 + 0.10).clip(lower=0.02) * EUR_TO_CNY_REF).round(4).to_dict()
+
+
+def _steam_days(csv_path: Path):
+    """Use the original 2024 hourly tariff where available, including leap day."""
+    df = pd.read_csv(csv_path)
+    dates = pd.to_datetime(df["date"], errors="raise")
+    df = df.loc[dates.dt.year == 2024].copy()
+    demand = pd.to_numeric(df["Steam demand (kg/h)"], errors="coerce")
+    df["steam_t"] = demand.where(demand >= 0) / 1000.0
+    df["tariff"] = (pd.to_numeric(df["Spot price DE (EUR/kWh)"], errors="coerce")
+                    + pd.to_numeric(df["Grid tariff DE (EUR/kWh)"], errors="coerce"))
+    df = _complete_intervals(df, dates.loc[df.index], 24, ["steam_t", "tariff"])
+    df["hour_cost_cny"] = df["steam_t"] * STEAM_KWH_PER_TON_REF * df["tariff"].clip(lower=0.01) * EUR_TO_CNY_REF
+    return (df.groupby("record_date", as_index=False)
+            .agg(steam_t=("steam_t", "sum"), cost_cny=("hour_cost_cny", "sum"), peak_t_h=("steam_t", "max"))
+            .sort_values("record_date"))
+
 
 
 def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[str, Any]:
@@ -150,9 +176,10 @@ def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[st
 
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     dt = pd.to_datetime(df["date"], format="%d/%m/%Y %H:%M")
-    df["record_date"] = dt.dt.strftime("%Y-%m-%d")
-    df["usage"] = pd.to_numeric(df["Usage_kWh"], errors="coerce").fillna(0.0).clip(lower=0.0)
-    df["co2"] = pd.to_numeric(df["CO2(tCO2)"], errors="coerce").fillna(0.0).clip(lower=0.0)
+    usage = pd.to_numeric(df["Usage_kWh"], errors="coerce")
+    df["usage"] = usage.where(usage >= 0)
+    df["co2"] = pd.to_numeric(df["CO2(tCO2)"], errors="coerce")
+    df = _complete_intervals(df, dt, 96, ["usage"])
     df["kw"] = df["usage"] * 4.0  # 15-min kWh * 4 = average kW over 15 min
 
     def dom_status(s: pd.Series) -> str:
@@ -166,13 +193,13 @@ def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[st
             consumption=("usage", "sum"),
             measured_co2_t=("co2", "sum"),
             peak_kw=("kw", "max"),
-            rows_cnt=("usage", "count"),
             record_status=("Load_Type", dom_status),
             weekend_flag=("WeekStatus", lambda s: 1 if (s == "Weekend").all() else 0),
         )
         .sort_values("record_date")
     )
 
+    daily["cost"] = (daily["consumption"] * KRW_IND_TARIFF_CNY_REF).round(2)
     ensure_calendar_range(conn, date(2018, 1, 1), date(2018, 12, 31))
     upsert_group_and_plant(conn, plant_id, "韩国光阳钢铁实测厂 (UCI DAEWOO)", "韩国光阳", "钢铁冶炼", "Asia/Seoul")
     kr_co2 = carbon_factors.get("KOR", {}).get("2018", 0.5067)
@@ -216,7 +243,7 @@ def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[st
         meter_rows = []
         for r in daily.itertuples(index=False):
             cons = round(float(r.consumption), 3)
-            cost = round(cons * KRW_IND_TARIFF_CNY_REF, 2)
+            cost = float(r.cost)
             temp = weather.get(r.record_date)
             is_prod = 0 if (r.weekend_flag == 1 and r.record_status == "低负荷") else 1
             fact_rows.append((
@@ -225,8 +252,7 @@ def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[st
             ))
             meter_rows.append((
                 plant_id, meter_id, r.record_date, "E01", cons, 1.0, cons, "kWh", "consume",
-                round(float(r.peak_kw), 3), 1 if int(r.rows_cnt) >= 92 else 0,
-                "ok" if int(r.rows_cnt) >= 92 else "partial_intervals", now_str
+                round(float(r.peak_kw), 3), 1, "ok", now_str
             ))
 
         cur.executemany(
@@ -264,54 +290,7 @@ def ingest_real_steel_kr(conn, real_root: Path, carbon_factors: dict) -> dict[st
 def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[str, Any]:
     """Ingest Flynn et al. 2026 (79.46 MB 15m parquet -> 43 real Modbus devices + 4 workshops + meter facts)."""
     plant_id = "REAL_FACTORY_25"
-    ar = real_root / "asset_energy"
-    dim_asset = pd.read_parquet(ar / "dim" / "dim_asset.parquet")
-    obs_win = pd.read_parquet(ar / "dim" / "dim_observation_window.parquet")
-    qual = pd.read_parquet(ar / "fact" / "fact_data_quality_event.parquet")
-    fact15 = pd.read_parquet(
-        ar / "fact" / "fact_energy_15m.parquet",
-        columns=["asset_id", "signal_id", "observation_window_id", "time", "value_float"],
-    )
-
-    # Keep only ALL-phase energy (signal_id=4) and ALL-phase demand_kw (signal_id=8)
-    fact15 = fact15[fact15["signal_id"].isin([4, 8])].copy()
-    fact15 = fact15.merge(obs_win[["observation_window_id", "is_reliable_window"]], on="observation_window_id", how="left")
-    fact15["time"] = pd.to_datetime(fact15["time"], utc=True)
-
-    # Mark quality-flagged observations conservatively per analyze_asset_energy.py
-    fact15["flagged"] = False
-    for q in qual.itertuples(index=False):
-        q_start = pd.to_datetime(q.issue_start, utc=True)
-        q_end = pd.to_datetime(q.issue_end if pd.notna(q.issue_end) else q.asset_stream_end, utc=True)
-        mask = (fact15["asset_id"] == q.asset_id) & (fact15["time"] >= q_start) & (fact15["time"] < q_end)
-        fact15.loc[mask, "flagged"] = True
-
-    fact15["record_date"] = fact15["time"].dt.strftime("%Y-%m-%d")
-    fact15["usable"] = (
-        (fact15["is_reliable_window"] == 1)
-        & (~fact15["flagged"])
-        & np.isfinite(fact15["value_float"])
-        & (fact15["value_float"] >= 0.0)
-    )
-
-    e_df = fact15[fact15["signal_id"] == 4].copy()
-    e_df["usable_kwh"] = np.where(e_df["usable"], e_df["value_float"], 0.0)
-    meter_daily = (
-        e_df.groupby(["asset_id", "record_date"], as_index=False)
-        .agg(
-            kwh=("usable_kwh", "sum"),
-            total_windows=("value_float", "count"),
-            usable_windows=("usable", "sum"),
-            flagged_windows=("flagged", "sum"),
-        )
-    )
-
-    p_df = fact15[(fact15["signal_id"] == 8) & fact15["usable"]]
-    if len(p_df):
-        peak_daily = p_df.groupby(["asset_id", "record_date"], as_index=False)["value_float"].max().rename(columns={"value_float": "peak_kw"})
-        meter_daily = meter_daily.merge(peak_daily, on=["asset_id", "record_date"], how="left")
-    else:
-        meter_daily["peak_kw"] = np.nan
+    dim_asset, meter_daily, workshop_days = factory_days(real_root)
 
     ensure_calendar_range(conn, date(2025, 1, 1), date(2025, 12, 31))
     upsert_group_and_plant(conn, plant_id, "爱尔兰制造厂 (Flynn 2026)", "爱尔兰", "离散制造", "UTC")
@@ -320,7 +299,6 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     workshops_seeded = {}
-    asset_to_ws = {}
     asset_meta = {}
     with conn.cursor() as cur:
         for ws_code, ws_name, proc, is_cont, unit in set(FLYNN_WORKSHOP_MAP.values()):
@@ -333,7 +311,7 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
                 (ws_id, plant_id, ws_code, ws_name, proc, is_cont, unit),
             )
 
-        # Register main grid import meter first so submeters can reference it cleanly
+        # Use the stable main meter ID for the parent link on each submeter.
         main_meter_id = f"{plant_id}-M-mi_a"
         for a in dim_asset.itertuples(index=False):
             aid = str(a.asset_id)
@@ -341,7 +319,6 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
             is_sub = bool(a.is_submeter)
             ws_code = FLYNN_WORKSHOP_MAP[atype][0]
             ws_id = workshops_seeded[ws_code]
-            asset_to_ws[aid] = (ws_code, ws_id, is_sub, atype)
             start_d = pd.to_datetime(a.stream_start_utc).strftime("%Y-%m-%d")
             eq_id = f"{plant_id}-{aid}"
             meter_id = f"{plant_id}-M-{aid}"
@@ -418,23 +395,19 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
 
         # Aggregate ONLY submeters (is_submeter=True) into workshop ledger fact_energy_consumption
         # (never double-counting mi_a plant main meter with submeters!)
-        sub_ids = {aid for aid, (_, _, is_sub, _) in asset_to_ws.items() if is_sub}
-        sub_daily = meter_daily[meter_daily["asset_id"].isin(sub_ids) & (meter_daily["usable_windows"] > 0)].copy()
-        sub_daily["ws_code"] = sub_daily["asset_id"].map(lambda x: asset_to_ws[x][0])
-        ws_daily = sub_daily.groupby(["record_date", "ws_code"], as_index=False)["kwh"].sum()
+        sub_ids = {aid for aid, (_, _, is_sub, _, _) in asset_meta.items() if is_sub}
+        ws_daily = workshop_days[workshop_days["usable_windows"] > 0]
 
         f_rows = []
         for r in ws_daily.itertuples(index=False):
             cons = round(float(r.kwh), 3)
-            if cons <= 0:
-                continue
             ws_id = workshops_seeded[r.ws_code]
             dow = date.fromisoformat(r.record_date).isoweekday()
             is_prod = 1 if (r.ws_code == "F25_UTL" or dow <= 5) else 0
             status = "停产" if not is_prod else "正常"
             f_rows.append((
                 plant_id, r.record_date, r.ws_code, ws_id, "E01", cons, "kWh",
-                UK_IND_TARIFF_CNY_REF, round(cons * UK_IND_TARIFF_CNY_REF, 2),
+                UK_IND_TARIFF_CNY_REF, round(float(r.kwh) * UK_IND_TARIFF_CNY_REF, 2),
                 status, None, "flynn_2026_15m", is_prod, now_str, 0
             ))
         cur.executemany(
@@ -453,6 +426,7 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
         "workshops": len(workshops_seeded),
         "equipments_and_meters": len(asset_meta),
         "submeters": len(sub_ids),
+        "excluded_workshop_days": len(workshop_days) - len(ws_daily),
         "main_or_pv_meters": len(asset_meta) - len(sub_ids),
         "meter_daily_rows": len(m_rows),
         "workshop_ledger_rows": len(f_rows),
@@ -469,85 +443,21 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
     price_csv = opsd_root / "time_series_60min_singleindex.csv"
     weather = load_weather_map(real_root / "context" / "weather_konstanz_de_2015_2017.csv")
 
-    # 1. Load daily mean DE-AT-LU day-ahead electricity price (EUR/MWh -> CNY/kWh via fixed ref FX)
-    p_df = pd.read_csv(price_csv, usecols=["utc_timestamp", "AT_price_day_ahead"])
-    p_df = p_df.dropna(subset=["AT_price_day_ahead"])
-    p_df["record_date"] = p_df["utc_timestamp"].str.slice(0, 10)
-    p_df = p_df[(p_df["record_date"] >= "2015-10-01") & (p_df["record_date"] <= "2017-05-31")]
-    daily_eur_mwh = p_df.groupby("record_date")["AT_price_day_ahead"].mean().to_dict()
-
-    # 2. Stream-read 1-minute cumulative kWh meters for industrial1/2/3 + industrial3 submeters in chunks
-    main_cols = [
-        "DE_KN_industrial1_grid_import",
-        "DE_KN_industrial2_grid_import",
-        "DE_KN_industrial3_grid_import",
-    ]
-    sub_cols = [
-        "DE_KN_industrial1_pv_1",
-        "DE_KN_industrial2_pv",
-        "DE_KN_industrial3_compressor",
-        "DE_KN_industrial3_cooling_aggregate",
-        "DE_KN_industrial3_cooling_pumps",
-        "DE_KN_industrial3_machine_1",
-        "DE_KN_industrial3_machine_2",
-        "DE_KN_industrial3_machine_3",
-        "DE_KN_industrial3_machine_4",
-        "DE_KN_industrial3_machine_5",
-        "DE_KN_industrial3_ventilation",
-        "DE_KN_industrial3_pv_roof",
-    ]
-    usecols = ["utc_timestamp", *main_cols, *sub_cols]
-
-    # Cumulative energy meters: daily consumption = sum of clean positive 1-min diffs (<= 50 kWh/min cap)
-    daily_sum: dict[tuple[str, str], float] = {}
-    daily_peak_kw: dict[tuple[str, str], float] = {}
-    prev_val: dict[str, float | None] = {c: None for c in main_cols + sub_cols}
-
-    for chunk in pd.read_csv(opsd_csv, usecols=usecols, chunksize=250_000):
-        dates = chunk["utc_timestamp"].str.slice(0, 10)
-        mask_range = (dates >= "2016-01-01") & (dates <= "2017-03-31")
-        if not mask_range.any():
-            # Keep last non-null value for continuity across boundaries
-            for col in main_cols + sub_cols:
-                valid = chunk[col].dropna()
-                if len(valid):
-                    prev_val[col] = float(valid.iloc[-1])
-            continue
-
-        sub_chunk = chunk.loc[mask_range].copy()
-        sub_dates = dates.loc[mask_range]
-        for col in main_cols + sub_cols:
-            s = pd.to_numeric(sub_chunk[col], errors="coerce")
-            valid_mask = s.notna()
-            if not valid_mask.any():
-                continue
-            vals = s.to_numpy(dtype=float)
-            d_arr = sub_dates.to_numpy()
-            # Prepend previous non-null value for first diff
-            pv = prev_val[col]
-            valid_idx = np.flatnonzero(valid_mask.to_numpy())
-            v_clean = vals[valid_idx]
-            d_clean = d_arr[valid_idx]
-            diffs = np.empty_like(v_clean)
-            diffs[0] = (v_clean[0] - pv) if pv is not None else np.nan
-            if len(v_clean) > 1:
-                diffs[1:] = np.diff(v_clean)
-            prev_val[col] = float(v_clean[-1])
-
-            # Filter physically plausible non-negative 1-min increments (reject counter resets & extreme spikes > 25 kWh/min)
-            ok = np.isfinite(diffs) & (diffs >= 0.0) & (diffs <= 25.0)
-            if not ok.any():
-                continue
-            df_d = pd.DataFrame({"d": d_clean[ok], "kwh": diffs[ok]})
-            agg = df_d.groupby("d")["kwh"].agg(["sum", "max"])
-            for day_str, row in agg.iterrows():
-                key = (col, day_str)
-                daily_sum[key] = daily_sum.get(key, 0.0) + float(row["sum"])
-                pk = float(row["max"]) * 60.0
-                if pk > daily_peak_kw.get(key, 0.0):
-                    daily_peak_kw[key] = pk
-
-    ensure_calendar_range(conn, date(2016, 1, 1), date(2017, 3, 31))
+    # The report, replay and warehouse must use the same UTC endpoints and rejection rules.
+    price_by_day = _opsd_prices(price_csv)
+    sub_cols = [f"DE_KN_{site}_{name}" for site, channels in CHANNELS.items() for name in channels]
+    readings = list(complete_meter_days(opsd_csv, [*METERS, *sub_cols]))
+    if not any(meter in METERS for meter, *_ in readings):
+        raise ValueError("No reconciled OPSD grid meter days")
+    dates = [day for _, day, _, _ in readings]
+    first_day = date.fromisoformat(min(dates))
+    ensure_calendar_range(conn, first_day, date.fromisoformat(max(dates)))
+    # Preserve the original open-ended assignments. Add a disjoint earlier interval
+    # for meter history that predates the reference price window.
+    existing_start = date(2016, 1, 1)
+    intervals = [(existing_start, None)]
+    if first_day < existing_start:
+        intervals.insert(0, (first_day, existing_start - timedelta(days=1)))
     upsert_group_and_plant(conn, plant_id, "德国康斯坦茨工业园区 (OPSD)", "德国康斯坦茨", "精密制造", "Europe/Berlin")
     de_co2_16 = carbon_factors.get("DEU", {}).get("2016", 0.4830)
     de_co2_17 = carbon_factors.get("DEU", {}).get("2017", 0.4520)
@@ -569,7 +479,7 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
                 (f"{plant_id}-{ws_code}", plant_id, ws_code, ws_name, proc, is_cont),
             )
 
-        # Register 3 main facility meters + 12 submeters/PV meters
+        # Only the three grid meters contribute to the site total.
         col_to_meter = {}
         for ws_code, ws_name, _, _, col in ws_defs:
             m_id = f"{plant_id}-M-{ws_code}"
@@ -582,35 +492,32 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
                    VALUES (%s,%s,'E01',NULL,%s,%s,'workshop','kWh','kWh',1.0,1.0,'consume',0,1,'active')""",
                 (m_id, plant_id, f"M-{ws_code}", f"{ws_name}进线总表"),
             )
-            cur.execute(
+            cur.executemany(
                 """INSERT IGNORE INTO rel_meter_asset (plant_id, meter_id, asset_type, asset_id, allocation_ratio, effective_from, effective_to, is_active)
-                   VALUES (%s,%s,'workshop',%s,1.0,'2016-01-01',NULL,1)""",
-                (plant_id, m_id, f"{plant_id}-{ws_code}"),
+                   VALUES (%s,%s,'workshop',%s,1.0,%s,%s,1)""",
+                [(plant_id, m_id, f"{plant_id}-{ws_code}", start, end) for start, end in intervals],
             )
 
+        site_codes = {col.split("_")[2]: code for code, _, _, _, col in ws_defs}
         for col in sub_cols:
             short = col.replace("DE_KN_", "")
-            if short.startswith("industrial1"):
-                ws_code = "DE_IND1"
-            elif short.startswith("industrial2"):
-                ws_code = "DE_IND2"
-            else:
-                ws_code = "DE_IND3"
+            ws_code = site_codes[short.split("_", 1)[0]]
             is_pv = "_pv" in col
-            flow = "generate" if is_pv else "consume"
+            flow = "generate" if is_pv or col.endswith("_storage_decharge") else "consume"
             eq_id = f"{plant_id}-{short}"
             m_id = f"{plant_id}-M-{short}"
             col_to_meter[col] = (m_id, flow)
-            role = "aux" if any(k in col for k in ("compressor", "cooling", "ventilation", "pv")) else "process"
+            role = "process" if "_machine_" in col else "aux"
+            kind = "PV_Array" if is_pv else ("Battery" if "_storage_" in col else "Industrial_Machine")
             cur.execute(
                 """INSERT IGNORE INTO dim_equipment (equipment_id, plant_id, equipment_code, equipment_name, equipment_type, equipment_role, status)
                    VALUES (%s,%s,%s,%s,%s,%s,'active')""",
-                (eq_id, plant_id, short, short, "PV_Array" if is_pv else "Industrial_Machine", role),
+                (eq_id, plant_id, short, short, kind, role),
             )
-            cur.execute(
+            cur.executemany(
                 """INSERT IGNORE INTO rel_equipment_assignment (plant_id, equipment_id, workshop_id, effective_from, effective_to, is_active, change_reason)
-                   VALUES (%s,%s,%s,'2016-01-01',NULL,1,'OPSD 德国厂房实测分表')""",
-                (plant_id, eq_id, f"{plant_id}-{ws_code}"),
+                   VALUES (%s,%s,%s,%s,%s,1,'OPSD 德国厂房实测分表')""",
+                [(plant_id, eq_id, f"{plant_id}-{ws_code}", start, end) for start, end in intervals],
             )
             cur.execute(
                 """INSERT IGNORE INTO dim_meter
@@ -620,31 +527,37 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
                    VALUES (%s,%s,'E01',%s,%s,%s,'equipment','kWh','kWh',1.0,1.0,%s,1,0,'active')""",
                 (m_id, plant_id, f"{plant_id}-M-{ws_code}", f"M-{short}", f"{short} 分表", flow),
             )
-            cur.execute(
+            cur.executemany(
                 """INSERT IGNORE INTO rel_meter_asset (plant_id, meter_id, asset_type, asset_id, allocation_ratio, effective_from, effective_to, is_active)
-                   VALUES (%s,%s,'equipment',%s,1.0,'2016-01-01',NULL,1)""",
-                (plant_id, m_id, eq_id),
+                   VALUES (%s,%s,'equipment',%s,1.0,%s,%s,1)""",
+                [(plant_id, m_id, eq_id, start, end) for start, end in intervals],
             )
 
-        # Write workshop ledger facts from 3 facility grid_import meters + real DE-AT-LU prices + Konstanz temp
+        # The ledger requires non-null prices. All valid consumption stays in meter readings,
+        # including zero-use days and observations outside the published tariff window.
         f_rows = []
-        for ws_code, _, _, is_cont, col in ws_defs:
-            ws_id = f"{plant_id}-{ws_code}"
-            for (c, day_str), cons_raw in sorted(daily_sum.items()):
-                if c != col or cons_raw <= 0:
-                    continue
-                cons = round(cons_raw, 3)
-                # Real DE-AT-LU wholesale spot EUR/MWh + ~0.10 EUR/kWh German industrial grid/levy reference -> CNY/kWh
-                eur_mwh = daily_eur_mwh.get(day_str, 30.0)
-                eur_kwh = max(0.02, eur_mwh / 1000.0 + 0.10)
-                price_cny = round(eur_kwh * EUR_TO_CNY_REF, 4)
-                dow = date.fromisoformat(day_str).isoweekday()
-                is_prod = 1 if (is_cont or dow <= 5) else 0
-                f_rows.append((
-                    plant_id, day_str, ws_code, ws_id, "E01", cons, "kWh",
-                    price_cny, round(cons * price_cny, 2), "正常" if is_prod else "停产",
-                    weather.get(day_str), "opsd_1m_real", is_prod, now_str, 0
-                ))
+        m_rows = []
+        grid = {col: (code, is_cont) for code, _, _, is_cont, col in ws_defs}
+        grid_days = 0
+        for col, day_str, cons, peak in readings:
+            m_id, flow = col_to_meter[col]
+            m_rows.append((
+                plant_id, m_id, day_str, "E01", cons, 1.0, cons, "kWh", flow, peak, 1, "ok", now_str
+            ))
+            if col not in grid:
+                continue
+            grid_days += 1
+            price_cny = price_by_day.get(day_str)
+            if price_cny is None:
+                continue
+            ws_code, is_cont = grid[col]
+            dow = date.fromisoformat(day_str).isoweekday()
+            is_prod = 1 if (is_cont or dow <= 5) else 0
+            f_rows.append((
+                plant_id, day_str, ws_code, f"{plant_id}-{ws_code}", "E01", cons, "kWh",
+                price_cny, round(cons * price_cny, 2), "正常" if is_prod else "停产",
+                weather.get(day_str), "opsd_1m_real", is_prod, now_str, 0
+            ))
         cur.executemany(
             """INSERT INTO fact_energy_consumption
                (plant_id, record_date, workshop_code, workshop_id, energy_code, consumption, unit,
@@ -655,23 +568,14 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
             f_rows,
         )
 
-        # Write meter-level daily readings for all 15 OPSD meters
-        m_rows = []
-        for (col, day_str), cons_raw in sorted(daily_sum.items()):
-            if cons_raw < 0:
-                continue
-            m_id, flow = col_to_meter[col]
-            cons = round(cons_raw, 4)
-            pk = round(daily_peak_kw.get((col, day_str), 0.0), 3)
-            m_rows.append((
-                plant_id, m_id, day_str, "E01", cons, 1.0, cons, "kWh", flow, pk, 1, "ok", now_str
-            ))
         cur.executemany(
             """INSERT INTO fact_meter_reading_daily
                (plant_id, meter_id, record_date, energy_code, raw_reading_delta, multiplier_applied,
                 canonical_consumption, canonical_unit, flow_direction, peak_kw, is_reliable_window, quality_flag, updated_at)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-               ON DUPLICATE KEY UPDATE canonical_consumption=VALUES(canonical_consumption), peak_kw=VALUES(peak_kw)""",
+               ON DUPLICATE KEY UPDATE raw_reading_delta=VALUES(raw_reading_delta),
+                canonical_consumption=VALUES(canonical_consumption), peak_kw=VALUES(peak_kw),
+                is_reliable_window=VALUES(is_reliable_window), quality_flag=VALUES(quality_flag)""",
             m_rows,
         )
     conn.commit()
@@ -684,7 +588,11 @@ def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: 
         "workshop_ledger_rows": len(f_rows),
         "meter_daily_rows": len(m_rows),
         "total_grid_import_kwh": round(sum(r[5] for r in f_rows), 2),
-        "price_days_matched": sum(1 for r in f_rows if r[1] in daily_eur_mwh),
+        "price_days_matched": len(f_rows),
+        "meter_period": f"{min(dates)}/{max(dates)}",
+        "grid_meter_days": grid_days,
+        "unpriced_grid_days": grid_days - len(f_rows),
+        "all_grid_import_kwh": round(sum(kwh for col, _, kwh, _ in readings if col in grid), 2),
         "weather_days_matched": sum(1 for r in f_rows if r[1] in weather),
         "has_production": False,
     }
@@ -697,23 +605,7 @@ def ingest_real_hybrid_24(conn, real_root: Path, carbon_factors: dict) -> dict[s
     ws_id = f"{plant_id}-{ws_code}"
     csv_path = real_root / "hybrid_steam_electric_2024" / "data.csv"
 
-    df = pd.read_csv(csv_path)
-    df["record_date"] = df["date"].astype(str).str.slice(0, 10)
-    df = df[(df["record_date"] >= "2024-01-01") & (df["record_date"] <= "2024-12-31")].copy()
-    df["steam_t"] = pd.to_numeric(df["Steam demand (kg/h)"], errors="coerce").fillna(0.0).clip(lower=0.0) / 1000.0
-    df["de_eur_kwh"] = (
-        pd.to_numeric(df["Spot price DE (EUR/kWh)"], errors="coerce").fillna(0.08)
-        + pd.to_numeric(df["Grid tariff DE (EUR/kWh)"], errors="coerce").fillna(0.04)
-    ).clip(lower=0.01)
-    # Daily steam consumption (t) & equivalent steam cost via real hourly German electric-boiler tariff
-    df["hour_cost_cny"] = df["steam_t"] * STEAM_KWH_PER_TON_REF * df["de_eur_kwh"] * EUR_TO_CNY_REF
-
-    daily = (
-        df.groupby("record_date", as_index=False)
-        .agg(steam_t=("steam_t", "sum"), cost_cny=("hour_cost_cny", "sum"), peak_t_h=("steam_t", "max"))
-        .sort_values("record_date")
-    )
-
+    daily = _steam_days(csv_path)
     ensure_calendar_range(conn, date(2024, 1, 1), date(2024, 12, 31))
     upsert_group_and_plant(conn, plant_id, "欧洲蒸汽系统研究输入 (Zenodo 15462750)", "欧洲", "热电联产蒸汽", "Europe/Berlin")
     de_co2_24 = carbon_factors.get("DEU", {}).get("2024", 0.3440)
@@ -745,10 +637,8 @@ def ingest_real_hybrid_24(conn, real_root: Path, carbon_factors: dict) -> dict[s
         m_rows = []
         for r in daily.itertuples(index=False):
             st = round(float(r.steam_t), 3)
-            if st <= 0:
-                continue
             cost = round(float(r.cost_cny), 2)
-            up = round(cost / st, 4)
+            up = round(cost / st, 4) if st else 0.0
             f_rows.append((
                 plant_id, r.record_date, ws_code, ws_id, "E03", st, "t",
                 up, cost, "正常", None, "zenodo_15462750", 1, now_str, 0
@@ -770,14 +660,16 @@ def ingest_real_hybrid_24(conn, real_root: Path, carbon_factors: dict) -> dict[s
                (plant_id, meter_id, record_date, energy_code, raw_reading_delta, multiplier_applied,
                 canonical_consumption, canonical_unit, flow_direction, peak_kw, is_reliable_window, quality_flag, updated_at)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-               ON DUPLICATE KEY UPDATE canonical_consumption=VALUES(canonical_consumption), peak_kw=VALUES(peak_kw)""",
+               ON DUPLICATE KEY UPDATE raw_reading_delta=VALUES(raw_reading_delta),
+                canonical_consumption=VALUES(canonical_consumption), peak_kw=VALUES(peak_kw),
+                is_reliable_window=VALUES(is_reliable_window), quality_flag=VALUES(quality_flag)""",
             m_rows,
         )
     conn.commit()
     return {
         "plant_id": plant_id,
         "source_doi": "https://doi.org/10.5281/zenodo.15462750",
-        "period": "2024-01-01/2024-12-31",
+        "period": f"{daily.record_date.min()}/{daily.record_date.max()}",
         "days": len(f_rows),
         "leap_day_present": any(r[1] == "2024-02-29" for r in f_rows),
         "total_steam_t": round(float(daily["steam_t"].sum()), 2),

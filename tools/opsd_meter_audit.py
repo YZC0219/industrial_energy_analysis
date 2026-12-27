@@ -8,7 +8,8 @@ import pandas as pd
 from domain.energy.meter_replay import METERS
 
 
-def audit(readings: pd.Series, interpolated: pd.Series | None = None) -> pd.DataFrame:
+def audit(readings: pd.Series, interpolated: pd.Series | None = None,
+          *, include_peak: bool = False) -> pd.DataFrame:
     """A day covers [00:00, next midnight], including both meter endpoints."""
     idx = readings.index
     if not isinstance(idx, pd.DatetimeIndex) or idx.tz is None:
@@ -41,6 +42,8 @@ def audit(readings: pd.Series, interpolated: pd.Series | None = None) -> pd.Data
     })
     for hour in range(24):
         result[f"h{hour:02}_kwh"] = np.where(valid, hourly[:, hour] / 1000, np.nan)
+    if include_peak:
+        result["peak_kw"] = np.where(valid, delta.max(axis=1) * 60 / 1000, np.nan)
     if interpolated is not None:
         if not interpolated.index.equals(readings.index):
             raise ValueError("Interpolation labels must match the reading timeline")
@@ -51,6 +54,31 @@ def audit(readings: pd.Series, interpolated: pd.Series | None = None) -> pd.Data
             result[f"h{hour:02}_estimated"] = affected[:, hour]
     result.insert(0, "meter", readings.name)
     return result
+
+
+def complete_meter_days(path: Path, meters, *, chunksize: int = 1440 * 90):
+    """Yield reconciled UTC days and their one-minute peaks, retaining the shared midnight."""
+    columns = list(meters)
+    tail = None
+    for part in pd.read_csv(path, usecols=["utc_timestamp", *columns], chunksize=chunksize):
+        part.index = pd.to_datetime(part.pop("utc_timestamp"), utc=True, errors="raise")
+        if tail is not None:
+            part = pd.concat([tail, part])
+        if not part.index.is_monotonic_increasing or not part.index.is_unique:
+            raise ValueError("Expected ordered, unique OPSD minute timestamps")
+        boundary = part.index[-1].normalize()
+        # Include the endpoint in the preceding day and as the next day's starting counter.
+        tail = part.loc[boundary:]
+        window = part.loc[:boundary]
+        if len(window) < 2:
+            continue
+        for column in columns:
+            readings = window[column]
+            if readings.where(np.isfinite(readings) & (readings >= 0)).count() < 2:
+                continue
+            checked = audit(readings, include_peak=True)
+            for row in checked.loc[checked.reconciled].itertuples(index=False):
+                yield column, row.date_utc, row.daily_kwh, row.peak_kw
 
 
 def main():

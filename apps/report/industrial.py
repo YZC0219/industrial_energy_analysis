@@ -16,7 +16,7 @@ SOURCES = {
     "REAL_STEEL_KR": ("10.24432/C52G8C", "Korean steel mill",
                       "每天 96 个采样点。碳排取数据集报告值，电费按样本参考电价估算。"),
     "REAL_FACTORY_25": ("10.5281/zenodo.19180972", "Irish manufacturing facility",
-                        "爱尔兰车间用电按分表汇总，总表和光伏不重复计入。电费为情景估算，碳排沿用样本的英国参考因子 0.2174 kgCO₂/kWh。"),
+                        "爱尔兰车间用电取自分表的有效读数，剔除全天没有有效采样的记录。总表和光伏不重复计入。电费为情景估算，碳排沿用样本的英国参考因子 0.2174 kgCO₂/kWh。"),
     "REAL_HYBRID_24": ("10.5281/zenodo.15462750", "European steam demand (model input)",
                        "公开研究的模型输入。仅统计 24 小时齐全的用汽日。费用为参考电锅炉成本，碳排按 0.26 tCO₂/t 蒸汽估算。"),
 }

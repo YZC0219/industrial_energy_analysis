@@ -607,10 +607,20 @@ def _build_factory_25_bundle() -> dict[str, Any]:
     raw_meters = _read_real_csv(meter_csv)
     daily_by_ws: dict[str, list[dict[str, Any]]] = {}
     ws_names: dict[str, str] = {}
+    issues = []
     for r in raw_daily:
         code = r.get("车间编码") or ""
         name = r.get("车间名称") or code
         if not code:
+            continue
+        # A sum of zero after every sample was rejected is not a measurement of zero.
+        usable = _flt(r.get("有效窗口数"))
+        if usable is None or usable <= 0:
+            issues.append({
+                "date": r["日期"], "workshop_code": code, "field": "有效窗口",
+                "observed": usable, "expected": _flt(r.get("总窗口数")),
+                "reason": "缺少有效分表读数",
+            })
             continue
         ws_names[code] = name
         row = dict(r)
@@ -646,6 +656,7 @@ def _build_factory_25_bundle() -> dict[str, Any]:
     items.sort(key=lambda x: (x["event_date"], abs(x.get("z_score") or 0)), reverse=True)
     bundle = {
         "plant": plant_meta("REAL_FACTORY_25"),
+        "quality_issues": issues,
         "items": items,
         "workshops": workshops,
         "daily_by_ws": daily_by_ws,

@@ -127,3 +127,23 @@ def test_demo_refresh_is_atomic_and_never_uses_a_stale_report(client, tmp_path, 
     assert client.get("/report").content == page.content
     monkeypatch.setenv("ENERGY_REPORT_HTML", str(tmp_path / "missing.html"))
     assert client.get("/report").status_code == 503
+
+
+def test_irish_report_distinguishes_checked_zero_from_missing_measurements():
+    path = next((Path(__file__).resolve().parents[1] / "data/real_diagnostics").glob("03_*.csv"))
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        raw = {(r["车间编码"], r["日期"]): r for r in csv.DictReader(f)}
+    excluded = {key for key, r in raw.items() if int(r["有效窗口数"]) == 0}
+    measured = {key for key, r in raw.items() if key not in excluded and float(r["用电量_kWh"]) == 0}
+    assert len(raw) == 1451 and len(excluded) == 68 and len(measured) == 28
+    assert ("F25_PRS", "2025-01-01") in excluded
+    assert ("F25_AUT", "2025-01-01") in measured
+    report = industrial.build("REAL_FACTORY_25")
+    points = {(row["code"], row["d"]): row["qty"] for row in report["energy_daily"]}
+    assert points.keys() == raw.keys() - excluded
+    assert all(points[key] == 0 for key in measured)
+    issues = report["source_info"]["quality"]
+    assert {(r["workshop_code"], r["date"]) for r in issues} == excluded
+    assert all(r["observed"] == 0 and r["expected"] > 0 for r in issues)
+    assert report["totals"]["observations"] == 1383
+    assert report["totals"]["cost"] == 1830135.02
