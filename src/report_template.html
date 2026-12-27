@@ -538,7 +538,7 @@ td:first-child{color:var(--ink)}
 <a class="skip-link" href="#energy-overview">跳到能耗概览</a>
 <header class="site-header"><div class="site-header-in">
   <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M16 46H25L38 31H26L39 16H48" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="3" fill="currentColor"/><circle cx="48" cy="16" r="4" fill="currentColor"/></svg></span><span>能迹<small>ENERGYTRACE</small></span></a>
-  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
+  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/opsd/" data-when-local hidden>真实工厂 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
 </div></header>
 <aside class="report-rail" aria-label="分析导航">
   <p class="rail-label">工作空间</p>
@@ -554,6 +554,10 @@ td:first-child{color:var(--ink)}
 <script>
 (() => {
   const root = document.documentElement;
+  const qp = new URLSearchParams(location.search);
+  if (qp.get('embed') === '1') root.classList.add('embed');
+  const qTheme = qp.get('theme');
+  if (qTheme === 'dark' || qTheme === 'light') root.dataset.theme = qTheme;
   const button = document.getElementById('theme-toggle');
   const system = matchMedia('(prefers-color-scheme: dark)');
   const sync = () => button.setAttribute('aria-label', '切换到' + ((root.dataset.theme ? root.dataset.theme === 'dark' : system.matches) ? '浅色' : '深色') + '主题');
@@ -1166,7 +1170,30 @@ function dateMatch(d){
 
 function semanticSelection(){
   var rows = D.ws_daily.filter(function(r){ return wsMatch(r.code) && dateMatch(r.d) && dayMatch(r.day); });
-  return window.EnergySemantic.evaluate(window.ENERGY_SEMANTIC_CONTRACT, rows, D.ws_meta);
+  if (!D.source_info){
+    return window.EnergySemantic.evaluate(window.ENERGY_SEMANTIC_CONTRACT, rows, D.ws_meta);
+  }
+  var safeRows = rows.map(function(r){
+    return {
+      code: r.code, d: r.d, day: r.day, tce: r.tce, co2: r.co2, qty: r.qty || 0,
+      cost: (typeof r.cost === "number" && Number.isFinite(r.cost)) ? r.cost : 0
+    };
+  });
+  var res = window.EnergySemantic.evaluate(window.ENERGY_SEMANTIC_CONTRACT, safeRows, D.ws_meta);
+  var priced = 0, costSum = 0;
+  for (var i = 0; i < rows.length; i++){
+    if (typeof rows[i].cost === "number" && Number.isFinite(rows[i].cost)){
+      priced += 1; costSum += rows[i].cost;
+    }
+  }
+  res.total_cost_yuan = {
+    value: priced ? costSum : null,
+    status: !rows.length ? "empty" : (priced === rows.length ? "ok" : (priced ? "partial" : "missing")),
+    row_count: priced,
+    observations: rows.length,
+    unit: "元"
+  };
+  return res;
 }
 
 /* 聚合: 每加一个维度就多一个循环, 不建索引 —— 19,006 行在浏览器里是毫秒级,
@@ -1174,7 +1201,7 @@ function semanticSelection(){
 function aggAll(){
   var e = D.energy_daily, w = D.ws_daily;
   var byEnergy = {}, byWs = {}, byMonth = {}, byDay = {};
-  var K = {tce:0, cost:0, co2:0, qty:0, days:0};
+  var K = {tce:0, cost:0, co2:0, qty:0, days:0, priced:0, observations:0};
 
   // 日型筛选要**同时**作用到能耗立方体上, 否则 KPI(走 ws_daily) 与
   // 结构卡(走立方体)会在同一个筛选状态下给出两个总数 —— 这份报告的立身之本
@@ -1192,34 +1219,42 @@ function aggAll(){
     var r = e[i];
     if (!wsMatch(r.code) || !dateMatch(r.d)) continue;
     if (skip !== null && skip[r.code + "|" + r.d]) continue;
-    var t = byEnergy[r.e] || (byEnergy[r.e] = {qty:0, tce:0, cost:0, co2:0});
-    t.qty += r.qty; t.tce += r.tce; t.cost += r.cost; t.co2 += r.co2;
-    var s = byWs[r.code] || (byWs[r.code] = {tce:0, cost:0, co2:0});
-    s.tce += r.tce; s.cost += r.cost; s.co2 += r.co2;
+    var hasCost = typeof r.cost === "number" && Number.isFinite(r.cost);
+    var t = byEnergy[r.e] || (byEnergy[r.e] = {qty:0, tce:0, cost:0, priced:0, pricedQty:0, co2:0});
+    t.qty += r.qty; t.tce += r.tce; t.co2 += r.co2;
+    if (hasCost){ t.cost += r.cost; t.priced += 1; t.pricedQty += r.qty; }
+    var s = byWs[r.code] || (byWs[r.code] = {tce:0, cost:0, priced:0, co2:0});
+    s.tce += r.tce; s.co2 += r.co2;
+    if (hasCost){ s.cost += r.cost; s.priced += 1; }
     var ym = r.d.slice(0, 7);
-    var m = byMonth[ym] || (byMonth[ym] = {tce:0, cost:0, co2:0});
-    m.tce += r.tce; m.cost += r.cost; m.co2 += r.co2;
+    var m = byMonth[ym] || (byMonth[ym] = {tce:0, cost:0, priced:0, co2:0});
+    m.tce += r.tce; m.co2 += r.co2;
+    if (hasCost){ m.cost += r.cost; m.priced += 1; }
   }
 
   // 天数按**去重日期**计, 不能按行数累加 —— ws_daily 的粒度是 (车间×日), 一行
   // 累加会把 8 个车间乘进去(近 6 月会报 1,480 天, 实际只有 185 天)。KPI 里那个
   // 天数要和报告正文、日均分母是同一个值, 所以在这里集合去重。
   var daySeen = {};
+  var pricedDaySeen = {};
   for (var j = 0; j < w.length; j++){
     var q = w[j];
     if (!wsMatch(q.code) || !dateMatch(q.d) || !dayMatch(q.day)) continue;
     // Q28 是车间日。各日型的日均值也要用选中的自然日去重，不能除以车间日数。
-    var dt = byDay[q.day] || (byDay[q.day] = {days:0, tce:0, cost:0, co2:0});
+    var qCost = typeof q.cost === "number" && Number.isFinite(q.cost);
+    var dt = byDay[q.day] || (byDay[q.day] = {days:0, pricedDays:0, tce:0, cost:0, priced:0, co2:0});
     if (!daySeen[q.d]) dt.days += 1;
-    dt.tce += q.tce; dt.cost += q.cost; dt.co2 += q.co2;
-    K.tce += q.tce; K.cost += q.cost; K.co2 += q.co2; K.qty += q.qty;
+    if (qCost && !pricedDaySeen[q.d]){ dt.pricedDays += 1; pricedDaySeen[q.d] = 1; }
+    dt.tce += q.tce; dt.co2 += q.co2;
+    if (qCost){ dt.cost += q.cost; dt.priced += 1; K.priced += 1; K.cost += q.cost; }
+    K.tce += q.tce; K.co2 += q.co2; K.qty += q.qty; K.observations += 1;
     daySeen[q.d] = 1;
   }
   K.days = 0;
   for (var dd in daySeen) K.days += 1;
   var metrics = semanticSelection();
   K.tce = metrics.total_energy_tce.value === null ? 0 : metrics.total_energy_tce.value;
-  K.cost = metrics.total_cost_yuan.value === null ? 0 : metrics.total_cost_yuan.value;
+  K.cost = D.source_info ? metrics.total_cost_yuan.value : (metrics.total_cost_yuan.value === null ? 0 : metrics.total_cost_yuan.value);
   K.co2 = metrics.total_carbon_tco2.value === null ? 0 : metrics.total_carbon_tco2.value;
   K.tce_ex = metrics.net_energy_tce.value;
   return {byEnergy:byEnergy, byWs:byWs, byMonth:byMonth, byDay:byDay, K:K};
@@ -1230,8 +1265,8 @@ function rebuildView(A){
   if (!isFiltered()) return D;
   var mixTotal = 0, wsTotal = 0;
   var mixCost = 0, wsCost = 0;
-  for (var ek in A.byEnergy) mixCost += A.byEnergy[ek].cost;
-  for (var wk in A.byWs) wsCost += A.byWs[wk].cost;
+  for (var ek in A.byEnergy) if (A.byEnergy[ek].priced) mixCost += A.byEnergy[ek].cost;
+  for (var wk in A.byWs) if (A.byWs[wk].priced) wsCost += A.byWs[wk].cost;
   for (var k in A.byEnergy) mixTotal += A.byEnergy[k].tce;
   for (var c in A.byWs) wsTotal += A.byWs[c].tce;
 
@@ -1240,8 +1275,10 @@ function rebuildView(A){
     var v = A.byEnergy[code], m = D.en_meta[code] || {name:code, unit:""};
     energy_mix.push({name:m.name, unit:m.unit, qty:v.qty, tce:v.tce,
       tce_pct: mixTotal ? v.tce / mixTotal * 100 : 0,
-      cost:v.cost, cost_pct: window.EnergySemantic.share(v.cost, mixCost), co2:v.co2,
-      price: v.qty ? v.cost / v.qty : 0});
+      cost: v.priced ? v.cost : null,
+      cost_pct: v.priced && mixCost > 0 ? window.EnergySemantic.share(v.cost, mixCost) : null,
+      co2:v.co2,
+      price: v.pricedQty ? v.cost / v.pricedQty : null});
   }
   energy_mix.sort(function(a, b){ return b.tce - a.tce; });
 
@@ -1249,16 +1286,19 @@ function rebuildView(A){
   for (var wc in A.byWs){
     var sv = A.byWs[wc], wm = D.ws_meta[wc] || {name:wc, proc:""};
     workshops.push({code:wc, name:wm.name, process:wm.proc, tce:sv.tce,
-      tce_pct: wsTotal ? sv.tce / wsTotal * 100 : 0, cost:sv.cost,
-      cost_pct: window.EnergySemantic.share(sv.cost, wsCost), co2:sv.co2,
+      tce_pct: wsTotal ? sv.tce / wsTotal * 100 : 0,
+      cost: sv.priced ? sv.cost : null,
+      cost_pct: sv.priced && wsCost > 0 ? window.EnergySemantic.share(sv.cost, wsCost) : null,
+      co2:sv.co2,
       utility: wm.proc === "公用工程"});
   }
   workshops.sort(function(a, b){ return b.tce - a.tce; });
 
   var monthly = Object.keys(A.byMonth).sort().map(function(ym){
-    return {ym:ym, tce:A.byMonth[ym].tce, cost:A.byMonth[ym].cost,
-            co2:A.byMonth[ym].co2, mom:null,
-            ci: A.byMonth[ym].tce ? A.byMonth[ym].co2 / A.byMonth[ym].tce : null};
+    var mv = A.byMonth[ym];
+    return {ym:ym, tce:mv.tce, cost:mv.priced ? mv.cost : null,
+            co2:mv.co2, mom:null,
+            ci: mv.tce ? mv.co2 / mv.tce : null};
   });
   // 环比在筛选后重算: 只有当上一个月也在区间内时才有意义, 否则留 null(显示 "—")
   for (var i = 0; i < monthly.length; i++){
@@ -1273,13 +1313,15 @@ function rebuildView(A){
     return ORDER[a] - ORDER[b];
   }).map(function(nm){
     var v = A.byDay[nm], n = v.days;
-    return {name:nm, days:n, tce:v.tce / n, cost:v.cost / n, co2:v.co2 / n};
+    return {name:nm, days:n, tce:v.tce / n,
+            cost: v.pricedDays ? v.cost / v.pricedDays : null,
+            co2:v.co2 / n};
   });
 
   VIEW = Object.create(D);          // 原型指向 D: 没覆写的字段(unit_series 等)照常取到
   var K = A.K;
   VIEW.totals = {days:K.days, tce:K.tce, cost:K.cost, co2:K.co2,
-                 tce_ex:K.tce_ex,
+                 tce_ex:K.tce_ex, priced:K.priced, observations:K.observations,
                  filtered:true};
   VIEW.energy_mix = energy_mix;
   VIEW.workshops = workshops;
@@ -1377,7 +1419,7 @@ function drawMix(host, W, T, narrow){
   var rowH = narrow ? 46 : 50;
   var H = padT + rows.length * rowH + axisH;
   var plotX = nameW, plotW = Math.max(60, W - nameW - padR);
-  var maxV = Math.max.apply(null, rows.map(function(r){ return Math.max(r.tce_pct, r.cost_pct); }));
+  var maxV = Math.max.apply(null, rows.map(function(r){ return Math.max(r.tce_pct || 0, r.cost_pct || 0); }));
   var sc = ticks(maxV, 3);
   var x = function(v){ return plotX + v / sc.top * plotW; };
 
@@ -1409,7 +1451,7 @@ function drawMix(host, W, T, narrow){
 
     [[r.tce_pct, T.m1, g1], [r.cost_pct, T.m2, g2]].forEach(function(p){
       var v = p[0], col = p[1], y = p[2];
-      if (v <= 0){ return; }
+      if (v === null || v === undefined || !(v > 0)){ return; }
       var w = Math.max(2, x(v) - plotX);
       var rad = Math.min(4, w / 2);
       mk("path", {
@@ -1431,10 +1473,10 @@ function drawMix(host, W, T, narrow){
       showTip(host, ev.clientX - b.left, ev.clientY - b.top,
         '<span class="tip-t">' + r.name + "（" + r.unit + "）</span>" +
         '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m1+'"></i>折标煤占比</span><span>' + r.tce_pct.toFixed(2) + "%</span></div>" +
-        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>费用占比</span><span>' + r.cost_pct.toFixed(2) + "%</span></div>" +
-        '<div class="tip-r"><span>差（费用−折标煤）</span><span>' + (r.cost_pct - r.tce_pct).toFixed(2) + " pp</span></div>" +
+        '<div class="tip-r"><span><i class="tip-k" style="background:'+T.m2+'"></i>费用占比</span><span>' + (r.cost_pct === null || r.cost_pct === undefined ? "参考电价缺失" : r.cost_pct.toFixed(2) + "%") + "</span></div>" +
+        '<div class="tip-r"><span>差（费用−折标煤）</span><span>' + (r.cost_pct === null || r.cost_pct === undefined ? "—" : (r.cost_pct - r.tce_pct).toFixed(2) + " pp") + "</span></div>" +
         '<div class="tip-r"><span>折标煤</span><span>' + num(r.tce, 2) + " tce</span></div>" +
-        '<div class="tip-r"><span>费用</span><span>¥' + num(r.cost, 0) + "</span></div>");
+        '<div class="tip-r"><span>费用</span><span>' + (r.cost === null || r.cost === undefined ? "参考电价缺失" : "¥" + num(r.cost, 0)) + "</span></div>");
     });
     rect.addEventListener("mouseleave", function(){ hideTip(host); });
   });
@@ -2338,19 +2380,24 @@ var TABLES = {
   mix: function(){
     return buildTable(["能源","单位","实物消耗量","折标煤 tce","折标煤占比","费用 元","费用占比","碳排放 tCO₂"],
       VIEW.energy_mix.map(function(r){
-        return [r.name, r.unit, num(r.qty, 2), num(r.tce, 2), r.tce_pct.toFixed(2)+"%", num(r.cost, 2), r.cost_pct.toFixed(2)+"%", num(r.co2, 2)];
+        return [r.name, r.unit, num(r.qty, 2), num(r.tce, 2), r.tce_pct.toFixed(2)+"%",
+                (r.cost===null||r.cost===undefined) ? "参考电价缺失" : num(r.cost, 2),
+                (r.cost_pct===null||r.cost_pct===undefined) ? "—" : r.cost_pct.toFixed(2)+"%", num(r.co2, 2)];
       }));
   },
   workshops: function(){
     return buildTable(["车间","工序","综合能耗 tce","占比","能源费用 元","费用占比","碳排放 tCO₂"],
       VIEW.workshops.map(function(r){
-        return [r.name, r.process, num(r.tce,2), r.tce_pct.toFixed(2)+"%", num(r.cost,2), r.cost_pct.toFixed(2)+"%", num(r.co2,2)];
+        return [r.name, r.process, num(r.tce,2), r.tce_pct.toFixed(2)+"%",
+                (r.cost===null||r.cost===undefined) ? "参考电价缺失" : num(r.cost,2),
+                (r.cost_pct===null||r.cost_pct===undefined) ? "—" : r.cost_pct.toFixed(2)+"%", num(r.co2,2)];
       }));
   },
   monthly: function(){
     return buildTable(["年月","综合能耗 tce","能源费用 元","碳排放 tCO₂","环比"],
       VIEW.monthly.map(function(r){
-        return [r.ym, num(r.tce,2), num(r.cost,2), num(r.co2,2), (r.mom===null||r.mom===undefined) ? "—" : r.mom.toFixed(2)+"%"];
+        return [r.ym, num(r.tce,2), (r.cost===null||r.cost===undefined) ? "参考电价缺失" : num(r.cost,2),
+                num(r.co2,2), (r.mom===null||r.mom===undefined) ? "—" : r.mom.toFixed(2)+"%"];
       }));
   },
   carbon: function(){
@@ -2573,24 +2620,94 @@ function initToggles(){
 /* ---------------- 静态内容 ----------------
    initStatic 会被 applyFilter() 再调一次(刷新 KPI / 日型 / hero 数字), 所以它
    必须幂等: 只写自身容器, 不注册任何监听器(监听器都在 initToggles/initSwitches 里)。 */
+function formatYuan(v){
+  if (v === null || v === undefined || !Number.isFinite(v)) return {v:"参考电价缺失", u:""};
+  if (Math.abs(v) >= 1e8) return {v:"¥" + (v / 1e8).toFixed(3), u:"亿"};
+  if (Math.abs(v) >= 1e4) return {v:"¥" + (v / 1e4).toFixed(2), u:"万"};
+  return {v:"¥" + num(v, 0), u:""};
+}
+
 function initStatic(){
   var T = VIEW.totals;
   var nd = T.days;
+  var SI = D.source_info || null;
 
   var f = document.querySelector('[data-fill="tce"]');
   f.innerHTML = nd ? num(T.tce, 2) + '<span class="hero-unit">tce</span>' : "—";
 
+  // 真实工业厂报告标明真实出处、DOI 与口径边界，不沿用 P01 模拟样本话术。
+  if (SI){
+    document.title = SI.name + " · 全厂能耗体检 | 能迹 EnergyTrace";
+    var factsEl = document.querySelector(".masthead .facts");
+    if (factsEl && !factsEl.dataset.realBound){
+      factsEl.dataset.realBound = "1";
+      var policyNote = SI.forecast ? (" · 判断方式：" + (SI.forecast === "auto" ? "逐周自动选模" : "四周中位数")) : "";
+      factsEl.innerHTML =
+        "<li>真实数据源 <b>" + SI.name + "</b>（" + SI.title + "）</li>" +
+        "<li>DOI / 溯源 <b>" + SI.doi + "</b></li>" +
+        "<li>检出异常 <b>" + SI.anomalies + " 条</b>" + policyNote + "</li>" +
+        "<li>口径与边界 <b>" + SI.note + "</b></li>";
+    }
+    var qNote = document.getElementById("source-quality-note");
+    if (!qNote){
+      qNote = document.createElement("div");
+      qNote.id = "source-quality-note";
+      qNote.className = "note warn";
+      qNote.style.gridColumn = "1 / -1";
+      var ov = document.getElementById("energy-overview");
+      if (ov) ov.appendChild(qNote);
+    }
+    var qList = Array.isArray(SI.quality) ? SI.quality : [];
+    if (qList.length){
+      var preview = qList.slice(0, 4).map(function(q){
+        var obs = (q.observed !== undefined && q.expected !== undefined) ? ("（" + q.observed + "/" + q.expected + " " + q.field + "）") : "";
+        return q.date + " " + q.workshop_code + obs;
+      }).join("、");
+      var tail = qList.length > 4 ? (" 等共 " + qList.length + " 条") : ("（共 " + qList.length + " 条）");
+      qNote.hidden = false;
+      qNote.innerHTML = '<span class="mark"></span><div><b>数据质量剔除提示：</b>已单独列出并剔除 ' + preview + tail +
+        " 采样不完整记录，未补零、不纳入统计合计与异常基准。</div>";
+    } else {
+      qNote.hidden = true;
+    }
+    if (!document.body.dataset.realMethodBound){
+      document.body.dataset.realMethodBound = "1";
+      document.querySelectorAll("section.sec").forEach(function(sec){
+        var h2 = sec.querySelector(".sec-head h2");
+        if (!h2 || h2.textContent.indexOf("这份报告是怎么算出来的") < 0) return;
+        var sub = sec.querySelector(".sec-head .sec-sub");
+        if (sub) sub.textContent = "全部数字与智能诊断操作台共用同一批通过完整性校验的真实记录，动态现算生成。";
+        var notes = sec.querySelectorAll(".stack .note");
+        if (notes[0]){
+          var policyText = SI.forecast ? (SI.forecast === "auto" ? "逐周自动选模" : "四周中位数") : "统计基线";
+          notes[0].innerHTML = '<span class="mark"></span><div><b>数据来源与计算链路</b>　真实公开工业数据集 <code>' +
+            String(SI.doi || "").replace(/</g, "&lt;") + '</code>（' + String(SI.name || "").replace(/</g, "&lt;") +
+            '）→ 完整性校验（隔离采样不完整记录，未补零）→ <code>apps/report/industrial.py</code> 与 <code>src/real_plant_diagnostics.py</code> 共用同一批有效记录动态汇总与异常检出（' +
+            policyText + '，检出 ' + Number(SI.anomalies || 0) + ' 条）。</div>';
+        }
+        var warnNote = sec.querySelector(".stack .note.warn");
+        if (warnNote){
+          warnNote.innerHTML = '<span class="mark"></span><div><b>口径边界</b>　' +
+            String(SI.note || "").replace(/</g, "&lt;") +
+            ' 无参考电价记录保留为空，不按 0 元计入费用合计或帕累托；折标煤统一按当量值核算。</div>';
+        }
+      });
+    }
+  }
+
   // 标题跟随当前筛选口径。
 
   document.getElementById("hero-label").textContent =
-    T.filtered ? "筛选区间综合能耗" : "{{period.duration}}综合能耗";
+    T.filtered ? "筛选区间综合能耗" : (SI ? (SI.name + " 综合能耗") : "{{period.duration}}综合能耗");
   document.getElementById("hero-note").textContent =
-    !nd ? "当前筛选区间没有数据" : T.filtered ? "折标煤当量值 · 已按筛选条件重算" : "折标煤当量值，含公用工程口径";
+    !nd ? "当前筛选区间没有数据" :
+    T.filtered ? "折标煤当量值 · 已按筛选条件重算" :
+    (SI ? "折标煤当量值 · 仅统计通过完整性校验的真实记录" : "折标煤当量值，含公用工程口径");
 
   // 净用能按语义层从车间日明细重算；没有净用能数据时隐藏。
   var exWrap = document.getElementById("tce-ex-wrap");
-  if (exWrap) exWrap.hidden = T.tce_ex === null;
-  if (T.tce_ex !== null){
+  if (exWrap) exWrap.hidden = Boolean(SI) || T.tce_ex === null;
+  if (!SI && T.tce_ex !== null){
     document.querySelector('[data-fill="tce_ex"]').textContent = num(T.tce_ex, 2);
     // 占比也一并插值: 早先手写 72.7%, 实算 72.774% 应进位到 72.8% —— 手写的是
     // 截断值。这个数随数据变, 手写必然漂。
@@ -2598,16 +2715,23 @@ function initStatic(){
       T.tce ? changeLabel(T.tce_ex / T.tce * 100, 1) : "—";
   }
 
+  var hasCost = T.cost !== null && T.cost !== undefined && Number.isFinite(T.cost);
+  var costFmt = nd ? (SI ? formatYuan(T.cost) : {v:"¥" + (T.cost/1e8).toFixed(3), u:" 亿"}) : {v:"—", u:""};
+  var partialPrice = SI && T.priced !== undefined && T.observations !== undefined && T.priced < T.observations;
+  var costNote = !nd ? "筛选区间 0 天" :
+    !hasCost ? "当前区间无参考电价记录（未按 0 元计入）" :
+    partialPrice ? ("仅按有参考电价的 " + T.priced + "/" + T.observations + " 条记录估算，其余缺失未按 0 元计入") :
+    ((T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天，日均 ¥" + num(T.cost/nd, 0));
+
   var kpis = [
-    {l:"能源费用合计", v:nd ? "¥" + (T.cost/1e8).toFixed(3) + " 亿" : "—", u:"",
-     n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天，日均 ¥" + num(T.cost/nd, 0) : "筛选区间 0 天"},
+    {l: SI ? "参考能源费用" : "能源费用合计", v: costFmt.v, u: costFmt.u, n: costNote},
     {l:"碳排放合计", v:nd ? num(T.co2, 2) : "—", u:"tCO₂",
      n:nd ? "日均 " + (T.co2/nd).toFixed(1) + " tCO₂" : "无日均数据"},
     {l:"日均综合能耗", v:nd ? (T.tce/nd).toFixed(2) : "—", u:"tce",
      n:nd ? "相当于日均 " + num(T.tce/nd*1000, 0) + " kgce" : "无日均数据"},
     (T.filtered
       ? {l:"纳入统计", v:String(T.days), u:"天", n:"筛选后明细"}
-      : {l:"统计范围", v:D.workshops.length + " × " + D.energy_mix.length, u:"车间 × 能源", n:D.totals.days + " 天 · " + num(D.energy_daily.length, 0) + " 条能耗明细"})
+      : {l:"统计范围", v:D.workshops.length + " × " + D.energy_mix.length, u:"车间 × 能源", n:D.totals.days + " 天 · " + num(D.energy_daily.length, 0) + " 条有效能耗明细"})
   ];
   document.getElementById("kpis").innerHTML = kpis.map(function(k){
     return '<div class="kpi"><p class="kpi-label">' + k.l + '</p>' +
@@ -2641,9 +2765,11 @@ function initStatic(){
   if (!baseRow) baseRow = VIEW.daytype[0];
   document.getElementById("daytype").innerHTML = VIEW.daytype.map(function(r){
     var d = baseRow.tce ? (r.tce - baseRow.tce) / baseRow.tce * 100 : null;
+    var dtCost = (r.cost === null || r.cost === undefined || !Number.isFinite(r.cost))
+      ? "参考电价缺失" : ("日均 ¥" + num(r.cost, 0));
     return '<div class="dt-row">' +
       '<div><div class="dt-name">' + r.name + '</div>' +
-      '<div class="dt-days">' + r.days + " 天 · 日均 ¥" + num(r.cost, 0) + "</div></div>" +
+      '<div class="dt-days">' + r.days + " 天 · " + dtCost + "</div></div>" +
       '<div class="dt-val">' + r.tce.toFixed(2) + '<u>tce</u></div>' +
       '<div class="dt-delta">' + (r === baseRow ? "基准" : changeLabel(d)) + "</div>" +
       "</div>";
@@ -3020,7 +3146,9 @@ function dashTokens(){
 function drawDashKpis(){
   var T = VIEW.totals, nd = T.days;
   var semantics = semanticSelection();
-  var cost = semantics.total_cost_yuan.value === null ? 0 : semantics.total_cost_yuan.value;
+  var SI = D.source_info || null;
+  var costRaw = semantics.total_cost_yuan.value;
+  var cost = (!SI && costRaw === null) ? 0 : costRaw;
   var co2 = semantics.total_carbon_tco2.value === null ? 0 : semantics.total_carbon_tco2.value;
   var dv = D.derived || {};
   var standbyTce = dv.standby_tce || 0;
@@ -3055,11 +3183,18 @@ function drawDashKpis(){
   var mm = VIEW.monthly.length > 1 ? VIEW.monthly[VIEW.monthly.length - 1] : null;
   var mom = mm && mm.mom !== null && mm.mom !== undefined ? mm.mom : null;
 
+  var dashCostFmt = nd ? (SI ? formatYuan(cost) : {v:"¥" + (cost / 1e8).toFixed(3), u:"亿"}) : {v:"—", u:""};
+  var dashCostPartial = SI && semantics.total_cost_yuan.status === "partial";
+  var dashCostNote = !nd ? "无日均数据" :
+    (cost === null ? "当前区间无参考电价（未按 0 元计入）" :
+    (dashCostPartial ? ("按有参考电价的 " + semantics.total_cost_yuan.row_count + "/" + semantics.total_cost_yuan.observations + " 条估算") :
+    ("日均 ¥" + num(cost / nd, 0))));
+
   var tiles = [
     {l:"综合能耗", v:nd ? num(T.tce, 1) : "—", u:"tce",
      n:nd ? (T.filtered ? "筛选区间 " : "{{period.duration}} ") + nd + " 天 · 日均 " + (T.tce / nd).toFixed(2) : "筛选区间 0 天"},
-    {l:"能源费用", v:nd ? "¥" + (cost / 1e8).toFixed(3) : "—", u:"亿",
-     n:nd ? "日均 ¥" + num(cost / nd, 0) : "无日均数据"},
+    {l: SI ? "参考能源费用" : "能源费用", v: dashCostFmt.v, u: dashCostFmt.u,
+     n: dashCostNote},
     {l:"碳排放", v:nd ? num(co2, 1) : "—", u:"tCO₂",
      n:"碳排强度 " + (T.tce ? (co2 / T.tce).toFixed(3) : "—") + " tCO₂/tce"},
     {l:"单位产品能耗", v:ue === null ? "—" : ue.toFixed(1), u:ue === null ? "" : "kgce/产量单位",
@@ -3067,8 +3202,8 @@ function drawDashKpis(){
     {l:"末期环比", v:mom === null ? "—" : pct(mom, 1), u:"",
      n:mm ? mm.ym + " 相对上月" : "区间不足两月",
      cls: mom === null ? "" : (mom > 0 ? "up" : "down")},
-    {l:"待机损耗", v:num(standbyTce, 1), u:"tce",
-     n:"全期口径 · 不随筛选变化"}
+    {l:"待机损耗", v: (SI && !standbyTce) ? "—" : num(standbyTce, 1), u: (SI && !standbyTce) ? "" : "tce",
+     n: (SI && !standbyTce) ? "无停产台账 · 未计量" : "全期口径 · 不随筛选变化"}
   ];
   document.getElementById("dash-kpis").innerHTML = tiles.map(function(k){
     return '<div class="dkpi"><p class="dkpi-label">' + k.l + "</p>" +
@@ -3627,6 +3762,9 @@ function drawDashPareto(host, W, T, narrow){
   var f = dashFrame(host, "能源费用帕累托分析", narrow ? 220 : 250);
   if (!f) return;
   var svg = f.svg, H = f.H;
+  if (D.source_info && !VIEW.energy_mix.some(function(r){ return typeof r.cost === "number" && r.cost > 0; })){
+    host.textContent = "参考电价缺失，暂不绘制费用帕累托"; return;
+  }
   var rows = VIEW.energy_mix.slice().sort(function(a, b){ return b.cost - a.cost; });
   var total = rows.reduce(function(a, r){ return a + r.cost; }, 0);
   if (!(total > 0)){ host.textContent = "无数据"; return; }

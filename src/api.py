@@ -101,7 +101,7 @@ h1{font:600 clamp(30px,4.4vw,46px)/1.15 var(--font-display);margin:0 0 12px;lett
 .primary-head{display:flex;align-items:baseline;gap:14px;padding:22px 26px 0}
 h2{font:600 19px/1.3 var(--font-display);margin:0;letter-spacing:-.01em}
 .primary-head p{margin:0;font-size:13px;color:var(--ink-2)}
-.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:22px 18px 18px;gap:12px}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:22px 18px 18px;gap:12px}
 a.view{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border-radius:10px;
   border:1px solid var(--line);background:var(--surface-2);color:inherit;text-decoration:none;
   min-width:0;transition:border-color .18s,background .18s}
@@ -147,12 +147,13 @@ footer code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size
 <section class="primary" aria-labelledby="g-main">
   <div class="primary-head">
     <h2 id="g-main">能耗分析</h2>
-    <p>同一页面内的三个视图 · 共用筛选与数据</p>
+    <p>从全厂概览进入报告、诊断和多厂对比</p>
   </div>
   <div class="views">
     <a class="view" href="/report"><b>报告</b><span>能源总览、车间排名、冷暖与产能关联；正文数字逐条标注口径。</span><small>01 / REPORT</small></a>
     <a class="view" href="/report?view=dash"><b>数据大屏</b><span>按车间、能源品种、日期区间联动的驾驶舱视图。</span><small>02 / DASHBOARD</small></a>
     <a class="view" href="/report?view=ops"><b>操作台</b><span>异常清单、证据详情、受控问答与处置反馈，每次判断留痕。</span><small>03 / CONSOLE</small></a>
+    <a class="view" href="/opsd/"><b>多厂工作台</b><span>切换德国、韩国、英国和欧洲蒸汽样本，核查异常、查看报告，回放德国小时电表。</span><small>04 / REAL SITES</small></a>
   </div>
 </section>
 
@@ -192,6 +193,9 @@ def data_explorer():
     from fastapi.responses import FileResponse
     return FileResponse(ROOT / "src" / "data_explorer.html")
 
+
+from apps.api.routers import plants
+app.include_router(plants.router)
 
 app.include_router(reports.page_router)
 

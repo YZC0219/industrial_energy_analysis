@@ -11,7 +11,8 @@ import urllib.request
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
+from functools import lru_cache
+from typing import Callable, Iterable
 
 
 ALLOWED_SOURCE_TYPES={"metric_dictionary","sql_result","anomaly_evidence"}
@@ -49,6 +50,34 @@ def _tokens(question: str) -> set[str]:
     return {token for token in tokens if len(token)>=2}
 
 
+@lru_cache(maxsize=16)
+def _csv_evidence(path: Path, modified_ns: int, size: int) -> tuple[Evidence, ...]:
+    evidence = []
+    query=re.match(r"(Q\d+)",path.name)
+    source_type="anomaly_evidence" if query and query.group(1) in ANOMALY_QUERIES else "sql_result"
+    with path.open(encoding="utf-8-sig",newline="") as handle:
+        for row_number,row in enumerate(csv.DictReader(handle),2):
+            values={key:value for key,value in row.items() if value not in (None,"")}
+            key_parts=list(values.items())[:2]
+            record_key="|".join(f"{key}={value}" for key,value in key_parts) or f"row:{row_number}"
+            text_value=" ".join([path.stem,*(f"{key}={value}" for key,value in values.items())])
+            evidence.append(Evidence(f"{path.stem}-{row_number}",source_type,
+                                     path.as_posix(),record_key,values,text_value))
+    return tuple(evidence)
+
+
+def load_scoped_evidence(sql_dir: Path, filenames: Iterable[str]) -> list[Evidence]:
+    """Read only the requested warehouse snapshots, invalidating on change."""
+    evidence = []
+    for name in sorted(set(filenames)):
+        path = sql_dir / name
+        if path.name != name or not (name.startswith("Q") and name.endswith(".csv")) or not path.is_file():
+            continue
+        stat = path.stat()
+        evidence.extend(_csv_evidence(path, stat.st_mtime_ns, stat.st_size))
+    return evidence
+
+
 def load_evidence(metric_dictionary: Path, sql_dir: Path) -> list[Evidence]:
     evidence=[]
     for number,line in enumerate(metric_dictionary.read_text(encoding="utf-8").splitlines(),1):
@@ -56,17 +85,7 @@ def load_evidence(metric_dictionary: Path, sql_dir: Path) -> list[Evidence]:
         if value and not value.startswith("---"):
             evidence.append(Evidence(f"metric-{number}","metric_dictionary",
                                      metric_dictionary.as_posix(),f"line:{number}",value,value))
-    for path in sorted(sql_dir.glob("Q*.csv")):
-        query=re.match(r"(Q\d+)",path.name)
-        source_type="anomaly_evidence" if query and query.group(1) in ANOMALY_QUERIES else "sql_result"
-        with path.open(encoding="utf-8-sig",newline="") as handle:
-            for row_number,row in enumerate(csv.DictReader(handle),2):
-                values={key:value for key,value in row.items() if value not in (None,"")}
-                key_parts=list(values.items())[:2]
-                record_key="|".join(f"{key}={value}" for key,value in key_parts) or f"row:{row_number}"
-                text_value=" ".join([path.stem,*(f"{key}={value}" for key,value in values.items())])
-                evidence.append(Evidence(f"{path.stem}-{row_number}",source_type,
-                                         path.as_posix(),record_key,values,text_value))
+    evidence.extend(load_scoped_evidence(sql_dir, (p.name for p in sql_dir.glob("Q*.csv"))))
     return evidence
 
 
