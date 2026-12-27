@@ -19,6 +19,7 @@
     }
     if (section.hidden) section.dataset.sourceUnavailable = 'true';
   });
+  const si = window.REPORT && window.REPORT.source_info ? window.REPORT.source_info : null;
   const masthead = page.querySelector('.masthead');
   masthead.dataset.reportGroup = 'overview';
   const facts = masthead.querySelector('.facts');
@@ -26,14 +27,21 @@
     const disclosure = document.createElement('details');
     disclosure.className = 'data-notes';
     disclosure.dataset.reportGroup = 'overview';
-    disclosure.innerHTML = '<summary>数据来源与统计口径<span>模拟数据 · 可复现</span></summary>';
+    disclosure.innerHTML = si
+      ? '<summary>数据来源与统计口径<span>真实公开实测 · DOI 溯源</span></summary>'
+      : '<summary>数据来源与统计口径<span>模拟数据 · 可复现</span></summary>';
     disclosure.append(facts);
     page.querySelector('.overview-charts').after(disclosure);
   }
   page.querySelectorAll('.sec-head > .sec-sub').forEach(paragraph => {
     const detail = document.createElement('details');
     detail.className = 'analysis-note';
-    detail.innerHTML = '<summary>展开分析解读与口径</summary>';
+    const summary = document.createElement('summary');
+    summary.textContent = '展开分析解读与口径';
+    detail.append(summary);
+    detail.addEventListener('toggle', () => {
+      summary.textContent = detail.open ? '收起分析解读与口径' : '展开分析解读与口径';
+    });
     paragraph.before(detail);
     detail.append(paragraph);
   });
@@ -80,7 +88,9 @@
   });
   const foot = document.createElement('footer');
   foot.className = 'report-foot';
-  foot.textContent = '能迹 EnergyTrace · 模拟数据分析报告 · 筛选图表与指标联动，章节解读采用全期基准。';
+  foot.textContent = si
+    ? ('能迹 EnergyTrace · 真实工业实测分析报告（' + si.name + '）· 筛选图表与指标联动，未计量字段如实留空。')
+    : '能迹 EnergyTrace · 模拟数据分析报告 · 筛选图表与指标联动，章节解读采用全期基准。';
   page.append(foot);
   selectPanel(hashGroups[location.hash.slice(1)] || 'overview', false);
 })();

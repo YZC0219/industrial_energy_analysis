@@ -94,7 +94,9 @@ html.ops-mode .ops-console{
 h2{font-size:clamp(21px,2.1vw,28px);font-weight:500;line-height:1.5;letter-spacing:-.03em}
 .sec-sub{font-size:13px;line-height:1.9;color:var(--ink-2)}
 .analysis-note,.chart-explainer,.data-notes{font-size:12px;line-height:1.85;color:var(--ink-2);border:1px solid var(--ring);border-radius:7px;background:var(--surface)}
-.analysis-note summary,.chart-explainer summary,.data-notes summary{padding:9px 12px;cursor:pointer;color:var(--muted);font-size:11px}
+.analysis-note summary,.chart-explainer summary,.data-notes summary{padding:9px 12px;cursor:pointer;color:var(--muted);font-size:11px;border-radius:6px;outline:none;transition:color .15s ease}
+.analysis-note summary:hover,.data-notes summary:hover{color:var(--ink)}
+.analysis-note summary:focus-visible,.chart-explainer summary:focus-visible,.data-notes summary:focus-visible{outline:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 .analysis-note>p,.chart-explainer>p{padding:0 12px 12px;margin:0}
 .chart-explainer{background:transparent;border:0}.chart-explainer summary{padding:0;color:var(--accent)}.chart-explainer>p{padding:8px 0 0}
 .data-notes summary{display:flex;justify-content:space-between;gap:12px}.data-notes summary span{font-size:10px}
