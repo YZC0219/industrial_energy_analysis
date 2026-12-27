@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src"))  # Existing report helpers import sibling clean_data.
+sys.path.insert(0, str(ROOT))
 from apps.report import cli as make_report
 from apps.api.app import app
 from governance.semantic.catalog import catalog, metric, query

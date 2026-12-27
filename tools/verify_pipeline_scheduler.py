@@ -34,9 +34,10 @@ def run():
     work.mkdir(parents=True)
     project = work / "project"
     project.mkdir()
-    for name in ("src", "tools", "sql", "ml", "quality", "hive", "spark", "datax", "governance", "optimization"):
-        shutil.copytree(ROOT / name, project / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for name in ("data", "output", "docs", "dags"):
+    for name in ("apps", "domain", "tools", "pipelines", "infrastructure", "governance", "intelligence", "configs"):
+        shutil.copytree(ROOT / name, project / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules", ".env", ".venv"))
+    for name in ("data", "output", "docs"):
         (project / name).mkdir()
     for path in (ROOT / "docs").glob("*.md"):
         shutil.copy2(path, project / "docs" / path.name)
@@ -48,7 +49,7 @@ def run():
         raise ValueError("Main DAG declaration changed; review probe adaptation")
     adapted = original.replace('dag_id="energy_pipeline"', f'dag_id="{dag_id}"').replace('schedule="0 2 * * *"', 'schedule=None')
     (project / "pipelines/orchestration/energy_pipeline_dag.py").write_text(adapted, encoding="utf-8")
-    for path in (project / "sql").glob("*.sql"):
+    for path in (project / "infrastructure/mysql").glob("*.sql"):
         path.write_text(path.read_text(encoding="utf-8").replace("industrial_energy", mysql_db), encoding="utf-8")
     logs = work / "logs"
     logs.mkdir()
@@ -97,7 +98,7 @@ def run():
         relative = work.relative_to(ROOT).as_posix()
         remote_project = "/opt/airflow/project/" + relative + "/project"
         initializer = ("import os,sys; from types import SimpleNamespace; "
-                       f"sys.path.insert(0,{remote_project + '/src'!r}); import import_mysql as m; "
+                       f"sys.path.insert(0,{remote_project!r}); from pipelines.warehouse import import_mysql as m; "
                        "a=SimpleNamespace(host=os.getenv('MYSQL_HOST'),port=int(os.getenv('MYSQL_PORT','3306')),"
                        "user=os.getenv('MYSQL_USER'),password=os.getenv('MYSQL_PWD')); c=m.connect(a); "
                        f"m.run_script(c,{remote_project + '/infrastructure/mysql/create_table.sql'!r},use_db=None); c.close()")

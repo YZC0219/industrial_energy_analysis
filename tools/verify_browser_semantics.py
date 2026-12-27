@@ -9,7 +9,7 @@ from uuid import uuid4
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT))
 from apps.report import cli as make_report
 from governance.semantic.browser import contract
 from governance.semantic.catalog import metric, UnsupportedFilter, query

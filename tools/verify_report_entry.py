@@ -36,7 +36,7 @@ def run():
     remote_source='/opt/airflow/project/'+source.relative_to(ROOT).as_posix()
     remote_target='/opt/airflow/project/'+(folder/'airflow/report.html').relative_to(ROOT).as_posix()
     code=("import sys;sys.path.insert(0,'/opt/airflow/project');"
-          "from dags.energy_pipeline_dag import dag;task=dag.get_task('build_report');"
+          "from pipelines.orchestration.energy_pipeline_dag import dag;task=dag.get_task('build_report');"
           f"task.bash_command += ' --input-dir '+{shlex.quote(remote_source)!r}+' --output '+{shlex.quote(remote_target)!r};"
           "task.execute(context={})")
     result=subprocess.run(['docker','exec','industrial_energy_analysis-airflow-scheduler-1',

@@ -52,7 +52,8 @@ def test_archive_coverage_and_report_inputs(inventory, tmp_path, phase1_archive)
     root, _ = inventory
     expected = {"fixture": 1, "evidence": 5}
     if phase1_archive is not None:
-        root = phase1_archive.parents[1]
+        root = archive.ROOT
+        assert phase1_archive == (root / archive.MANIFEST).parent
         expected = {"fixture": 2, "evidence": 88}
     staging = tmp_path / "inputs"
     assert archive.verify(root, report_dir=staging) == expected

@@ -66,16 +66,6 @@ include = [
     "pipelines.ingestion",
     "pipelines.streaming",
     "pipelines.warehouse",
+    "src",  # CLI and Python compatibility only
     "tools",
-]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-addopts = '-ra --strict-markers -m "not db"'
-markers = [
-    "db: 需要 MySQL 的测试(装载一致性、Q01~Q24 结果回归)。默认跳过",
-    "slow: 需要重跑整条管道的测试(数十秒)",
 ]

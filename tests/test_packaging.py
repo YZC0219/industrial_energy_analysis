@@ -34,7 +34,7 @@ def test_explicit_package_discovery():
         "intelligence", "intelligence.attribution", "intelligence.evaluation",
         "intelligence.forecasting", "intelligence.optimization",
         "pipelines", "pipelines.cleaning", "pipelines.ingestion", "pipelines.streaming", "pipelines.warehouse",
-        "tools",
+        "src", "tools",
     }
     for package in find["include"]:
         assert any(ROOT.joinpath(*package.split(".")).glob("*.py")), package
