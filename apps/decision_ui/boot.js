@@ -16,6 +16,7 @@ const online = document.body.hasAttribute('data-static');
 const publicView = online || new URLSearchParams(location.search).get('source') === 'opsd';
 $(publicView ? 'publicLink' : 'plantLink').setAttribute('aria-current', 'page');
 if (publicView) {
+  if ($('multiPlant')) $('multiPlant').href = '/opsd/?pillar=replay';
   $('plant')?.remove();
   $('assign')?.remove();
   const {setupLanguage} = await import('./locale.js');

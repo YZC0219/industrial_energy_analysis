@@ -21,7 +21,8 @@ const slider = (id, label) => `<div id="${id}" class="meter-plot" tabindex="0" r
 let data, days, chosen, start, generation = 0;
 let registry = new Map();
 const cache = new Map();
-let auto = params.get('mode') !== 'baseline';
+const inWorkspace = document.body.hasAttribute('data-plant-workspace');
+let auto = inWorkspace ? params.get('forecast') === 'auto' : params.get('mode') !== 'baseline';
 
 view.innerHTML = `
   <aside id="meterRail" aria-label="${t('购电回放筛选','Meter filters')}">
@@ -258,11 +259,22 @@ function choose(index, recenter=false) {
   const day = days[chosen], count = windowLength();
   if (recenter || !(chosen >= start && chosen < start+count))
     start = Math.max(0, Math.min(days.length-count, chosen-Math.floor(count/2)));
-  const url = new URL(location.href);
-  url.searchParams.set('mode', auto ? 'auto' : 'baseline');
-  url.searchParams.set('site', data.site);
-  url.searchParams.set('date', day.date_utc);
-  history.replaceState(null, '', url);
+  // A late meter response must not rewrite a different plant's URL.
+  const replayState = {forecast: auto ? 'auto' : 'baseline', site: data.site, date: day.date_utc};
+  if (inWorkspace) {
+    window.dispatchEvent(new CustomEvent('opsd-selection', {detail: replayState}));
+  } else {
+    const url = new URL(location.href);
+    url.searchParams.set('mode', replayState.forecast);
+    url.searchParams.set('site', replayState.site);
+    url.searchParams.set('date', replayState.date);
+    history.replaceState(null, '', url);
+    if ($('multiPlant')) {
+      const query = new URLSearchParams({pillar: 'replay', ...replayState});
+      if (params.get('lang') === 'en') query.set('lang', 'en');
+      $('multiPlant').href = '/opsd/?' + query;
+    }
+  }
   $('date').value = $('hourDate').textContent = day.date_utc;
   $('prevDay').disabled = chosen === 0;
   $('nextDay').disabled = chosen === days.length-1;
@@ -401,13 +413,14 @@ $('showIssue').onclick = () => {
   $('issuePanel').hidden = !$('issuePanel').hidden;
   $('showIssue').setAttribute('aria-expanded', String(!$('issuePanel').hidden));
 };
-for (const [id, value] of [['modeAuto',true],['modeBaseline',false]]) {
-  $(id).onclick = () => {
-    if (!data || auto === value) return;
-    auto = value;
-    setPolicy(days[chosen].date_utc);
-  };
+export function selectForecast(forecast) {
+  const value = forecast === 'auto';
+  if (auto === value) return;
+  auto = value;
+  if (data) setPolicy(days[chosen].date_utc);
 }
+$('modeAuto').onclick = () => selectForecast('auto');
+$('modeBaseline').onclick = () => selectForecast('baseline');
 $('site').onchange = () => load($('site').value);
 $('kind').onchange = $('order').onchange = () => {
   if (!data) return;

@@ -61,6 +61,25 @@ async function api(path, body) {
   return data;
 }
 
+function sourceLabel(path) {
+  const name = path.split(/[\\/]/).pop();
+  // Legacy filenames are retained in the evidence API for reproducibility.
+  if (name.startsWith('03_英国')) return '爱尔兰制造厂 · 车间日用电（03）';
+  if (name.startsWith('04_英国')) return '爱尔兰制造厂 · 年度表计排名（04）';
+  return name;
+}
+
+function plantLinks() {
+  const params = new URLSearchParams();
+  if (currentPlantId === 'P01') params.set('mode', 'sim');
+  else params.set('plant', currentPlantId);
+  if (currentPlantId === 'OPSD_DE') params.set('forecast', currentForecast);
+  $('plant-home').href = '/opsd/?' + params;
+  $('plant-report').href = currentPlantId === 'P01' ? '/report' :
+    '/real-report/' + encodeURIComponent(currentPlantId) +
+    (currentPlantId === 'OPSD_DE' ? '?forecast=' + currentForecast : '');
+}
+
 function table(rows) {
   const wrap = node('div', undefined, 'scroll');
   if (!rows.length) { wrap.textContent = '当前批次没有相关明细'; return wrap; }
@@ -70,7 +89,10 @@ function table(rows) {
   thead.append(head);
   rows.forEach(row => {
     const tr = node('tr');
-    keys.forEach(key => tr.append(node('td', row[key] ?? '—')));
+    keys.forEach(key => {
+      const value = row[key] ?? '—';
+      tr.append(node('td', key === '数据来源' ? sourceLabel(String(value)) : value === '' ? '—' : value));
+    });
     tbody.append(tr);
   });
   t.append(thead, tbody);
@@ -110,7 +132,21 @@ function switchPlant(plantId, notifyParent = true, forecastOverride = null) {
   selected = null;
   $('filters').reset();
   if ($('forecast')) $('forecast').value = currentForecast;
-  $('workshop').value = '';
+  // Do not leave the previous plant's numbers or clickable rows under the new heading.
+  total = 0;
+  $('workshop').replaceChildren(new Option('全部车间 / 厂房', ''));
+  $('summary').replaceChildren();
+  $('list').replaceChildren();
+  $('quality-banner').hidden = true;
+  $('count').textContent = '…';
+  $('page').textContent = '';
+  $('updated').textContent = '正在加载…';
+  $('plant-meta').replaceChildren();
+  $('prev').disabled = $('next').disabled = true;
+  $('forecast-wrap').hidden = currentPlantId !== 'OPSD_DE';
+  document.querySelectorAll('.plant-pill').forEach(button => {
+    button.classList.toggle('active', button.dataset.plantId === currentPlantId);
+  });
   message();
   clearDetail('正在切换工厂并载入异常证据…');
   captureFilters();
@@ -126,7 +162,7 @@ function switchPlant(plantId, notifyParent = true, forecastOverride = null) {
 }
 
 window.addEventListener('message', event => {
-  if (event.origin !== location.origin || !event.data) return;
+  if (event.origin !== location.origin || event.source !== window.parent || !event.data) return;
   if (event.data.type === 'set-plant' && event.data.plantId) {
     switchPlant(event.data.plantId, false, event.data.forecast || null);
   } else if (event.data.type === 'set-forecast' && event.data.forecast) {
@@ -148,13 +184,13 @@ function renderPlantBar(plants, activePlant) {
     b.type = 'button';
     b.dataset.plantId = p.plant_id;
     b.title = p.name + ' · ' + p.source;
-    b.append(document.createTextNode(p.short_name), node('span', String(p.incident_count), 'pill-cnt'));
+    b.append(document.createTextNode(p.short_name), node('span', String(p.incident_count ?? '—'), 'pill-cnt'));
     b.onclick = () => switchPlant(p.plant_id, true);
     return b;
   };
 
   if (realPlants.length) {
-    pillsEl.append(node('span', '真实工厂', 'plant-group-label'));
+    pillsEl.append(node('span', '公开数据', 'plant-group-label'));
     realPlants.forEach(p => pillsEl.append(mkPill(p)));
   }
   if (simPlants.length) {
@@ -171,6 +207,7 @@ function renderPlantBar(plants, activePlant) {
 }
 
 async function load() {
+  plantLinks();
   const version = ++requestVersion;
   const params = new URLSearchParams(submittedFilters);
   if (currentPlantId) params.set('plant_id', currentPlantId);
@@ -206,7 +243,7 @@ async function load() {
       offset = Math.max(0, Math.floor((total - 1) / 50) * 50); return await load();
     }
     $('count').textContent = total + ' 条';
-    const plantTag = data.plant ? (data.plant.is_real ? `真实实测 · ${data.plant.short_name}` : data.plant.short_name) : '';
+    const plantTag = data.plant ? (data.plant.is_real ? `公开数据 · ${data.plant.short_name}` : data.plant.short_name) : '';
     $('updated').textContent = (plantTag ? plantTag + ' · ' : '') + '数据时间：' + localTime(data.generated_at) +
       ' · ' + (data.llm_configured ? '在线模型就绪' : '离线规则模式');
     const ms = $('model-status');
@@ -283,7 +320,12 @@ async function load() {
         tags.append(node('span', '优先核查', 'badge badge-crit'));
       }
       b.append(top, meta, tags);
-      b.onclick = () => show(item.id);
+      b.onclick = async () => {
+        await show(item.id);
+        if (selected === item.id && matchMedia('(max-width:880px), (max-height:560px)').matches) {
+          $('detail').scrollIntoView({block:'start'});
+        }
+      };
       $('list').append(b);
     });
 
@@ -300,6 +342,10 @@ async function load() {
   } catch (error) {
     if (version === requestVersion) {
       message(error.message);
+      $('count').textContent = '—';
+      $('updated').textContent = '加载失败，请重试';
+      $('page').textContent = '';
+      $('quality-banner').hidden = true;
       $('list').replaceChildren(node('p', '异常列表暂时不可用，请刷新重试。'));
       $('summary').replaceChildren(); clearDetail();
       $('prev').disabled = $('next').disabled = true;
@@ -517,7 +563,7 @@ function buildQuestionPanel(id, quickQuestions, plantId) {
   const form = node('form', undefined, 'form');
   const quick = node('div', undefined, 'quick');
   const q = node('textarea');
-  q.placeholder = '点上方快捷问题，或输入想核查的实测指标/时段/电价/气温…';
+  q.placeholder = '点上方快捷问题，或输入想核查的指标、时段、电价或气温…';
   q.required = true; q.maxLength = 1000; q.rows = 2;
 
   const actionRow = node('div', undefined, 'row');
@@ -575,7 +621,7 @@ function buildQuestionPanel(id, quickQuestions, plantId) {
       result.claims.forEach(claim => {
         claim.citations.forEach(cite => {
           if (typeof cite.evidence_value === 'object' && cite.evidence_value !== null) {
-            const fname = cite.source_path.split(/[\\/]/).pop();
+            const fname = sourceLabel(cite.source_path);
             if (!groupedRows.has(fname)) groupedRows.set(fname, []);
             groupedRows.get(fname).push(cite.evidence_value);
           } else {
@@ -599,7 +645,7 @@ function buildQuestionPanel(id, quickQuestions, plantId) {
       });
       textClaims.forEach(({statement, cite}) => {
         const block = node('div', undefined, 'answer');
-        block.append(node('p', statement), node('small', '来源：' + cite.source_path.split(/[\\/]/).pop() + ' · ' + cite.record_key, 'mono'));
+        block.append(node('p', statement), node('small', '来源：' + sourceLabel(cite.source_path) + ' · ' + cite.record_key, 'mono'));
         answer.append(block);
       });
     } catch (error) {
@@ -662,7 +708,7 @@ function buildFeedbackPanel(data, id) {
     draftBtn.disabled = true;
     draftBtn.textContent = '正在依据证据起草…';
     draftBanner.className = 'draft-banner show';
-    draftBanner.textContent = '正在结合当前异常与同期实测明细生成排查草稿…';
+    draftBanner.textContent = '正在根据当前异常与同期记录生成排查草稿…';
     try {
       const qs = currentPlantId ? ('?plant_id=' + encodeURIComponent(currentPlantId)) : '';
       const draft = await api('/api/v1/diagnostics/' + id + '/draft' + qs, {});
@@ -796,7 +842,7 @@ async function show(id) {
     sub.append(
       node('span', item.event_date + '（' + (item.period === 'day' ? '日度' : '月度') + '）', 'mono'),
       node('span', '·'),
-      node('span', '来源 ' + item.evidence_source, 'mono'),
+      node('span', '来源 ' + sourceLabel(item.evidence_source), 'mono'),
     );
     leftTitle.append(sub);
 
@@ -868,7 +914,7 @@ async function show(id) {
     const evDaily = node('details', undefined, 'ev-card');
     evDaily.open = data.daily_context.length <= 5;
     const sum2 = node('summary');
-    sum2.append(node('span', `同期实测能耗明细（${summarizeDaily(data.daily_context, data.trend_meta)}）`));
+    sum2.append(node('span', `同期能耗明细（${summarizeDaily(data.daily_context, data.trend_meta)}）`));
     evDaily.append(sum2, table(data.daily_context));
     evBox.append(evDaily);
 
@@ -912,3 +958,5 @@ $('prev').onclick = () => { offset = Math.max(0, offset - 50); clearDetail(); lo
 $('next').onclick = () => { offset += 50; clearDetail(); load(); };
 captureFilters();
 load();
+
+document.documentElement.dataset.plantReady = 'true';

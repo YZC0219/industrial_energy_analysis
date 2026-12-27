@@ -153,7 +153,7 @@ footer code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size
     <a class="view" href="/report"><b>报告</b><span>能源总览、车间排名、冷暖与产能关联；正文数字逐条标注口径。</span><small>01 / REPORT</small></a>
     <a class="view" href="/report?view=dash"><b>数据大屏</b><span>按车间、能源品种、日期区间联动的驾驶舱视图。</span><small>02 / DASHBOARD</small></a>
     <a class="view" href="/report?view=ops"><b>操作台</b><span>异常清单、证据详情、受控问答与处置反馈，每次判断留痕。</span><small>03 / CONSOLE</small></a>
-    <a class="view" href="/opsd/"><b>多厂工作台</b><span>切换德国、韩国、英国和欧洲蒸汽样本，核查异常、查看报告，回放德国小时电表。</span><small>04 / REAL SITES</small></a>
+    <a class="view" href="/opsd/"><b>多厂工作台</b><span>切换模拟工厂、德国电表、韩国钢厂、爱尔兰制造厂和蒸汽研究数据，核查异常并查看报告。</span><small>04 / REAL SITES</small></a>
   </div>
 </section>
 
@@ -195,8 +195,8 @@ def data_explorer():
     return FileResponse(ROOT / "src" / "data_explorer.html")
 
 
-from apps.api.routers import plants
-app.include_router(plants.router)
+from apps.api.routers import plant_workspace
+app.include_router(plant_workspace.router)
 
 app.include_router(reports.page_router)
 

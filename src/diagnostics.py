@@ -35,6 +35,7 @@ from src.real_plant_diagnostics import (
     real_incidents,
     real_offline_answer,
     real_offline_draft,
+    real_question_evidence,
     real_scoped_evidence,
 )
 
@@ -270,10 +271,12 @@ def list_incidents(date_from: date | None = None, date_to: date | None = None,
 
 @router.get("/api/v1/diagnostics/{incident_id}")
 def incident_detail(incident_id: str, plant_id: str | None = None,
-                   forecast: Literal["baseline", "auto"] = "baseline"):
+                   forecast: Literal["baseline", "auto"] | None = None):
     from src.api import read_csv
     item, bundle = find_any_incident(incident_id, plant_id)
     if bundle is not None:
+        if forecast and bundle.get("forecast") and bundle["forecast"] != forecast:
+            raise HTTPException(404, "该异常不属于所选预测方式")
         detail = real_incident_detail(item, bundle)
         detail["history"] = history(incident_id)
         return detail
@@ -396,6 +399,10 @@ def answer_metrics(question, result):
 @router.post("/api/v1/diagnostics/ask")
 def ask(body: Question):
     from src.api import output_dir
+    if body.plant_id and body.plant_id not in PLANT_BY_ID:
+        raise HTTPException(422, "未知工厂")
+    if is_real_plant(body.plant_id) and not body.incident_id:
+        raise HTTPException(422, "请选择具体的异常记录再提问")
     if not body.question.strip():
         raise HTTPException(422, "问题不能为空")
     try:
@@ -406,7 +413,7 @@ def ask(body: Question):
             item, real_bundle = find_any_incident(body.incident_id, body.plant_id)
             period_value = item["event_date"] if item["period"] == "day" else item["event_date"][:7]
             if real_bundle is not None:
-                evidence = real_scoped_evidence(item, real_bundle)
+                evidence = real_question_evidence(body.question, item, real_scoped_evidence(item, real_bundle))
                 question = f"{real_bundle['plant']['short_name']} {item['workshop']} {period_value} {body.question}"
             else:
                 period_key = "日期" if item["period"] == "day" else "年月"
@@ -433,12 +440,12 @@ def ask(body: Question):
             raise HTTPException(503, status['message'])
         online = status['configured']
         local_fast = False
-        if item and (not online or body.prefer_local):
+        if item and (not online or body.prefer_local or not evidence):
             if real_bundle is not None:
                 result, audit = real_offline_answer(body.question, item, evidence)
             else:
                 result, audit = scoped_offline_answer(body.question, item, evidence)
-            if online and body.prefer_local and result["insufficient_evidence"]:
+            if online and body.prefer_local and evidence and result["insufficient_evidence"]:
                 # Escalate open-ended / complex questions to the online LLM automatically.
                 result = None
             elif online and body.prefer_local:

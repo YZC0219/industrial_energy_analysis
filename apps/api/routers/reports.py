@@ -54,14 +54,10 @@ page_router = APIRouter()
 
 def report_html_path() -> Path | None:
     """Resolve the active report HTML, honoring an explicit override in demo mode."""
-    primary = output_dir() / "report.html"
-    if primary.is_file():
-        return primary
     override = os.environ.get("ENERGY_REPORT_HTML", "").strip()
-    if override:
-        candidate = Path(override)
-        if candidate.is_file():
-            return candidate
+    candidate = Path(override) if override else output_dir() / "report.html"
+    if candidate.suffix.lower() in {".html", ".htm"} and candidate.is_file():
+        return candidate
     return None
 
 

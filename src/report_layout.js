@@ -28,7 +28,7 @@
     disclosure.className = 'data-notes';
     disclosure.dataset.reportGroup = 'overview';
     disclosure.innerHTML = si
-      ? '<summary>数据来源与统计口径<span>真实公开实测 · DOI 溯源</span></summary>'
+      ? '<summary>数据来源与统计口径<span>' + (si.data_kind === 'research_input' ? '研究输入' : '公开实测') + ' · DOI 溯源</span></summary>'
       : '<summary>数据来源与统计口径<span>模拟数据 · 可复现</span></summary>';
     disclosure.append(facts);
     page.querySelector('.overview-charts').after(disclosure);
@@ -89,7 +89,7 @@
   const foot = document.createElement('footer');
   foot.className = 'report-foot';
   foot.textContent = si
-    ? ('能迹 EnergyTrace · 真实工业实测分析报告（' + si.name + '）· 筛选图表与指标联动，未计量字段如实留空。')
+    ? ('能迹 EnergyTrace · ' + (si.data_kind === 'research_input' ? '研究数据分析报告' : '公开实测分析报告') + '（' + si.name + '）· 筛选图表与指标联动，未计量字段如实留空。')
     : '能迹 EnergyTrace · 模拟数据分析报告 · 筛选图表与指标联动，章节解读采用全期基准。';
   page.append(foot);
   selectPanel(hashGroups[location.hash.slice(1)] || 'overview', false);

@@ -32,7 +32,13 @@ export function setupLanguage(online) {
   document.querySelector('.brand')?.setAttribute('aria-label', 'EnergyTrace');
   document.querySelector('nav')?.setAttribute('aria-label', 'Navigation');
   if (!online || isButtons) {
-    const diag = document.querySelector('[href="/diagnostics"]');
+    const plants = $('multiPlant');
+    if (plants) {
+      plants.setAttribute('aria-label', 'Plant workspace');
+      plants.firstChild.textContent = 'Plants';
+      plants.querySelector('span').textContent = ' ↗';
+    }
+    const diag = $('openDiagnostics') || document.querySelector('[href="/diagnostics"]');
     if (diag) diag.textContent = 'Diagnostics ↗';
     const apps = document.querySelector('[href="/applications"]') || document.querySelector('nav [href="/"]');
     if (apps) apps.textContent = 'Apps ↗';

@@ -538,7 +538,7 @@ td:first-child{color:var(--ink)}
 <a class="skip-link" href="#energy-overview">跳到能耗概览</a>
 <header class="site-header"><div class="site-header-in">
   <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M16 46H25L38 31H26L39 16H48" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="3" fill="currentColor"/><circle cx="48" cy="16" r="4" fill="currentColor"/></svg></span><span>能迹<small>ENERGYTRACE</small></span></a>
-  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/opsd/" data-when-local hidden>真实工厂 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
+  <nav class="site-nav" aria-label="主导航"><span class="edition">工业能源分析工作台</span><a class="viz-link" href="http://127.0.0.1:8010/" data-when-local hidden>可视化入口 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/opsd/" data-when-local hidden>多厂工作台 ↗</a><a class="viz-link" href="http://127.0.0.1:8010/pipeline" data-when-local hidden>运行看板 ↗</a><a href="https://github.com/YZC0219/industrial_energy_analysis" target="_blank" rel="noopener">项目与数据 ↗</a><button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换到深色主题" title="切换明暗主题">◐</button></nav>
 </div></header>
 <aside class="report-rail" aria-label="分析导航">
   <p class="rail-label">工作空间</p>
@@ -570,8 +570,11 @@ td:first-child{color:var(--ink)}
     if (root.classList.contains('dash-mode') || root.classList.contains('ops-mode')) document.querySelector('[data-view="report"]').click();
   }));
   // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
-  if (location.protocol !== 'file:') {
-    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => { link.hidden = false; });
+  if (/^https?:$/.test(location.protocol) && !/(^|\.)github\.io$/i.test(location.hostname)) {
+    document.querySelectorAll('.site-nav [data-when-local]').forEach(link => {
+      link.href = new URL(link.pathname, location.origin).href;
+      link.hidden = false;
+    });
   }
   system.addEventListener('change', sync);
   sync();
@@ -2645,15 +2648,10 @@ function initStatic(){
   // 真实工业厂报告标明真实出处、DOI 与口径边界，不沿用 P01 模拟样本话术。
   if (SI){
     document.title = SI.name + " · 全厂能耗体检 | 能迹 EnergyTrace";
-    var factsEl = document.querySelector(".masthead .facts");
-    if (factsEl && !factsEl.dataset.realBound){
-      factsEl.dataset.realBound = "1";
-      var policyNote = SI.forecast ? (" · 判断方式：" + (SI.forecast === "auto" ? "逐周自动选模" : "四周中位数")) : "";
-      factsEl.innerHTML =
-        "<li>真实数据源 <b>" + SI.name + "</b>（" + SI.title + "）</li>" +
-        "<li>DOI / 溯源 <b>" + SI.doi + "</b></li>" +
-        "<li>检出异常 <b>" + SI.anomalies + " 条</b>" + policyNote + "</li>" +
-        "<li>口径与边界 <b>" + SI.note + "</b></li>";
+    var workspaceLink = document.querySelector('.site-nav a[href*="/opsd/"]');
+    if (workspaceLink && !workspaceLink.hidden) {
+      workspaceLink.href = "/opsd/?plant=" + encodeURIComponent(D.scope.plant_id) +
+        (SI.forecast ? "&forecast=" + encodeURIComponent(SI.forecast) : "");
     }
     var qNote = document.getElementById("source-quality-note");
     if (!qNote){
@@ -2685,7 +2683,7 @@ function initStatic(){
         if (!h2) return;
         if (!hasTemp && h2.textContent.indexOf("气温与各类能源消耗的关系") >= 0){
           var tSub = sec.querySelector(".sec-head .sec-sub");
-          if (tSub) tSub.textContent = "本公开工业实测数据集未采集气象气温字段，因此本厂报告不展示气温分档与气温相关性分析（含气象观测的德国 OPSD 3 厂、韩国光阳钢厂可正常查看气温响应）。";
+          if (tSub) tSub.textContent = "当前数据没有气温记录，无法分析气温与能耗的关系。";
           var card = sec.querySelector("figure.card");
           if (card){
             var ch3 = card.querySelector(".card-head h3");
@@ -2693,7 +2691,7 @@ function initStatic(){
             var cChart = card.querySelector('[data-chart="temp"]');
             var cFoot = card.querySelector(".card-foot");
             if (ch3) ch3.textContent = "本数据集未包含气象气温字段";
-            if (cSub) cSub.textContent = "未伪造或插补外部气温数据；如需查看气温对工业负荷的影响，请切换至含气象观测的德国 OPSD 3 厂或韩国光阳钢厂。";
+            if (cSub) cSub.textContent = "可切换至德国 OPSD 或韩国光阳钢厂，查看气温与负荷的变化。";
             if (cChart) cChart.hidden = true;
             if (cFoot) cFoot.hidden = true;
           }
@@ -2701,11 +2699,11 @@ function initStatic(){
         }
         if (h2.textContent.indexOf("这份报告是怎么算出来的") < 0) return;
         var sub = sec.querySelector(".sec-head .sec-sub");
-        if (sub) sub.textContent = "全部数字与智能诊断操作台共用同一批通过完整性校验的真实记录，动态现算生成。";
+        if (sub) sub.textContent = "报告和诊断操作台使用同一批通过完整性校验的记录。";
         var notes = sec.querySelectorAll(".stack .note");
         if (notes[0]){
           var policyText = SI.forecast ? (SI.forecast === "auto" ? "逐周自动选模" : "四周中位数") : "统计基线";
-          notes[0].innerHTML = '<span class="mark"></span><div><b>数据来源与计算链路</b>　真实公开工业数据集 <code>' +
+          notes[0].innerHTML = '<span class="mark"></span><div><b>数据来源与计算链路</b>　公开工业数据集 <code>' +
             String(SI.doi || "").replace(/</g, "&lt;") + '</code>（' + String(SI.name || "").replace(/</g, "&lt;") +
             '）→ 完整性校验（隔离采样不完整记录，未补零）→ <code>apps/report/industrial.py</code> 与 <code>src/real_plant_diagnostics.py</code> 共用同一批有效记录动态汇总与异常检出（' +
             policyText + '，检出 ' + Number(SI.anomalies || 0) + ' 条）。</div>';
@@ -3916,7 +3914,7 @@ function renderDash(force){
   document.getElementById("dlg-mom").innerHTML =
     '<span><i class="line" style="background:' + T.d2 + '"></i>环比</span>';
   document.getElementById("dlg-daily").innerHTML =
-    '<span><i class="line" style="background:' + T.dim + '"></i>每日实测</span>' +
+    '<span><i class="line" style="background:' + T.dim + '"></i>' + (D.source_info && D.source_info.data_kind === 'research_input' ? '每日需求' : '每日实测') + '</span>' +
     '<span><i class="line" style="background:' + T.d1 + '"></i>7 日移动平均</span>';
 }
 
@@ -3941,10 +3939,20 @@ function diagnosticsTheme(){
   }
   return theme;
 }
+function diagnosticScope(){
+  if (!D.source_info) return "";
+  return "plant_id=" + encodeURIComponent(D.scope.plant_id) +
+    (D.source_info.forecast ? "&forecast=" + encodeURIComponent(D.source_info.forecast) : "");
+}
+function diagnosticLink(origin){
+  var query = diagnosticScope();
+  return origin + "/diagnostics" + (query ? "?" + query : "");
+}
 function diagnosticsEmbedUrl(){
   // GitHub Pages 只有静态报告，没有 /diagnostics 服务；嵌同源会直接变成站点 404。
   if (isStaticPagesHost()) return null;
   var path = "/diagnostics?embed=1&theme=" + encodeURIComponent(diagnosticsTheme());
+  if (diagnosticScope()) path += "&" + diagnosticScope();
   try {
     if (location.protocol === "http:" || location.protocol === "https:") {
       return location.origin + path;
@@ -3960,7 +3968,7 @@ function showOpsFallback(kind){
     frame.removeAttribute("src");
     frame.hidden = true;
   }
-  if (open) open.href = LOCAL_DIAG + "/diagnostics";
+  if (open) open.href = diagnosticLink(LOCAL_DIAG);
   if (!fallback) return;
   if (kind === "pages") {
     fallback.innerHTML =
@@ -3969,13 +3977,13 @@ function showOpsFallback(kind){
       "<li>本机运行 <code>python -m tools.start_diagnostics --mode auto</code></li>" +
       "<li>打开 <a href=\"" + LOCAL_DIAG + "/report\" target=\"_blank\" rel=\"noopener\">" +
       LOCAL_DIAG + "/report</a>，再点「操作台」</li>" +
-      "<li>或直接打开 <a href=\"" + LOCAL_DIAG + "/diagnostics\" target=\"_blank\" rel=\"noopener\">诊断工作台 ↗</a></li>" +
+      "<li>或直接打开 <a href=\"" + diagnosticLink(LOCAL_DIAG) + "\" target=\"_blank\" rel=\"noopener\">诊断工作台 ↗</a></li>" +
       "</ol>" +
       "<p style=\"margin:14px 0 0;font-size:12px;color:var(--muted)\">在线报告仍可看「报告 / 数据大屏」；模型提问与处置反馈只在 8010 可用。</p>";
   } else {
     fallback.innerHTML =
       "<b>诊断页未加载。</b>请确认本机 8010 已启动后点「刷新」，或打开 " +
-      "<a href=\"" + LOCAL_DIAG + "/diagnostics\" target=\"_blank\" rel=\"noopener\">独立窗口 ↗</a>。";
+      "<a href=\"" + diagnosticLink(LOCAL_DIAG) + "\" target=\"_blank\" rel=\"noopener\">独立窗口 ↗</a>。";
   }
   fallback.hidden = false;
 }
@@ -3990,8 +3998,8 @@ function mountDashOps(force){
     return;
   }
   if (open) {
-    try { open.href = new URL(url).origin + "/diagnostics"; }
-    catch (e) { open.href = LOCAL_DIAG + "/diagnostics"; }
+    try { open.href = diagnosticLink(new URL(url).origin); }
+    catch (e) { open.href = diagnosticLink(LOCAL_DIAG); }
   }
   frame.hidden = false;
   if (force || !frame.getAttribute("src")) {

@@ -69,26 +69,23 @@ def readonly_meter():
 app.mount("/", legacy)
 
 
-DEMO_REPORT_DEPS = (
-    "src/report_template.html",
-    "src/report_layout.css",
-    "src/report_layout.js",
-    "src/energy_scene.css",
-    "src/energy_scene.js",
-    "src/analysis_scenarios.js",
-)
-
-
 def _ensure_demo_report(target: Path, input_dir: Path | None = None) -> Path:
-    """Build an isolated demo P01 report HTML without writing into tests/baseline."""
-    src_dir = input_dir or (ROOT / "tests" / "baseline")
+    """Build once per demo start, without sharing CLI globals or serving a partial file."""
+    import subprocess
+    import sys
+    import tempfile
+
+    src_dir = (input_dir or ROOT / "tests/baseline").resolve()
+    target = target.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    newest_dep = max(
-        (ROOT / rel).stat().st_mtime for rel in DEMO_REPORT_DEPS if (ROOT / rel).is_file()
-    )
-    if not target.is_file() or target.stat().st_mtime < newest_dep:
-        from src.make_report import main as build_report
-        build_report(["--input-dir", str(src_dir), "--output", str(target)])
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix="demo-") as directory:
+        output = Path(directory) / "report.html"
+        subprocess.run(
+            [sys.executable, "-m", "src.make_report", "--input-dir", str(src_dir), "--output", str(output)],
+            cwd=ROOT, env={**os.environ, "ENERGY_DATA_BACKEND": "csv", "ENERGY_OUTPUT_DIR": str(src_dir)},
+            check=True,
+        )
+        output.replace(target)
     return target
 
 

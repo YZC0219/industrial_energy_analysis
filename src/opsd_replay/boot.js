@@ -1,22 +1,23 @@
 const $ = id => document.getElementById(id);
 
 const REAL_PLANTS = {
-  OPSD_DE:         { badge: '真实实测 · 德国 OPSD 3 厂',  title: '德国 OPSD 3 厂' },
-  REAL_FACTORY_25: { badge: '真实实测 · 英国离散制造厂', title: '英国离散制造厂' },
-  REAL_STEEL_KR:   { badge: '真实实测 · 韩国光阳钢厂',   title: '韩国光阳钢厂' },
-  REAL_HYBRID_24:  { badge: '真实实测 · 欧洲电热蒸汽厂', title: '欧洲电热蒸汽厂' },
+  OPSD_DE:         { badge: '公开数据 · 德国 OPSD 3 厂',  title: '德国 OPSD 3 厂' },
+  REAL_FACTORY_25: { badge: '公开数据 · 爱尔兰制造厂', title: '爱尔兰制造厂' },
+  REAL_STEEL_KR:   { badge: '公开数据 · 韩国光阳钢厂',   title: '韩国光阳钢厂' },
+  REAL_HYBRID_24:  { badge: '研究输入 · 欧洲蒸汽系统', title: '欧洲蒸汽系统' },
 };
 
 const qp = new URLSearchParams(location.search);
 let currentTheme = localStorage.getItem('energy-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
 let currentMode = qp.get('mode') === 'sim' ? 'sim' : 'real';
-let currentRealPlant = REAL_PLANTS[qp.get('plant')] ? qp.get('plant') : 'OPSD_DE';
-let currentForecast = qp.get('forecast') === 'auto' ? 'auto' : 'baseline';
+let currentRealPlant = Object.hasOwn(REAL_PLANTS, qp.get('plant')) ? qp.get('plant') : 'OPSD_DE';
+let currentForecast = (qp.get('forecast') || qp.get('mode')) === 'auto' ? 'auto' : 'baseline';
+let replaySelection = {site: qp.get('site'), date: qp.get('date')};
 let currentPillar = qp.get('pillar') || qp.get('sim') || (qp.get('site') ? 'replay' : 'diagnostics');
 if (!['diagnostics', 'report', 'dash', 'replay'].includes(currentPillar)) currentPillar = 'diagnostics';
 if (currentMode === 'sim' && currentPillar === 'replay') currentPillar = 'diagnostics';
 
-let opsdLoaded = false;
+let replayModule;
 let loadedKind = ''; // 'diagnostics' | 'report:<plantId>:<forecast>'
 let loadedPlant = '';
 let loadedForecast = '';
@@ -38,7 +39,7 @@ function iframeUrl(pillar, plantId, themeVal) {
 
 function rawUrl(pillar, plantId) {
   const fParam = plantId === 'OPSD_DE' ? `&forecast=${encodeURIComponent(currentForecast)}` : '';
-  if (pillar === 'replay') return './?mode=real&pillar=replay';
+  if (pillar === 'replay') return location.href;
   if (pillar === 'diagnostics') return `/diagnostics?plant_id=${encodeURIComponent(plantId)}${fParam}`;
   const base = plantId === 'P01' ? '/report' : `/real-report/${encodeURIComponent(plantId)}`;
   if (pillar === 'dash') return `${base}?view=dash${fParam}`;
@@ -72,41 +73,39 @@ $('theme').onclick = () => {
 };
 $('workFrame')?.addEventListener('load', () => syncIframeTheme(currentTheme));
 
-let opsdLoading = null;
-
 async function ensureOpsdLoaded() {
-  if (opsdLoaded) return;
-  if (opsdLoading) return opsdLoading;
-  opsdLoading = (async () => {
-    try {
+  try {
+    if (!replayModule) {
       const { setupLanguage } = await import('./locale.js');
+      if (currentPillar !== 'replay') return;
       setupLanguage(true);
-      await import('./electricity.js');
-      opsdLoaded = true;
-    } catch (err) {
-      opsdLoaded = false;
-      const elec = $('electricity');
-      if (elec) {
-        elec.innerHTML =
-          '<div class="replay-loading" style="flex-direction:column;gap:12px">' +
-          '<div>电表回放模块加载失败，请确认本地服务正常运行后重试。</div>' +
-          '<button type="button" id="retryReplayBtn" style="padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font-size:12px">重新加载</button>' +
-          '</div>';
-        const btn = $('retryReplayBtn');
-        if (btn) {
-          btn.onclick = () => {
-            elec.innerHTML = '<div class="replay-loading"><span class="spinner"></span><span>加载公开数据中 · Loading public data...</span></div>';
-            ensureOpsdLoaded();
-          };
-        }
-      }
-      throw err;
-    } finally {
-      opsdLoading = null;
+      replayModule = await import('./electricity.js');
     }
-  })();
-  return opsdLoading;
+    replayModule.selectForecast(currentForecast);
+  } catch {
+    // Browsers cache failed module imports for this document. Reload at the selected URL.
+    const message = document.createElement('p');
+    message.textContent = '回放加载失败，请检查服务后重试。 / Unable to load replay.';
+    const retry = document.createElement('button');
+    retry.id = 'retryReplayBtn';
+    retry.textContent = '重新加载 / Retry';
+    retry.onclick = () => location.reload();
+    const notice = document.createElement('div');
+    notice.className = 'replay-loading';
+    notice.append(message, retry);
+    $('electricity').replaceChildren(notice);
+  }
 }
+
+window.addEventListener('opsd-selection', ({detail}) => {
+  replaySelection = {site: detail.site, date: detail.date};
+  if (currentPillar !== 'replay') return;
+  currentForecast = detail.forecast;
+  $('forecastSelect').value = currentForecast;
+  updateUrl();
+  $('openRaw').href = location.href;
+  $('openDiagnostics').href = rawUrl('diagnostics', 'OPSD_DE');
+});
 
 function fadeIn(el) {
   el.classList.remove('panel-fade');
@@ -116,8 +115,10 @@ function fadeIn(el) {
 
 function updateUrl() {
   const u = new URL(location.href);
-  if (currentPillar !== 'replay') {
-    u.searchParams.set('mode', currentMode);
+  u.searchParams.set('mode', currentMode);
+  for (const [field, value] of Object.entries(replaySelection)) {
+    if (currentPillar === 'replay' && value) u.searchParams.set(field, value);
+    else u.searchParams.delete(field);
   }
   u.searchParams.set('pillar', currentPillar);
   u.searchParams.delete('sim');
@@ -132,10 +133,13 @@ function updateUrl() {
   history.replaceState(null, '', u);
 }
 
-async function renderView(pushUrl = true) {
+async function renderView() {
   const isSim = currentMode === 'sim';
   if (isSim && currentPillar === 'replay') currentPillar = 'diagnostics';
+  if (currentPillar === 'replay') currentRealPlant = 'OPSD_DE';
   const pid = activePlantId();
+  updateUrl();
+  $('openDiagnostics').href = rawUrl('diagnostics', pid);
 
   // Header mode pills & badge
   const plantBtn = $('plantLink'), publicBtn = $('publicLink');
@@ -175,11 +179,9 @@ async function renderView(pushUrl = true) {
     fadeIn(elec);
     if (langBtn) langBtn.hidden = false;
     if (badge) badge.textContent = new URLSearchParams(location.search).get('lang') === 'en' ? 'OPSD archive' : 'OPSD 24h 电表回放';
-    document.title = '真实工厂 · 24h 电表回放 | EnergyTrace';
-    try {
-      await ensureOpsdLoaded();
-      window.dispatchEvent(new Event('resize'));
-    } catch (_) {}
+    document.title = '德国 OPSD · 24h 电表回放 | EnergyTrace';
+    await ensureOpsdLoaded();
+    if (currentPillar === 'replay') window.dispatchEvent(new Event('resize'));
   } else {
     elec.hidden = true;
     workShell.hidden = false;
@@ -191,7 +193,7 @@ async function renderView(pushUrl = true) {
 
     const frame = $('workFrame');
     if (currentPillar === 'diagnostics') {
-      if (loadedKind === 'diagnostics' && frame.getAttribute('src')) {
+      if (loadedKind === 'diagnostics' && frame.contentDocument?.documentElement.dataset.plantReady) {
         if (loadedPlant !== pid || loadedForecast !== currentForecast) {
           loadedPlant = pid;
           loadedForecast = currentForecast;
@@ -209,12 +211,14 @@ async function renderView(pushUrl = true) {
         frame.src = iframeUrl('diagnostics', pid, currentTheme);
       }
     } else {
-      // report or dash
       const targetKind = `report:${pid}:${pid === 'OPSD_DE' ? currentForecast : 'baseline'}`;
       if (loadedKind === targetKind && frame.getAttribute('src')) {
-        // 0ms instant toggle between report <-> dash inside already-loaded iframe!
+        // Keep the selected dates and workshops when switching views.
         let toggled = false;
         try {
+          if (frame.contentWindow.location.pathname !== new URL(iframeUrl(currentPillar, pid, currentTheme), location.href).pathname) {
+            throw new Error('Report navigation still in progress');
+          }
           const btn = frame.contentDocument?.querySelector(`#filterbar button[data-view="${currentPillar}"]`);
           if (btn) {
             btn.click();
@@ -235,56 +239,57 @@ async function renderView(pushUrl = true) {
     fadeIn(workShell);
   }
 
-  if (pushUrl) updateUrl();
+
 }
 
 $('plantLink').onclick = () => {
   currentMode = 'sim';
-  renderView(true);
+  renderView();
 };
 $('publicLink').onclick = () => {
   currentMode = 'real';
-  renderView(true);
+  renderView();
 };
 $('realPlantSelect').onchange = e => {
   const val = e.target.value;
-  if (REAL_PLANTS[val]) {
+  if (Object.hasOwn(REAL_PLANTS, val)) {
     currentRealPlant = val;
     currentMode = 'real';
-    renderView(true);
+    renderView();
   }
 };
 if ($('forecastSelect')) {
   $('forecastSelect').onchange = e => {
     currentForecast = e.target.value === 'auto' ? 'auto' : 'baseline';
-    renderView(true);
+    renderView();
   };
 }
 document.querySelectorAll('[data-pillar]').forEach(btn => {
   btn.onclick = () => {
     currentPillar = btn.dataset.pillar;
-    renderView(true);
+    renderView();
   };
 });
 
 // Keep header synced if iframe posts back plant/forecast change
 window.addEventListener('message', event => {
-  if (event.origin !== location.origin || !event.data) return;
+  if (event.origin !== location.origin || event.source !== $('workFrame').contentWindow ||
+      currentPillar !== 'diagnostics' || !event.data) return;
   if (event.data.type === 'diagnostics-plant-changed' && event.data.plantId) {
     const pid = event.data.plantId;
     if (pid === 'P01') {
       currentMode = 'sim';
-    } else if (REAL_PLANTS[pid]) {
+    } else if (Object.hasOwn(REAL_PLANTS, pid)) {
       currentMode = 'real';
       currentRealPlant = pid;
-    }
+    } else return;
     if (event.data.forecast === 'auto' || event.data.forecast === 'baseline') {
       currentForecast = event.data.forecast;
     }
     loadedPlant = pid;
     loadedForecast = currentForecast;
-    renderView(true);
+    renderView();
   }
 });
 
-await renderView(false);
+await renderView();

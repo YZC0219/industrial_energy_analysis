@@ -1,6 +1,8 @@
 """Render a self-contained HTML report from an already assembled payload."""
 import json
+from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 from apps.report.compatibility import LEGACY, bind_period_labels, report_context
 
@@ -8,11 +10,31 @@ SOURCES = Path(__file__).resolve().parents[2] / "src"
 DEFAULT_TEMPLATE = str(SOURCES / "report_template.html")
 
 
+def _public_facts(html, source):
+    """Bind source attribution in the file itself, including clients without JS."""
+    marker = '<ul class="facts">'
+    start = html.index(marker) + len(marker)
+    end = html.index('</ul>', start)
+    doi = source["doi"]
+    policy = {"auto": " · 逐周自动选模", "baseline": " · 四周中位数"}.get(source["forecast"], "")
+    label = "研究输入" if source["data_kind"] == "research_input" else "公开实测"
+    facts = (
+        f'<li>{label} <b>{escape(source["name"])}</b>（{escape(source["title"])}）</li>'
+        f'<li>数据来源 <a href="https://doi.org/{quote(doi)}" target="_blank" rel="noopener">'
+        f'DOI {escape(doi)} ↗</a></li>'
+        f'<li>全期异常 <b>{int(source["anomalies"])} 条</b>{policy}</li>'
+        f'<li>统计口径 <b>{escape(source["note"])}</b></li>'
+    )
+    return html[:start] + facts + html[end:]
+
+
 def render(data, *, template=DEFAULT_TEMPLATE):
     with open(template, encoding="utf-8") as fh:
         html = fh.read()
 
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "\\u003c/")
+    if data.get("source_info"):
+        html = _public_facts(html, data["source_info"])
 
     # 占位符是一段区间: /*__DATA__*/ ... /*__END__*/
     # 模板里该区间内是 null, 所以模板单独打开也是合法 JS(不会因语法错误整页脚本失效);

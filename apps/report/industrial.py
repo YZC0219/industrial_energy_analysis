@@ -1,4 +1,4 @@
-"""Bridge verified industrial observations to the existing report and dashboard."""
+"""Bridge public industrial data to the existing report and dashboard."""
 from collections import defaultdict
 from datetime import date
 from math import fsum
@@ -15,10 +15,10 @@ SOURCES = {
                 "按 UTC 日汇总通过校验的小时购电量。仅对有参考电价的记录估算电费，碳排按 0.5703 kgCO₂/kWh 估算。"),
     "REAL_STEEL_KR": ("10.24432/C52G8C", "Korean steel mill",
                       "每天 96 个采样点。碳排取数据集报告值，电费按样本参考电价估算。"),
-    "REAL_FACTORY_25": ("10.5281/zenodo.19180972", "UK manufacturing workshops",
-                        "采用车间汇总，不重复累加总表和光伏。费用按参考价估算，碳排按样本电网因子估算。"),
-    "REAL_HYBRID_24": ("10.5281/zenodo.15462750", "European steam demand",
-                       "仅统计 24 小时齐全的用汽日。费用为参考电锅炉成本，碳排按 0.26 tCO₂/t 蒸汽估算。"),
+    "REAL_FACTORY_25": ("10.5281/zenodo.19180972", "Irish manufacturing facility",
+                        "爱尔兰车间用电按分表汇总，总表和光伏不重复计入。电费为情景估算，碳排沿用样本的英国参考因子 0.2174 kgCO₂/kWh。"),
+    "REAL_HYBRID_24": ("10.5281/zenodo.15462750", "European steam demand (model input)",
+                       "公开研究的模型输入。仅统计 24 小时齐全的用汽日。费用为参考电锅炉成本，碳排按 0.26 tCO₂/t 蒸汽估算。"),
 }
 
 
@@ -136,7 +136,7 @@ def build(plant_id, forecast="baseline"):
     doi, title, note = SOURCES[plant_id]
     out = {
         "scope": {"plant_id": plant_id}, "analysis_context": context.periods(),
-        "source_info": {"name": plant["short_name"], "title": title, "citation": plant["source"],
+        "source_info": {"name": plant["short_name"], "data_kind": plant["data_kind"], "title": title, "citation": plant["source"],
                         "doi": doi, "note": note, "quality": bundle.get("quality_issues", []),
                         "forecast": bundle.get("forecast"), "anomalies": len(bundle["items"])},
         "totals": totals, "workshops": workshops, "energy_mix": [mix], "monthly": monthly,

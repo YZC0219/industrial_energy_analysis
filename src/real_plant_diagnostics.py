@@ -1,7 +1,7 @@
 """Real industrial plant diagnostics data source & grounded evidence engine.
 
 Provides deterministic, self-contained anomaly detection, trend/hourly context,
-strictly scoped evidence Q&A, and grounded draft generation for real measured
+strictly scoped evidence Q&A, and grounded draft generation for public
 industrial datasets alongside the default P01 simulated baseline plant.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -39,50 +40,55 @@ PLANT_DEFS: list[dict[str, Any]] = [
         "name": "德国康斯坦茨工业群（OPSD 3 厂实测）",
         "short_name": "德国 OPSD 3 厂",
         "is_real": True,
-        "badge": "真实实测 · 德国 OPSD",
+        "data_kind": "meter",
+        "badge": "公开实测 · 德国 OPSD",
         "country": "德国",
         "period_range": "2015-11 至 2017-10",
         "source": "OPSD Household Data 2020-04-15 (DOI: 10.25832/household_data/2020-04-15) + ERA5 气象",
-        "description": "3 座真实工业电表（含 24 小时实测曲线、四周中位数或自动选模，部分日期有参考电价与气温）。",
+        "description": "三处工厂的逐时购电数据，可选四周中位数或逐周自动选模。部分日期有参考电价和气温。",
     },
     {
         "plant_id": "REAL_STEEL_KR",
         "name": "韩国光阳钢铁厂（UCI 实测）",
         "short_name": "韩国光阳钢厂",
         "is_real": True,
-        "badge": "真实实测 · 韩国 UCI",
+        "data_kind": "meter",
+        "badge": "公开实测 · 韩国 UCI",
         "country": "韩国",
         "period_range": "2018-01 至 2018-12",
         "source": "UCI Steel Industry Energy Consumption (DOI: 10.24432/C52G8C) + ERA5 气象",
-        "description": "电弧炉 15 分钟聚合日度用电、峰值功率、功率因数、实测碳排与气温（365 天）。",
+        "description": "按 15 分钟记录汇总日用电、峰值功率、功率因数和碳排，并关联日均气温。",
     },
     {
         "plant_id": "REAL_FACTORY_25",
-        "name": "英国离散制造厂（Zenodo 4 车间 43 表计实测）",
-        "short_name": "英国离散制造厂",
+        "name": "爱尔兰制造厂（Zenodo 4 组车间、43 个表计）",
+        "short_name": "爱尔兰制造厂",
         "is_real": True,
-        "badge": "真实实测 · 英国 Zenodo",
-        "country": "英国",
+        "data_kind": "meter",
+        "badge": "公开实测 · 爱尔兰 Zenodo",
+        "country": "爱尔兰",
         "period_range": "2025-01 至 2025-12",
         "source": "Flynn et al. 2026 Industrial Modbus Dataset (DOI: 10.5281/zenodo.19180972)",
-        "description": "4 个真实制造车间与 43 条 Modbus 表计记录（含总表、光伏）（含质量异常窗口审计）。",
+        "description": "四组车间日用电和 43 个表计的年度记录，含总表与光伏。保留采样质量标记。",
     },
     {
         "plant_id": "REAL_HYBRID_24",
-        "name": "欧洲电热蒸汽系统（Zenodo 2024 闰年实测）",
-        "short_name": "欧洲电热蒸汽厂",
+        "name": "欧洲电热蒸汽系统（Zenodo 2024 年研究输入）",
+        "short_name": "欧洲蒸汽系统",
         "is_real": True,
-        "badge": "真实实测 · 欧洲 Zenodo",
+        "data_kind": "research_input",
+        "badge": "研究输入 · 欧洲 Zenodo",
         "country": "欧洲",
         "period_range": "2024-01 至 2024-12",
         "source": "Industrial Hybrid Electric-Steam System 2024 (DOI: 10.5281/zenodo.15462750)",
-        "description": "2024 闰年（366 天含 2 月 29 日）工业蒸汽需求、小时峰值与现货分时电价实测。",
+        "description": "2024 年蒸汽系统优化研究的逐时输入，含蒸汽需求和现货电价。按日分析时仅使用满 24 小时的记录。",
     },
     {
         "plant_id": "P01",
         "name": "P01 模拟基准厂（教学与基准对比）",
         "short_name": "P01 模拟基准厂",
         "is_real": False,
+        "data_kind": "simulation",
         "badge": "模拟基准 · P01",
         "country": "基准模拟",
         "period_range": "2024-01 至 2025-12",
@@ -279,7 +285,7 @@ def _detect_daily_zscore(
                 "日型": day_type,
                 "车间编码": ws_code,
                 "车间": ws_name,
-                value_field: round(v, 3),
+                value_field: v,
                 f"同类日均值_{unit}": round(mean, 3),
                 f"同类日标准差_{unit}": round(stdev, 3),
                 "Z值": round(z, 2),
@@ -305,7 +311,7 @@ def _detect_daily_zscore(
                 "workshop": ws_name,
                 "alert_type": "real_daily_zscore",
                 "metric": metric_label,
-                "value": round(v, 3),
+                "value": v,
                 "expected": round(mean, 3),
                 "expected_label": f"{day_type}基准均值",
                 "z_score": round(z, 2),
@@ -536,7 +542,7 @@ def _build_steel_kr_bundle() -> dict[str, Any]:
         return cached
 
     raw = _read_real_csv(csv_name)
-    ws_code, ws_name = "KR_EAF", "光阳电弧炉产线"
+    ws_code, ws_name = "KR_EAF", "光阳钢厂"
     daily = []
     for r in raw:
         row = dict(r)
@@ -551,7 +557,7 @@ def _build_steel_kr_bundle() -> dict[str, Any]:
     daily, issues = _complete_days(daily, "采样点数", 96)
     items = _detect_daily_zscore(
         "REAL_STEEL_KR", ws_code, ws_name, daily,
-        value_field="用电量_kWh", unit="kWh", metric_label="日度电弧炉用电",
+        value_field="用电量_kWh", unit="kWh", metric_label="钢厂日用电",
         evidence_source=csv_name, z_threshold=2.0, priority_z=2.5,
     ) + _detect_monthly_mom(
         "REAL_STEEL_KR", ws_code, ws_name, daily,
@@ -573,11 +579,11 @@ def _build_steel_kr_bundle() -> dict[str, Any]:
         "quick_questions": [
             "本次异常有哪些实测证据？",
             "同期用电量和参考电费是多少？",
-            "同期实测碳排和功率因数是多少？",
+            "同期碳排和功率因数是多少？",
             "同期气温和峰值功率是多少？",
         ],
         "checklist": [
-            "核对当日主导负荷类型（轻/中/重负荷）与电弧炉冶炼炉次排程",
+            "核对当日主导负荷类型（轻/中/重负荷）与生产排程",
             "核对日峰值功率与日均功率因数，排查无功补偿投切异常",
             "核对日均气温与采样点数（满点 96 点），排除表计缺采",
         ],
@@ -647,7 +653,7 @@ def _build_factory_25_bundle() -> dict[str, Any]:
         "meters_by_ws": meters_by_ws,
         "trend_field": "用电量_kWh",
         "trend_unit": "kWh",
-        "trend_title": "异常期英国制造车间日度实测用电趋势",
+        "trend_title": "爱尔兰制造厂车间日用电趋势",
         "trend_source": "Zenodo Modbus 43 表计实测",
         "quick_questions": [
             "本次异常有哪些实测证据？",
@@ -660,7 +666,7 @@ def _build_factory_25_bundle() -> dict[str, Any]:
             "对照该车间重点子表年度排名与质检标记窗口，定位主要负荷设备",
             "核对公用动力站总表与各分车间子表口径，避免重复归集",
         ],
-        "boundary": "Zenodo 公开集提供车间汇总与 43 台表计年度审计，不含当日停机维修工单；需现场核实具体故障。",
+        "boundary": "车间用电取自爱尔兰实测数据。费用和碳排按样本假设估算，碳排沿用英国参考因子 0.2174 kgCO₂/kWh。年度表计排名不能说明当天是哪台设备发生异常。",
         "generated_at": _iso_mtime(paths),
     }
     _CACHE[sig] = bundle
@@ -709,19 +715,19 @@ def _build_hybrid_24_bundle() -> dict[str, Any]:
         "trend_field": "蒸汽需求_t",
         "trend_unit": "t",
         "trend_title": "异常期欧洲电热蒸汽系统日用汽趋势",
-        "trend_source": "Zenodo 2024 闰年实测",
+        "trend_source": "Zenodo 2024 年研究输入",
         "quick_questions": [
-            "本次异常有哪些实测证据？",
+            "哪些数据触发了本次异常？",
             "同期蒸汽需求和参考电锅炉成本是多少？",
             "同期现货电价和峰值用汽是多少？",
             "同期综合能耗是多少？",
         ],
         "checklist": [
-            "核对当日有效采样小时数（满点 24h）与蒸汽流量计校准记录",
+            "核对当日是否有完整的 24 小时输入，并检查单位换算",
             "对照当日现货电价峰谷与电锅炉启停时段，评估电热切换成本冲击",
             "结合冬夏用汽季节曲线及周末排产，核实工艺用汽峰值来源",
         ],
-        "boundary": "Zenodo 2024 数据含小时聚合蒸汽与现货电价，不含锅炉检修日志；异常偏高/偏低不直接等同设备故障。",
+        "boundary": "蒸汽需求和现货电价取自 2024 年公开研究的模型输入，成本和碳排为估算值。异常只描述输入数据中的波动。",
         "generated_at": _iso_mtime([path]),
     }
     _CACHE[sig] = bundle
@@ -839,7 +845,11 @@ def real_incident_detail(item: dict[str, Any], bundle: dict[str, Any]) -> dict[s
             "title": bundle["trend_title"],
             "source": bundle["trend_source"],
         },
-        "quick_questions": bundle["quick_questions"],
+        "quick_questions": (
+            [bundle["quick_questions"][0], bundle["quick_questions"][1], "当日购电量是多少？", "购电量与预测相差多少？"]
+            if item["plant_id"] == "OPSD_DE" and not any(_flt(r.get("能源费用_元")) is not None for r in daily)
+            else bundle["quick_questions"]
+        ),
         "boundary": bundle["boundary"],
         "checklist": bundle["checklist"],
     }
@@ -864,7 +874,7 @@ def real_scoped_evidence(item: dict[str, Any], bundle: dict[str, Any]) -> list[E
         ))
 
     if item.get("event_record"):
-        _add("anomaly_evidence", item["evidence_source"], f"{item['workshop_code']}|{item['event_date']}", item["event_record"], "实测异常信号")
+        _add("anomaly_evidence", item["evidence_source"], f"{item['workshop_code']}|{item['event_date']}", item["event_record"], "异常信号")
 
     for r in detail["daily_context"]:
         _add(
@@ -872,7 +882,7 @@ def real_scoped_evidence(item: dict[str, Any], bundle: dict[str, Any]) -> list[E
             f"real_daily/{item['plant_id']}.csv",
             f"{item['workshop_code']}|{r.get('日期', '')}",
             r,
-            "同期实测日明细",
+            "同期日明细",
         )
 
     hourly = detail.get("hourly")
@@ -901,32 +911,70 @@ def real_scoped_evidence(item: dict[str, Any], bundle: dict[str, Any]) -> list[E
     return ev_list
 
 
+# Per-day fields are named by the source. Zero is a valid observation, not a gap.
+_DAILY_FIELDS = (
+    (("电费", "费用", "成本", "多少钱"), ("能源费用_元",)),
+    (("电价",), ("日均现货电价_EUR_MWh", "日均现货电价_EUR_kWh", "参考电价_元_kWh")),
+    (("气温", "温度", "天气"), ("日均气温_C",)),
+    (("碳排",), ("碳排放_tCO2",)),
+    (("功率因数",), ("日均功率因数",)),
+    (("功率",), ("日峰值功率_kW",)),
+    (("负荷类型",), ("主导负荷类型",)),
+    (("用电", "购电", "电量", "kWh"), ("购电量_kWh", "用电量_kWh")),
+    (("蒸汽", "用汽"), ("蒸汽需求_t",)),
+    (("综合能耗", "标煤", "tce"), ("综合能耗_tce",)),
+)
+_PERIOD = re.compile(r"(?<!\d)(\d{4})(?:[-/年](\d{1,2})(?:[-/月](\d{1,2})日?)?|年)(?!\d)")
+_CODE = re.compile(r"(?<![A-Z0-9_])(?:DE_IND\d+|KR_[A-Z0-9]+|EU_[A-Z0-9]+|F25_[A-Z0-9]+|W\d{2}|P01|OPSD_DE|REAL_[A-Z0-9_]+)(?![A-Z0-9_])", re.I)
+_HOURLY = ("小时", "时段", "几点", "曲线", "上周")
+
+
+def real_question_evidence(question: str, item: dict[str, Any], evidence: list[Evidence]) -> list[Evidence]:
+    """Limit both local and online selection to the stated scope and available data."""
+    allowed = {item["plant_id"], item["workshop_code"]}
+    if set(_CODE.findall(question.upper())) - allowed:
+        return []
+    day = item["event_date"]
+    requested = set()
+    for year, month, date_number in _PERIOD.findall(question):
+        if year != day[:4] or (month and month.zfill(2) != day[5:7]):
+            return []
+        if date_number:
+            requested.add(f"{day[:7]}-{date_number.zfill(2)}")
+    daily = [e for e in evidence if e.source_path.startswith("real_daily/")]
+    if requested:
+        daily = [e for e in daily if e.evidence_value["日期"] in requested]
+        if {e.evidence_value["日期"] for e in daily} != requested:
+            return []
+        if item["period"] == "month":
+            # One particular day must not silently expand to the entire month.
+            evidence = daily
+    if any(w in question for w in _HOURLY) and not any(
+            e.source_path.startswith("real_hourly/") for e in evidence):
+        return []
+    for words, fields in _DAILY_FIELDS:
+        if any(w in question for w in words) and not any(
+                e.evidence_value.get(field) not in (None, "") for e in daily for field in fields):
+            return []
+    return evidence
+
+
 def real_offline_answer(
     question: str, item: dict[str, Any], evidence: list[Evidence]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     chosen: list[Evidence] = []
     if not any(word in question for word in CAUSAL_WORDS):
-        is_hourly = any(w in question for w in ("小时", "时段", "几点", "曲线", "上周"))
-        is_meters = any(w in question for w in ("设备", "表计", "电表", "子表", "排名"))
-        is_daily_metric = any(w in question for w in (
-            "电费", "费用", "成本", "电价", "多少钱", "气温", "温度", "天气",
-            "碳排", "功率", "负荷类型", "用电", "购电", "蒸汽", "综合能耗", "标煤", "tce", "kWh",
-        ))
-        if is_hourly:
+        signals = [e for e in evidence if e.source_type == "anomaly_evidence"]
+        if any(w in question for w in _HOURLY):
             chosen = [e for e in evidence if e.source_path.startswith("real_hourly/")]
-            if not chosen:
-                chosen = [e for e in evidence if e.source_path == item["evidence_source"]]
-        elif is_meters:
+        elif any(w in question for w in ("设备", "表计", "电表", "子表", "排名")):
             chosen = [e for e in evidence if "设备表计" in e.source_path]
-        elif is_daily_metric:
-            daily_ev = [e for e in evidence if e.source_path.startswith("real_daily/")]
-            chosen = daily_ev or [e for e in evidence if e.source_path == item["evidence_source"]]
-            # Also attach anomaly summary record when asking about forecast/price/deviation together
-            ev_sig = [e for e in evidence if e.source_path == item["evidence_source"]]
-            if ev_sig and any(w in question for w in ("预测", "偏差", "阈值", "峰值", "功率", "功率因数")):
-                chosen = ev_sig + [e for e in chosen if e not in ev_sig]
+        elif any(w in question for words, _ in _DAILY_FIELDS for w in words):
+            chosen = [e for e in evidence if e.source_path.startswith("real_daily/")]
+            if any(w in question for w in ("预测", "偏差", "阈值")):
+                chosen = signals + chosen
         elif any(w in question for w in ("异常", "证据", "信号", "预测", "偏差", "阈值", "基线", "均值", "Z值", "环比", "实测")):
-            chosen = [e for e in evidence if e.source_path == item["evidence_source"]]
+            chosen = signals
 
     result = {
         "analysis_id": str(uuid.uuid4()),
@@ -975,33 +1023,33 @@ def real_answer_metrics(question: str, result: dict[str, Any]) -> list[dict[str,
                 return round(statistics.fmean(clean), 3), k
         return None, ""
 
-    if any(w in question for w in ("用电", "购电", "负荷", "kWh")):
+    if any(w in question for w in ("用电", "购电", "电量", "负荷", "kWh")):
         s, _ = _sum_field(("购电量_kWh", "用电量_kWh"))
         if s is not None:
             metrics.append({
                 "label": "已引用实测日用电/购电合计", "value": s, "unit": "kWh",
-                "record_days": days, "scope": "仅汇总当前异常范围内已引用实测日记录",
+                "record_days": days, "scope": "仅汇总当前异常范围内已引用日记录",
             })
-    if any(w in question for w in ("蒸汽",)):
+    if "蒸汽" in question or "用汽" in question:
         s, _ = _sum_field(("蒸汽需求_t",))
         if s is not None:
             metrics.append({
-                "label": "已引用实测蒸汽需求合计", "value": s, "unit": "t",
-                "record_days": days, "scope": "仅汇总当前异常范围内已引用实测日记录",
+                "label": "已引用蒸汽需求合计", "value": s, "unit": "t",
+                "record_days": days, "scope": "仅汇总当前异常范围内已引用日记录",
             })
     if any(w in question for w in ("综合能耗", "标煤", "tce", "能耗")):
         s, _ = _sum_field(("综合能耗_tce", "折标煤_tce"))
         if s is not None:
             metrics.append({
-                "label": "已引用实测折标煤合计", "value": s, "unit": "tce",
-                "record_days": days, "scope": "按 GB/T 2589 当量值折算，仅含已引用实测日",
+                "label": "已引用折标煤合计", "value": s, "unit": "tce",
+                "record_days": days, "scope": "按 GB/T 2589 当量值折算，仅含已引用日记录",
             })
     if any(w in question for w in ("电费", "费用", "成本", "多少钱")):
         s, _ = _sum_field(("能源费用_元", "参考电费_元", "参考电锅炉成本_元"))
         if s is not None:
             metrics.append({
                 "label": "已引用参考能源成本合计", "value": round(s, 2), "unit": "元",
-                "record_days": days, "scope": "按对应地区实测/参考电价核算，不含合同附加费",
+                "record_days": days, "scope": "按样本参考电价估算",
             })
     if any(w in question for w in ("电价", "EUR")):
         avg_mwh, _ = _avg_field(("日均现货电价_EUR_MWh",))
@@ -1028,7 +1076,7 @@ def real_answer_metrics(question: str, result: dict[str, Any]) -> list[dict[str,
         if s is not None:
             metrics.append({
                 "label": "已引用碳排放合计", "value": s, "unit": "tCO₂",
-                "record_days": days, "scope": "仅含已引用实测日记录",
+                "record_days": days, "scope": "仅含已引用日记录",
             })
     return metrics
 
@@ -1099,8 +1147,8 @@ def real_offline_draft(
     )
     sig = item.get("signal_label") or (f"Z={item['z_score']}" if item.get("z_score") is not None else "统计超限")
     parts = [
-        f"【真实实测证据】{bundle['plant']['short_name']} · {item['workshop']}（{item['workshop_code']}）在 {period_value} 的"
-        f"{item['metric']}实测值为 {item['value']} {item['unit']}，{item['direction']}于{item.get('expected_label', '参考基线')} "
+        f"【数据依据】{bundle['plant']['short_name']} · {item['workshop']}（{item['workshop_code']}）在 {period_value} 的"
+        f"{item['metric']}为 {item['value']} {item['unit']}，{item['direction'].removeprefix('偏')}于{item.get('expected_label', '参考基线')} "
         f"{item['expected']} {item['unit']}{dev}，触发信号：{sig}（来源：{item['evidence_source']}）。"
     ]
     ctx_bits = []
@@ -1119,8 +1167,8 @@ def real_offline_draft(
     if summary.get("peak_hour_utc"):
         ctx_bits.append(f"小时负荷峰值出现在 {summary['peak_hour_utc']}")
     if ctx_bits:
-        parts.append("同期实测上下文：" + "、".join(ctx_bits) + "。")
-    parts.append("【待现场核实】当前公开实测表计信号尚不能直接确认设备故障，需结合当日排产、班次与表计日志复核。")
+        parts.append("同期记录：" + "、".join(ctx_bits) + "。")
+    parts.append("【核查范围】" + bundle["boundary"])
 
     actions = [f"{i}. {text}" for i, text in enumerate(bundle["checklist"], 1)]
     return {
@@ -1149,11 +1197,11 @@ def build_real_draft_prompt(
         "daily_rows": sample_daily,
     }
     return (
-        "你是工业能源智能诊断工作台的草稿助手。当前正在核查【真实工业工厂实测异常】。"
+        "你是工业能源智能诊断工作台的草稿助手。当前正在核查公开工业数据中的异常。"
         "请严格依据下方 EVIDENCE 中的真实观测数值，为操作员起草一份「处理反馈」表单草稿。\n"
         "硬性规则：\n"
         "1. 只能陈述 EVIDENCE 中明确存在的数字、日期、时段、电价、气温或表计编码，严禁编造设备故障或维修记录。\n"
-        "2. 统计异常不等于设备故障：reason 先简洁陈述实测数值、基准偏差与上下文（如小时高峰、气温、电价、表计插补），再明确写出待现场核实的方向。\n"
+        "2. 统计异常不等于设备故障：reason 先简洁陈述记录数值、基准偏差与上下文（如小时高峰、气温、电价、表计插补），再明确写出待现场核实的方向。\n"
         "3. 正文必须使用自然流畅的中文业务术语和单位，禁止输出英文 JSON 字段名。\n"
         "4. action 给出 3 条具体、分点编号、贴合当前真实工厂与日期的排查建议。\n"
         "5. suggested_status 只能取 \"pending\" 或 \"confirmed\"（不得自动填 \"resolved\"）。\n"

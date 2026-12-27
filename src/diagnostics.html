@@ -102,7 +102,7 @@ main{max-width:1480px;margin:0 auto;padding:16px 24px 28px;display:flex;flex-dir
   background:var(--surface);border:1px solid var(--ring);border-radius:10px;
   padding:9px 13px;box-shadow:var(--shadow);flex:none;
 }
-html.host-opsd .plant-bar{display:none!important}
+html.host-opsd .plant-bar,html.host-opsd #forecast-wrap{display:none!important}
 .plant-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .plant-group-label{
   font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--muted);
@@ -454,11 +454,21 @@ html.embed #detail{
   scrollbar-width:thin;scrollbar-color:var(--ring-strong) transparent;
 }
 html.embed .action-grid{grid-template-columns:1fr}
+/* Stack the rail and detail on small screens; short frames must retain a scroll path. */
+@media (max-width:880px), (max-height:560px) {
+  html.embed {overflow-y:auto}
+  html.embed body,html.embed main {height:auto;overflow:visible}
+  html.embed .layout {display:flex;flex-direction:column;overflow:visible;flex:none}
+  html.embed .rail-card,html.embed #detail {height:auto;overflow:visible;min-width:0}
+  html.embed #list {max-height:clamp(220px,35dvh,360px);flex:none;overscroll-behavior:auto}
+  html.embed .filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  html.embed .filters :is(input:not([type=checkbox]),select) {width:100%;min-width:0}
+  html.embed .filter-actions {grid-column:1/-1}
+}
 @media (max-width:560px){
   html.embed .summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   html.embed .priority-stat{grid-column:span 2}
-  html.embed .layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  html.embed #list{max-height:220px}
+  html.embed .facts{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
@@ -477,8 +487,8 @@ html.embed .action-grid{grid-template-columns:1fr}
       <p id="model-status" class="notice" role="status">正在读取问答模式…</p>
       <nav class="nav-links" aria-label="快捷入口">
         <a class="nav-pill" href="/">可视化入口 ↗</a>
-        <a class="nav-pill" href="/opsd/">真实工厂 ↗</a>
-        <a class="nav-pill" href="/report">分析报告 ↗</a>
+        <a class="nav-pill" href="/opsd/" id="plant-home">多厂工作台 ↗</a>
+        <a class="nav-pill" href="/report" id="plant-report">分析报告 ↗</a>
         <a class="nav-pill" href="/pipeline">运行看板 ↗</a>
       </nav>
     </div>
