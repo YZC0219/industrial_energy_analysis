@@ -5,7 +5,7 @@ import pytest
 
 from apps.report.compatibility import LEGACY, UnsupportedScope, checked_reader
 from domain.energy.analysis_context import AnalysisContext, Period
-from src import make_report
+from apps.report import cli as make_report
 
 
 def test_closed_periods_and_leap_day():

@@ -1,7 +1,7 @@
 """Keep the public report from combining unrelated warehouse and SQL snapshots."""
 import json
 
-from src import make_report
+from apps.report import cli as make_report
 
 
 def test_recent_evidence_requires_same_q01_warehouse_snapshot(tmp_path, monkeypatch):

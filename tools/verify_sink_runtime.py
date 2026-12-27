@@ -20,8 +20,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "dependencies/redisclient"))
-from streaming.dispatch import deliver, prepare
-from streaming.minute_store import aggregate, clickhouse_query, insert_rows, read_minutes
+from pipelines.streaming.dispatch import deliver, prepare
+from pipelines.streaming.minute_store import aggregate, clickhouse_query, insert_rows, read_minutes
 
 
 def docker(*args):
@@ -44,7 +44,7 @@ def run():
     import redis
     folder = ROOT / "output/extensions"
     source_report = json.loads((folder / "power_runtime.json").read_text(encoding="utf-8"))
-    if not source_report["success"] or source_report["sql_sha256"] != hashlib.sha256((ROOT / "streaming/flink/power_baseline.sql").read_bytes()).hexdigest():
+    if not source_report["success"] or source_report["sql_sha256"] != hashlib.sha256((ROOT / "pipelines/streaming/flink/power_baseline.sql").read_bytes()).hexdigest():
         raise ValueError("Run current Flink verifier first")
     evidence = Path(source_report["evidence_directory"])
     if not evidence.resolve().is_relative_to(folder.resolve()):
@@ -61,7 +61,7 @@ def run():
               "evidence_directory": str(work), "webhook_scope": "127.0.0.1 test receiver only",
               "containers": names, "source_power_report_sha256": hashlib.sha256((folder / "power_runtime.json").read_bytes()).hexdigest(),
               "source_hashes": {str(p.relative_to(ROOT)).replace('\\','/'): hashlib.sha256(p.read_bytes()).hexdigest()
-                                for p in [ROOT / "streaming/dispatch.py", ROOT / "streaming/minute_store.py", ROOT / "streaming/clickhouse.sql"]}}
+                                for p in [ROOT / "pipelines/streaming/dispatch.py", ROOT / "pipelines/streaming/minute_store.py", ROOT / "pipelines/streaming/clickhouse.sql"]}}
     report["phase"] = "service_start"
     started = []
     receiver = None
@@ -149,7 +149,7 @@ def run():
         (work / "receiver_unique.json").write_text(json.dumps(received,indent=2))
         report["phase"] = "clickhouse_ddl"
         database = "energy_sink_probe_" + run_id
-        ddl = (ROOT / "streaming/clickhouse.sql").read_text().replace("energy_poc", database)
+        ddl = (ROOT / "pipelines/streaming/clickhouse.sql").read_text().replace("energy_poc", database)
         ddl = "\n".join(line for line in ddl.splitlines() if not line.lstrip().startswith("--"))
         for statement in ddl.split(";"):
             if statement.strip() and ("CREATE DATABASE" in statement or "CREATE TABLE" in statement):

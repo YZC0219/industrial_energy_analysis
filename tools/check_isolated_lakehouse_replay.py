@@ -46,7 +46,7 @@ def isolated_sql(sql: str, database: str) -> str:
 def execute_file(spark, path: str, database: str, *, batch: str = "",
                  mode: str = "") -> None:
     sql = (ROOT / path).read_text(encoding="utf-8")
-    if path == "hive/ddl/02_dwd.sql":
+    if path == "infrastructure/hive/ddl/02_dwd.sql":
         # Reproduce the VM's legacy ADD COLUMNS physical order in the stage.
         original = "  is_deleted TINYINT,\n  target_dt STRING"
         if sql.count(original) != 1:
@@ -146,8 +146,8 @@ def run(database: str, output: Path) -> dict:
         if fs.exists(spark._jvm.org.apache.hadoop.fs.Path(location)):
             raise ValueError(f"refusing to reuse existing HDFS location: {location}")
         spark.sql(f"CREATE DATABASE {database} LOCATION '{location}'")
-        for ddl in ("hive/ddl/01_ods.sql", "hive/ddl/02_dwd.sql",
-                    "hive/ddl/03_dws_ads.sql"):
+        for ddl in ("infrastructure/hive/ddl/01_ods.sql", "infrastructure/hive/ddl/02_dwd.sql",
+                    "infrastructure/hive/ddl/03_dws_ads.sql"):
             execute_file(spark, ddl, database)
         seed_dimensions(spark, database)
         phases = [
@@ -170,8 +170,8 @@ def run(database: str, output: Path) -> dict:
         for name, batch, versions, cost, deleted, e01_cost in phases:
             seed_energy(spark, database, batch, versions)
             mode = "full" if name == "full" else "incremental"
-            for sql in ("spark/sql/10_dwd_energy.sql", "spark/sql/20_dws.sql",
-                        "spark/sql/30_ads.sql"):
+            for sql in ("infrastructure/spark/sql/10_dwd_energy.sql", "infrastructure/spark/sql/20_dws.sql",
+                        "infrastructure/spark/sql/30_ads.sql"):
                 execute_file(spark, sql, database, batch=batch, mode=mode)
             results[name] = observe(spark, database, batch, cost, deleted, e01_cost)
             print(f"ISOLATED_REPLAY phase={name} PASS", flush=True)

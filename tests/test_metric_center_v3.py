@@ -15,9 +15,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, Period, UnsupportedScope
-from governance import catalog as catalog_mod
-from governance import mysql_source
-from governance.catalog import (
+from governance.semantic import catalog as catalog_mod
+from governance.semantic import mysql_source
+from governance.semantic.catalog import (
     INTENSITY_METRICS,
     REQUIRED_DEFINITION_FIELDS,
     RESULT_ONLY_FIELDS,
@@ -31,23 +31,23 @@ from governance.catalog import (
     snapshot_context,
     snapshot_manifest,
 )
-from governance.consumers import energy_type_totals
-from governance.period_sql import bind_query, view_bodies
-from governance.scope_sql import (
+from governance.semantic.consumers import energy_type_totals
+from governance.metrics.period_sql import bind_query, view_bodies
+from governance.metrics.scope_sql import (
     bind_scoped_query,
     meter_consumption_sql,
     plant_ranking_sql,
     validate_flow_direction,
     validate_identifier,
 )
-from src.import_mysql import split_sql
+from pipelines.warehouse.import_mysql import split_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "baseline"
 
 
 def _load_views() -> dict[str, str]:
-    script = (ROOT / "sql" / "create_table.sql").read_text(encoding="utf-8")
+    script = (ROOT / "infrastructure" / "mysql" / "create_table.sql").read_text(encoding="utf-8")
     return view_bodies(split_sql(script))
 
 
@@ -408,7 +408,7 @@ def test_meter_consumption_live_mysql_uses_parameterized_sql(monkeypatch, tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# 5. Pre-Aggregation Scope SQL Pushdown (governance/scope_sql.py)
+# 5. Pre-Aggregation Scope SQL Pushdown (governance/metrics/scope_sql.py)
 # ---------------------------------------------------------------------------
 
 def test_bind_scoped_query_legacy_default_matches_period_sql_exactly():

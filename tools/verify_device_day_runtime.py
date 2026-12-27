@@ -15,8 +15,8 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from streaming.device_simulator import SEED_DEFAULT, load_daily_e01, simulate_day
-from streaming.reconcile_device_day import build_day_evidence
+from pipelines.streaming.device_simulator import SEED_DEFAULT, load_daily_e01, simulate_day
+from pipelines.streaming.reconcile_device_day import build_day_evidence
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -69,12 +69,12 @@ def run(business_date: date, daily_csv: Path, output: Path, *, seed: int,
         "workshop_minutes_path": str(workshop_path),
         "sample_rows": len(samples),
         "source_hashes": {
-            "streaming/device_simulator.py": hashlib.sha256(
-                (ROOT / "streaming/device_simulator.py").read_bytes()).hexdigest(),
-            "streaming/reconcile_device_day.py": hashlib.sha256(
-                (ROOT / "streaming/reconcile_device_day.py").read_bytes()).hexdigest(),
-            "streaming/minute_store.py": hashlib.sha256(
-                (ROOT / "streaming/minute_store.py").read_bytes()).hexdigest(),
+            "pipelines/streaming/device_simulator.py": hashlib.sha256(
+                (ROOT / "pipelines/streaming/device_simulator.py").read_bytes()).hexdigest(),
+            "pipelines/streaming/reconcile_device_day.py": hashlib.sha256(
+                (ROOT / "pipelines/streaming/reconcile_device_day.py").read_bytes()).hexdigest(),
+            "pipelines/streaming/minute_store.py": hashlib.sha256(
+                (ROOT / "pipelines/streaming/minute_store.py").read_bytes()).hexdigest(),
         },
         "reconciliation": evidence_body,
         "scope": (
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.daily_csv.is_file():
         raise SystemExit(
-            f"Missing {args.daily_csv}; run python src/clean_data.py first")
+            f"Missing {args.daily_csv}; run python pipelines/cleaning/clean_data.py first")
     if args.output is not None:
         evidence = run(date.fromisoformat(args.date), args.daily_csv, args.output,
                        seed=args.seed, interval_seconds=args.interval_seconds,

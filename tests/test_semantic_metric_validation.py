@@ -4,8 +4,8 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from governance.catalog import catalog, metric
-from src.api import app
+from governance.semantic.catalog import catalog, metric
+from apps.api.app import app
 
 
 def write_daily(directory, day="2026-10-01", include_process=True):

@@ -26,8 +26,8 @@ import secrets
 import pandas as pd
 import pytest
 
-import import_mysql as im
-from import_mysql import ENERGY_COLS, PROD_COLS, CAL_COLS
+from pipelines.warehouse import import_mysql as im
+from pipelines.warehouse.import_mysql import ENERGY_COLS, PROD_COLS, CAL_COLS
 from tools.setup_bi_reader import grant_bi_reader
 
 pytestmark = pytest.mark.db
@@ -40,7 +40,7 @@ DB_NAME = os.getenv("MYSQL_DB", "industrial_energy")
 def _connect(db_params):
     import pymysql
     # local_infile=True 是必须的: LOAD DATA LOCAL INFILE 的客户端一侧也要开启,
-    # 只开服务端会报 3948。这与 src/import_mysql.py 的 connect() 保持一致。
+    # 只开服务端会报 3948。这与 pipelines/warehouse/import_mysql.py 的 connect() 保持一致。
     return pymysql.connect(charset="utf8mb4", autocommit=False,
                            local_infile=True, **db_params)
 
@@ -67,7 +67,7 @@ def loaded_db(db_params):
     """
     conn = _connect(db_params)
     db = DB_NAME
-    im.run_script(conn, os.path.join(BASE_DIR, "sql", "create_table.sql"), use_db=None)
+    im.run_script(conn, os.path.join(BASE_DIR, "infrastructure", "mysql", "create_table.sql"), use_db=None)
     with conn.cursor() as cur:
         cur.execute("SET GLOBAL local_infile = 1")
     im.load_csv(conn, "dim_calendar", "dim_calendar.csv", CAL_COLS, db)
@@ -498,7 +498,7 @@ def test_out_of_range_batch_is_rejected_not_silently_dropped(loaded_db, db_param
     env["MYSQL_USER"] = db_params["user"]
     env["MYSQL_PWD"] = db_params["password"]
     proc = subprocess.run(
-        [_sys.executable, "src/import_mysql.py", "--incremental",
+        [_sys.executable, "pipelines/warehouse/import_mysql.py", "--incremental",
          "--batch-dir", batch_dir],
         cwd=BASE_DIR, env=env, capture_output=True, text=True,
         encoding="utf-8", errors="replace",

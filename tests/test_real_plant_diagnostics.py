@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from apps import opsd
 from apps.platform import app as platform_app
 from apps.report import industrial
-from src.api import app
-import src.diagnostics as diag_mod
-from src.real_plant_diagnostics import REAL_DATA_DIR, get_real_bundle
+from apps.api.app import app
+import apps.diagnostics.service as diag_mod
+from apps.diagnostics.real_plant import REAL_DATA_DIR, get_real_bundle
 
 
 @pytest.fixture
@@ -230,7 +230,7 @@ def test_dynamic_real_reports_and_platform_mount(client):
     assert auto_rpt.status_code == 200 and '"forecast":"auto"' in auto_rpt.text
     assert client.get("/real-report/UNKNOWN").status_code == 404
 
-    # Unified /opsd/ workspace works on both legacy src.api and modular apps.platform.
+    # Unified /opsd/ workspace works on both legacy apps.api.app and modular apps.platform.
     opsd_legacy = client.get("/opsd/")
     assert opsd_legacy.status_code == 200 and "__APPS__" not in opsd_legacy.text
     with TestClient(platform_app) as pclient:

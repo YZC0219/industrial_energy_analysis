@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""声明式 DuckDB 清洗必须与 src/clean_data.py 的三份产物一致。"""
+"""声明式 DuckDB 清洗必须与 pipelines/cleaning/clean_data.py 的三份产物一致。"""
 
 import shutil
 import sys
@@ -15,7 +15,7 @@ if DUCKDB_VENDOR.exists():
 
 duckdb = pytest.importorskip("duckdb")
 
-SQL_PATH = ROOT / "sql" / "declarative" / "energy_clean_duckdb.sql"
+SQL_PATH = ROOT / "infrastructure" / "mysql" / "declarative" / "energy_clean_duckdb.sql"
 
 ENERGY_KEYS = ["record_date", "workshop_code", "energy_code"]
 ENERGY_NUM = ["consumption", "unit_price", "cost", "avg_temperature"]

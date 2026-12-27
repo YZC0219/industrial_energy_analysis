@@ -6,8 +6,8 @@ import re
 import pytest
 
 from apps.report import renderer
-from governance import browser
-from src import make_report
+from governance.semantic import browser
+from apps.report import cli as make_report
 
 
 def test_standalone_html_from_another_directory(tmp_path, monkeypatch):
@@ -23,7 +23,7 @@ def test_standalone_html_from_another_directory(tmp_path, monkeypatch):
     assert payload[:end] == json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     assert not re.findall(r"/\*__\w+__\*/|<!--__\w+__-->", html.replace(marker, ""))
     assert "window.ENERGY_ANALYSIS_CONTRACT=" in html
-    sources = Path(__file__).resolve().parents[1] / "src"
+    sources = Path(__file__).resolve().parents[1] / "apps" / "web"
     for asset in ("semantic_metrics.js", "report_layout.css", "report_layout.js",
                   "energy_scene.css", "energy_scene.js"):
         assert (sources / asset).read_text(encoding="utf-8") in html, asset

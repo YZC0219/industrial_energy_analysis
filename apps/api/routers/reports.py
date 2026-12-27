@@ -21,7 +21,7 @@ from apps.api.dependencies import (
     resolve_request_context,
     unwrap_param,
 )
-from governance.period_sql import has_custom_periods
+from governance.metrics.period_sql import has_custom_periods
 
 router = APIRouter()
 
@@ -112,5 +112,5 @@ def report_page(principal: Principal = Depends(get_current_principal)):
     path = report_html_path()
     authorize_snapshot(active_principal, path.parent if path else output_dir())
     if path is None:
-        raise HTTPException(status_code=503, detail="报告尚未生成：请先运行 python src/make_report.py")
+        raise HTTPException(status_code=503, detail="报告尚未生成：请先运行 python apps/report/cli.py")
     return FileResponse(path, headers={"Cache-Control": "no-store"})

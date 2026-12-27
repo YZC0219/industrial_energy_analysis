@@ -13,7 +13,7 @@ import shutil
 import pandas as pd
 import pytest
 
-import clean_data as cd
+from pipelines.cleaning import clean_data as cd
 
 
 # =============================================================================
@@ -430,7 +430,7 @@ class TestIncrementalBatch:
     def _run(batch_dir, *args):
         import subprocess
         import sys
-        r = subprocess.run([sys.executable, "src/clean_data.py", *args],
+        r = subprocess.run([sys.executable, "pipelines/cleaning/clean_data.py", *args],
                            cwd=batch_dir.parent, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         assert r.returncode == 0, f"clean_data.py 失败:\n{r.stdout}\n{r.stderr}"

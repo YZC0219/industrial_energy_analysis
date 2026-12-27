@@ -5,12 +5,12 @@ import json
 import pandas as pd
 import pytest
 
-from ml.feature_pipeline import build_features
-from ml.rolling_validation import rolling_splits
-from ml.deep_benchmark import build_sequences
-from ml.model_benchmark import NUMERIC_FEATURES
-from streaming.alert_outbox import Outbox, work_one
-from streaming.outbox_supervisor import supervise
+from intelligence.forecasting.feature_pipeline import build_features
+from intelligence.forecasting.rolling_validation import rolling_splits
+from intelligence.forecasting.deep_benchmark import build_sequences
+from intelligence.forecasting.model_benchmark import NUMERIC_FEATURES
+from pipelines.streaming.alert_outbox import Outbox, work_one
+from pipelines.streaming.outbox_supervisor import supervise
 from tools.check_energy_coverage import validate
 from tools.reconcile_stream_batch import read_events
 

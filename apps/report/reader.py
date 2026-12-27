@@ -10,16 +10,16 @@ def read(directory, name: str, queries, *, context=None):
     if context is not None:
         validate_scope(context)
     path = os.path.join(directory, name)
-    from governance.mysql_source import enabled
+    from governance.semantic.mysql_source import enabled
     live = enabled()
     is_query = name in queries.values()
     if is_query and context is not None and not live:
-        from governance.catalog import snapshot_manifest
+        from governance.semantic.catalog import snapshot_manifest
         snapshot_manifest(directory, context)
     if not os.path.exists(path) and not (live and is_query):
-        raise SystemExit(f"[错误] 找不到 {name}, 请先执行: python src/import_mysql.py --run-analysis")
+        raise SystemExit(f"[错误] 找不到 {name}, 请先执行: python pipelines/warehouse/import_mysql.py --run-analysis")
     if is_query:
-        from governance.consumers import read_artifact
+        from governance.semantic.consumers import read_artifact
         if context is None and live:
             from domain.energy.analysis_context import DEFAULT_CONTEXT
             context = DEFAULT_CONTEXT

@@ -8,7 +8,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from optimization.equipment_schedule import optimize_equipment, demo_inputs
+from intelligence.optimization.equipment_schedule import optimize_equipment, demo_inputs
 
 
 def main():
@@ -42,7 +42,7 @@ def main():
     folder = ROOT / "output/extensions" / ("equipment_" + uuid4().hex[:12])
     folder.mkdir(parents=True)
     (folder / "schedule.json").write_text(json.dumps({"inputs": inputs, "result": result}, ensure_ascii=False, indent=2), encoding="utf-8")
-    report = {"success": True, "source_sha256": hashlib.sha256((ROOT / "optimization/equipment_schedule.py").read_bytes()).hexdigest(),
+    report = {"success": True, "source_sha256": hashlib.sha256((ROOT / "intelligence/optimization/equipment_schedule.py").read_bytes()).hexdigest(),
               "binary_states_min_up_ramp_site_and_precedence_reconciled": True,
               "known_optimum_yuan": benchmark["optimized_cost_yuan"], "data_source": "synthetic",
               "baseline_cost_yuan": result["baseline_cost_yuan"], "optimized_cost_yuan": result["optimized_cost_yuan"],

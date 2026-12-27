@@ -131,7 +131,7 @@ def main() -> None:
                            'replay_injection_scope': 'only this new isolated source topic'})
     # Archive only the files required for this isolated runtime; no existing VM checkout is changed.
     archive = ROOT / 'tmp' / f'cdc_business_runtime_{stamp}.tar.gz'
-    paths = ['spark/apply_mysql_cdc_batch.py', 'spark/sql', 'hive/ddl',
+    paths = ['infrastructure/spark/apply_mysql_cdc_batch.py', 'spark/sql', 'hive/ddl',
              'tools/export_mysql_cdc_batch.py', 'tools/check_isolated_lakehouse_replay.py',
              'tools/verify_cdc_business_warehouse.py', manifest.as_posix(), *snapshots.values()]
     command(['tar', '-czf', str(archive), *paths])

@@ -67,7 +67,7 @@ def create_hive_target(spark, hive_db: str) -> None:
     if fs.exists(spark._jvm.org.apache.hadoop.fs.Path(location)):
         raise ValueError(f"refusing existing HDFS directory: {location}")
     spark.sql(f"CREATE DATABASE {hive_db} LOCATION '{location}'")
-    source = (ROOT / "hive/ddl/01_ods.sql").read_text(encoding="utf-8")
+    source = (ROOT / "infrastructure/hive/ddl/01_ods.sql").read_text(encoding="utf-8")
     ddl = source.split(";", 1)[0]
     ddl = "\n".join(line for line in ddl.splitlines()
                     if not line.lstrip().startswith("--"))
@@ -83,7 +83,7 @@ def create_hive_target(spark, hive_db: str) -> None:
 
 def sync(env: dict[str, str], hive_db: str, *, batch: str,
          window_start: str = "", window_end: str = "", full: bool = False) -> None:
-    command = [sys.executable, str(ROOT / "datax/run_sync.py"), "--table",
+    command = [sys.executable, str(ROOT / "pipelines/warehouse/datax/run_sync.py"), "--table",
                "fact_energy_consumption", "--biz-date", batch,
                "--probe-database", hive_db, "--skip-recover"]
     if full:

@@ -7,7 +7,7 @@ from statistics import correlation, fmean
 from apps.report.renderer import render
 from domain.energy.analysis_context import AnalysisContext, Period
 from domain.energy.report_metrics import derived
-from src.real_plant_diagnostics import get_real_bundle
+from apps.diagnostics.real_plant import get_real_bundle
 
 # One source and explicit measurement / estimate boundaries for each public report.
 SOURCES = {

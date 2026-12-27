@@ -39,7 +39,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--energy", type=Path, default=ROOT / "output/clean_batch_energy.csv")
     parser.add_argument("--production", type=Path, default=ROOT / "output/clean_batch_production.csv")
-    parser.add_argument("--manifest", type=Path, default=ROOT / "quality/rules/workshop_energy_coverage.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "governance/quality/rules/workshop_energy_coverage.json")
     parser.add_argument("--output", type=Path, default=ROOT / "output/extensions/coverage_report.json")
     args = parser.parse_args()
     result = validate(pd.read_csv(args.energy), pd.read_csv(args.production),

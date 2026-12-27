@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from tools.verify_mysql_cdc_probe import ROOT, mysql, connector_config
 from tools.register_mysql_cdc import request_json
 from tools.export_mysql_cdc_batch import capture, FIELDS, normalize
-from datax.run_sync import TABLES
+from pipelines.warehouse.datax.run_sync import TABLES
 
 
 def run(argv, *, output=False):
@@ -120,10 +120,10 @@ def main():
             raise ValueError('Initial snapshot differs from complete MySQL source rows')
         evidence['initial_source_reconciliation'] = True
         python = '/home/yzc/.local/share/uv/python/cpython-3.11.16-linux-x86_64-gnu/bin/python3.11'
-        run(['ssh', *ssh, host, f'cd {remote}/project && PYSPARK_PYTHON={python} PYSPARK_DRIVER_PYTHON={python} /usr/local/spark/bin/spark-submit --master "local[2]" spark/init_cdc_probe_schema.py --database {target}'])
+        run(['ssh', *ssh, host, f'cd {remote}/project && PYSPARK_PYTHON={python} PYSPARK_DRIVER_PYTHON={python} /usr/local/spark/bin/spark-submit --master "local[2]" infrastructure/spark/init_cdc_probe_schema.py --database {target}'])
         dags = work / 'dags'
         dags.mkdir()
-        shutil.copy2(project / 'dags/energy_cdc_warehouse_dag.py', dags)
+        shutil.copy2(project / 'pipelines/orchestration/energy_cdc_warehouse_dag.py', dags)
         env = {'AIRFLOW__CORE__EXECUTOR': 'LocalExecutor', 'AIRFLOW__CORE__LOAD_EXAMPLES': 'false',
                'AIRFLOW__DATABASE__SQL_ALCHEMY_CONN': f'postgresql+psycopg2://airflow:airflow@postgres/{metadata}',
                'AIRFLOW__CORE__DAGS_FOLDER': '/opt/airflow/probe-dags', 'AIRFLOW__CORE__PARALLELISM': '2',

@@ -14,9 +14,9 @@ import pytest
 from apps.report import reader
 from apps.report.compatibility import UnsupportedScope
 from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, Period
-from governance import mysql_source
-from governance.catalog import catalog
-from src import make_report
+from governance.semantic import mysql_source
+from governance.semantic.catalog import catalog
+from apps.report import cli as make_report
 
 
 BASELINE = Path(__file__).parent / "baseline"

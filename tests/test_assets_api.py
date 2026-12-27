@@ -20,7 +20,7 @@ from apps.api.repositories.assets_repo import (
     max_overlapping_allocation_ratio,
     validate_identifier,
 )
-from src.api import app
+from apps.api.app import app
 
 
 def _as_date(val: date | str) -> date:
@@ -1334,7 +1334,7 @@ def test_legacy_routes_enforce_token_auth_and_rbac(tmp_path, monkeypatch):
 
 def test_csv_hyphenated_plant_id_meter_prefix_semantic_scope_and_ranking_q02(tmp_path, monkeypatch):
     from domain.energy.analysis_context import AnalysisContext
-    from governance import catalog as catalog_mod
+    from governance.semantic import catalog as catalog_mod
     import hashlib
 
     monkeypatch.setenv("ENERGY_DATA_BACKEND", "csv")
@@ -1433,7 +1433,7 @@ def test_assets_api_live_mysql_crud_and_transfer(db_params, monkeypatch):
         # Bootstrap base schema + Phase 2 migrations strictly in the isolated DB.
         boot = pymysql.connect(database=db_name, charset="utf8mb4", **db_params)
         try:
-            create_sql = (root / "sql" / "create_table.sql").read_text(encoding="utf-8")
+            create_sql = (root / "infrastructure" / "mysql" / "create_table.sql").read_text(encoding="utf-8")
             create_sql = create_sql.replace(
                 "CREATE DATABASE IF NOT EXISTS industrial_energy",
                 f"CREATE DATABASE IF NOT EXISTS `{db_name}`",
@@ -1442,7 +1442,7 @@ def test_assets_api_live_mysql_crud_and_transfer(db_params, monkeypatch):
                 for stmt in split_sql(create_sql):
                     cur.execute(stmt)
             boot.commit()
-            apply_migrations(boot, db_name, migrations_dir=root / "sql" / "migrations")
+            apply_migrations(boot, db_name, migrations_dir=root / "infrastructure" / "mysql" / "migrations")
         finally:
             boot.close()
 

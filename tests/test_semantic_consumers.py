@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
-from governance.consumers import daily_totals, read_artifact
-from governance.catalog import catalog
+from governance.semantic.consumers import daily_totals, read_artifact
+from governance.semantic.catalog import catalog
 
 
 def test_legacy_subset_uses_semantic_fields_and_rejects_unregistered_columns(tmp_path):

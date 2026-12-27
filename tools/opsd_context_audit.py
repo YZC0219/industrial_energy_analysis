@@ -11,7 +11,7 @@ from domain.energy.meter_attribution import CHANNELS, HEADER, HOUR_WH
 from domain.energy.meter_replay import HOURS
 from tools.opsd_meter_audit import audit
 
-RAW = Path("bigdata_benchmark/data/household_data_1min_singleindex.csv")
+RAW = Path("experiments/bigdata_benchmark/data/household_data_1min_singleindex.csv")
 PUBLISHED_SHA256 = "4f460aa6f43916d602672571926336b08ff6e48a92230bbd922999c844a74d2e"
 
 

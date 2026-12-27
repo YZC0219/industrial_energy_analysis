@@ -42,8 +42,8 @@ def run(suffix: str, output: Path) -> dict:
         }
         for batch, expected in expected_ods.items():
             inspect_partition(spark, database, batch, expected)
-        for ddl in ("hive/ddl/01_ods.sql", "hive/ddl/02_dwd.sql",
-                    "hive/ddl/03_dws_ads.sql"):
+        for ddl in ("infrastructure/hive/ddl/01_ods.sql", "infrastructure/hive/ddl/02_dwd.sql",
+                    "infrastructure/hive/ddl/03_dws_ads.sql"):
             execute_file(spark, ddl, database)
         seed_dimensions(spark, database)
         phases = {}
@@ -55,8 +55,8 @@ def run(suffix: str, output: Path) -> dict:
             # Process each ODS sync partition in order. The initial DataX
             # snapshot is read by its partition instead of rescanning later
             # deltas already present in the probe table.
-            for sql in ("spark/sql/10_dwd_energy.sql", "spark/sql/20_dws.sql",
-                        "spark/sql/30_ads.sql"):
+            for sql in ("infrastructure/spark/sql/10_dwd_energy.sql", "infrastructure/spark/sql/20_dws.sql",
+                        "infrastructure/spark/sql/30_ads.sql"):
                 execute_file(spark, sql, database, batch=batch, mode="incremental")
             phases[name] = observe(spark, database, batch, cost, deleted, e01_cost)
             print(f"DATAX_TO_ADS phase={name} PASS", flush=True)

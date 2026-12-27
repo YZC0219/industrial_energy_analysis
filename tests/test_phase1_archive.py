@@ -27,11 +27,11 @@ def inventory(tmp_path):
     manifest = [("source", "category", "target", "bytes", "sha256")]
     for name, category, directory in (
         ("kafka_one.jsonl", "fixture", "tests/fixtures"),
-        ("pandas_daily.csv", "evidence", "evidence/phase1/warehouse"),
-        ("engine_comparison.json", "evidence", "evidence/phase1/warehouse"),
-        ("lakehouse_validation.json", "evidence", "evidence/phase1/warehouse"),
-        ("ml_deep_metrics.json", "evidence", "evidence/phase1/models"),
-        (RECONCILIATION, "evidence", "evidence/phase1/cdc"),
+        ("pandas_daily.csv", "evidence", "experiments/evidence/phase1/warehouse"),
+        ("engine_comparison.json", "evidence", "experiments/evidence/phase1/warehouse"),
+        ("lakehouse_validation.json", "evidence", "experiments/evidence/phase1/warehouse"),
+        ("ml_deep_metrics.json", "evidence", "experiments/evidence/phase1/models"),
+        (RECONCILIATION, "evidence", "experiments/evidence/phase1/cdc"),
         (RAW, "controlled", "files"),
     ):
         source = f"output/{name}"
@@ -61,7 +61,7 @@ def test_archive_coverage_and_report_inputs(inventory, tmp_path, phase1_archive)
     }
     for path in staging.iterdir():
         group = "models" if path.name == "ml_deep_metrics.json" else "warehouse"
-        assert path.read_bytes() == (root / "evidence/phase1" / group / path.name).read_bytes()
+        assert path.read_bytes() == (root / "experiments/evidence/phase1" / group / path.name).read_bytes()
 
 
 def test_validation_precedes_writes_and_never_overwrites(inventory, tmp_path):
@@ -85,7 +85,7 @@ def test_validation_precedes_writes_and_never_overwrites(inventory, tmp_path):
 ])
 def test_archive_rejects_invalid_files_and_manifest(inventory, fault):
     root, _ = inventory
-    path = root / "evidence/phase1/warehouse/pandas_daily.csv"
+    path = root / "experiments/evidence/phase1/warehouse/pandas_daily.csv"
     if fault == "missing":
         path.unlink()
     elif fault == "changed":
@@ -132,7 +132,7 @@ def test_cutover_rejects_damaged_reconciliation_before_deployment(inventory, mon
     from tools import prepare_main_cdc_cutover as cutover
 
     root, _ = inventory
-    (root / "evidence/phase1/cdc" / RECONCILIATION).write_bytes(b'{"warehouse_projection_eligible":true}')
+    (root / "experiments/evidence/phase1/cdc" / RECONCILIATION).write_bytes(b'{"warehouse_projection_eligible":true}')
     monkeypatch.setattr(cutover, "ROOT", root)
     monkeypatch.setattr(cutover, "run", lambda *args: pytest.fail("unexpected deployment command"))
     monkeypatch.setattr(cutover, "mysql", lambda *args: pytest.fail("unexpected database command"))

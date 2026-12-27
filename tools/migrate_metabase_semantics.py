@@ -13,8 +13,8 @@ import json
 from pathlib import Path
 import uuid
 import pymysql
-from governance.catalog import canonical_sql, catalog
-from governance.metabase import binding, compile_card, description
+from governance.semantic.catalog import canonical_sql, catalog
+from governance.semantic.metabase import binding, compile_card, description
 from tools.verify_bi_runtime import api, credentials, expect, verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -147,7 +147,7 @@ def run(base, apply=False, restore=None):
             'contract': contract, 'canonical_daily_groups': len(canonical), 'checks': checks,
             'permissions': permissions, 'backup': str(folder / 'backup.json'),
             'source_hashes': {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in
-                ('governance/metabase.py', 'governance/metrics.yaml', 'tools/migrate_metabase_semantics.py')}}
+                ('governance/semantic/metabase.py', 'governance/metrics/metrics.yaml', 'tools/migrate_metabase_semantics.py')}}
         (folder / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         (ROOT / 'output/extensions/metabase_semantic_runtime.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         return {'success': True, 'applied': apply, 'daily_groups': len(canonical), 'chart_checks': len(checks), 'report': str(folder / 'report.json')}

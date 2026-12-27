@@ -28,8 +28,13 @@ def test_explicit_package_discovery():
     assert find["namespaces"] is True
     assert not find.get("exclude")
     assert set(find["include"]) == {
-        "apps", "apps.api", "apps.api.repositories", "apps.api.routers", "apps.report",
-        "domain", "domain.assets", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
+        "apps", "apps.api", "apps.api.repositories", "apps.api.routers", "apps.diagnostics", "apps.report",
+        "domain", "domain.assets", "domain.energy",
+        "governance", "governance.contracts", "governance.metrics", "governance.semantic",
+        "intelligence", "intelligence.attribution", "intelligence.evaluation",
+        "intelligence.forecasting", "intelligence.optimization",
+        "pipelines", "pipelines.cleaning", "pipelines.ingestion", "pipelines.streaming", "pipelines.warehouse",
+        "tools",
     }
     for package in find["include"]:
         assert any(ROOT.joinpath(*package.split(".")).glob("*.py")), package
@@ -38,9 +43,9 @@ def test_explicit_package_discovery():
 def test_core_imports_resolve_to_project():
     for name in (
         "apps.report.renderer", "apps.report.assembler", "domain.energy.report_metrics",
-        "src.api", "src.make_report", "governance.catalog",
-        "ml.attribution_assistant", "optimization", "streaming.alert_outbox",
-        "tools.start_diagnostics",
+        "apps.api.app", "apps.report.cli", "governance.semantic.catalog",
+        "intelligence.attribution.attribution_assistant", "intelligence.optimization",
+        "pipelines.streaming.alert_outbox", "tools.start_diagnostics",
     ):
         module = import_module(name)
         assert Path(module.__file__).resolve().is_relative_to(ROOT), name

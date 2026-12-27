@@ -1,6 +1,6 @@
 import pytest
 from types import SimpleNamespace
-from streaming.alert_outbox import Outbox, work_one
+from pipelines.streaming.alert_outbox import Outbox, work_one
 from urllib.error import HTTPError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -30,11 +30,11 @@ def test_redis_failure_is_durable_and_route_cannot_be_changed(tmp_path, monkeypa
     def failing(*a, **k):
         assert k["redis_client"] is client
         raise ConnectionError("redis://secret-must-not-appear")
-    monkeypatch.setattr("streaming.alert_outbox.deliver", failing)
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", failing)
     work_one(queue, url, base_delay=0)
     assert queue.stats() == {"pending": 1}
     assert queue.db.execute("SELECT error FROM messages").fetchone()[0] == "Redis ConnectionError"
-    monkeypatch.setattr("streaming.alert_outbox.deliver", lambda *a, **k: delivered.append(k))
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", lambda *a, **k: delivered.append(k))
     work_one(queue, url)
     assert queue.stats() == {"sent": 1} and len(delivered) == 1
     queue.db.close()
@@ -58,7 +58,7 @@ def test_redis_auth_failure_goes_dead(tmp_path, monkeypatch):
     queue.enqueue({"power": 1})
     def fail(*a, **k):
         raise AuthenticationError("password")
-    monkeypatch.setattr("streaming.alert_outbox.deliver", fail)
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", fail)
     work_one(queue, "http://localhost")
     assert queue.stats() == {"dead": 1}
     queue.db.close()
@@ -107,7 +107,7 @@ def test_redis_evidence_rejects_missing_delivery_and_auth_checks():
 
 
 def test_kafka_commit_only_after_durable_enqueue(tmp_path):
-    from streaming.kafka_outbox import persist_and_commit
+    from pipelines.streaming.kafka_outbox import persist_and_commit
     queue = Outbox(tmp_path / "kafka.sqlite", "http://localhost")
     message = SimpleNamespace(topic="alerts", partition=0, offset=7, value=b'{"power":100}')
     committed = []
@@ -158,14 +158,14 @@ def test_retry_delay_dead_and_manual_recovery(tmp_path, monkeypatch):
     ident = queue.enqueue({"fault": True})
     def fail(*args, **kwargs):
         raise HTTPError("http://localhost", 503, "unavailable", {}, None)
-    monkeypatch.setattr("streaming.alert_outbox.deliver", fail)
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", fail)
     assert work_one(queue, "http://localhost", max_attempts=2, base_delay=3)
     assert not work_one(queue, "http://localhost", max_attempts=2, base_delay=3)
     now[0] = 3
     assert work_one(queue, "http://localhost", max_attempts=2, base_delay=3)
     assert queue.stats() == {"dead": 1}
     assert queue.requeue(ident)
-    monkeypatch.setattr("streaming.alert_outbox.deliver", lambda *a, **k: None)
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", lambda *a, **k: None)
     assert work_one(queue, "http://localhost")
     assert queue.stats() == {"sent": 1}
     queue.db.close()
@@ -179,7 +179,7 @@ def test_permanent_http_failure_and_invalid_payload(tmp_path, monkeypatch):
     queue.enqueue({"power": 1})
     def fail(*a, **k):
         raise HTTPError("http://localhost", 400, "invalid", {}, None)
-    monkeypatch.setattr("streaming.alert_outbox.deliver", fail)
+    monkeypatch.setattr("pipelines.streaming.alert_outbox.deliver", fail)
     work_one(queue, "http://localhost")
     assert queue.stats() == {"dead": 1}
     assert queue.db.execute("SELECT attempts FROM messages").fetchone()[0] == 1

@@ -10,7 +10,7 @@ import re
 from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from streaming.device_simulator import DEVICE_FLEET
+from pipelines.streaming.device_simulator import DEVICE_FLEET
 
 DEFAULT_GROUP_ID = "G01"
 DEFAULT_PLANT_ID = "P01"
@@ -576,7 +576,7 @@ def default_p01_equipment_seeds() -> tuple[list[Equipment], list[EquipmentAssign
                     equipment_role=str(device["role"]),
                     rated_power_kw=None,
                     specs_json={
-                        "source": "streaming.device_simulator.DEVICE_FLEET",
+                        "source": "pipelines.streaming.device_simulator.DEVICE_FLEET",
                         "device_id": device_id,
                         "load_share": float(device["share"]),
                         "idle_frac": float(device["idle_frac"]),

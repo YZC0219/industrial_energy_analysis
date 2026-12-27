@@ -1,8 +1,8 @@
 import json
 import pytest
-from streaming.alert_outbox import Outbox
-from streaming.outbox_inspect import inspect_queue
-from streaming.outbox_supervisor import command_from_config, supervise
+from pipelines.streaming.alert_outbox import Outbox
+from pipelines.streaming.outbox_inspect import inspect_queue
+from pipelines.streaming.outbox_supervisor import command_from_config, supervise
 
 
 def test_inspect_is_read_only_and_filters_failures(tmp_path):
@@ -37,7 +37,7 @@ def test_supervisor_only_builds_known_roles_with_complete_routes(tmp_path):
               "webhook_env": "TEST_HOOK", "redis_env": "TEST_REDIS"}
     env = {"TEST_HOOK": "http://localhost", "TEST_REDIS": "redis://localhost"}
     command = command_from_config(config, env)
-    assert command[1:4] == ["-m", "streaming.alert_outbox", "work"]
+    assert command[1:4] == ["-m", "pipelines.streaming.alert_outbox", "work"]
     assert command[-2:] == ["--redis-url", "redis://localhost"]
     with pytest.raises(ValueError, match="Missing"):
         command_from_config(config, {})

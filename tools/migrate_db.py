@@ -20,7 +20,7 @@ from typing import Any
 import pymysql
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MIGRATIONS_DIR = ROOT / "sql" / "migrations"
+DEFAULT_MIGRATIONS_DIR = ROOT / "infrastructure" / "mysql" / "migrations"
 
 _DB_IDENTIFIER = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _MIGRATION_FILENAME = re.compile(r"^(\d+)_(.+)\.sql$")

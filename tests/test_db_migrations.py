@@ -26,8 +26,8 @@ from apps.api.repositories.assets_repo import (
     max_overlapping_allocation_ratio,
     validate_identifier,
 )
-import import_mysql as im
-from streaming.device_simulator import DEVICE_FLEET
+from pipelines.warehouse import import_mysql as im
+from pipelines.streaming.device_simulator import DEVICE_FLEET
 from tools.migrate_db import (
     MigrationChecksumError,
     apply_migrations,
@@ -39,7 +39,7 @@ from tools.migrate_db import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-SQL_DIR = ROOT / "sql"
+SQL_DIR = ROOT / "infrastructure" / "mysql"
 MIGRATIONS_DIR = SQL_DIR / "migrations"
 
 
@@ -262,7 +262,7 @@ def test_import_mysql_plant_id_validation_and_upsert_sql():
     assert "COALESCE(new.`workshop_id`, `fact_energy_consumption`.`workshop_id`)" in sql
 
     proc = subprocess.run(
-        [sys.executable, "src/import_mysql.py", "--help"],
+        [sys.executable, "pipelines/warehouse/import_mysql.py", "--help"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30,
     )
     assert proc.returncode == 0, proc.stderr
@@ -325,7 +325,7 @@ def _connect_raw(db_params, database: str | None = None, dict_rows: bool = False
 
 
 def _init_phase1_schema(conn, db: str, tmp_dir: Path | None = None) -> None:
-    """Execute the exact Phase 1 sql/create_table.sql against an isolated test DB via import_mysql.run_script."""
+    """Execute the exact Phase 1 infrastructure/mysql/create_table.sql against an isolated test DB via import_mysql.run_script."""
     import tempfile
 
     script = (SQL_DIR / "create_table.sql").read_text(encoding="utf-8")

@@ -18,9 +18,9 @@ from apps.api.dependencies import (
 )
 from domain.assets.models import DEFAULT_PLANT_ID
 from domain.energy.analysis_context import DEFAULT_CONTEXT, UnsupportedScope
-from governance.catalog import snapshot_context
-from governance.mysql_source import query_rows
-from governance.scope_sql import plant_ranking_sql
+from governance.semantic.catalog import snapshot_context
+from governance.semantic.mysql_source import query_rows
+from governance.metrics.scope_sql import plant_ranking_sql
 
 router = APIRouter(prefix="/api/v1/plants", tags=["工厂对比"])
 

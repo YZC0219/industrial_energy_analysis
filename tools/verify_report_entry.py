@@ -17,7 +17,7 @@ from tools.build_analysis_report import ROOT, hashes
 def run():
     def current_sources():
         return {**hashes(), **{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in
-                              ('dags/energy_pipeline_dag.py','tools/verify_report_entry.py')}}
+                              ('pipelines/orchestration/energy_pipeline_dag.py','tools/verify_report_entry.py')}}
     source_hashes=current_sources()
     metadata=ROOT/'output/extensions/semantic_runtime.json'
     metadata_bytes=metadata.read_bytes()
@@ -28,7 +28,7 @@ def run():
     folder=ROOT/'output/extensions'/('report_entry_'+uuid4().hex[:12])
     folder.mkdir(parents=True)
     destination=folder/'local/report.html'
-    result=subprocess.run([sys.executable,str(ROOT/'src/make_report.py'),'--input-dir',str(source),
+    result=subprocess.run([sys.executable,str(ROOT/'apps/report/cli.py'),'--input-dir',str(source),
                            '--output',str(destination)],cwd=ROOT,capture_output=True,timeout=90)
     (folder/'local.log').write_bytes(result.stdout+result.stderr)
     if result.returncode:

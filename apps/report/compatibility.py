@@ -10,7 +10,7 @@ from domain.energy.analysis_context import (
     UnsupportedScope,
 )
 from domain.energy.report_metrics import opt
-from governance.period_sql import PERIOD_COLUMNS, has_custom_periods
+from governance.metrics.period_sql import PERIOD_COLUMNS, has_custom_periods
 
 
 LEGACY = DEFAULT_CONTEXT

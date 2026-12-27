@@ -29,10 +29,10 @@ from domain.assets.context_resolver import (
 )
 from domain.assets.models import DEFAULT_PLANT_ID, validate_identifier
 from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, Period, UnsupportedScope
-from governance.catalog import snapshot_context
-from governance.consumers import read_artifact
-from governance.mysql_source import enabled as mysql_enabled
-from governance.period_sql import has_custom_periods
+from governance.semantic.catalog import snapshot_context
+from governance.semantic.consumers import read_artifact
+from governance.semantic.mysql_source import enabled as mysql_enabled
+from governance.metrics.period_sql import has_custom_periods
 
 ROOT = Path(__file__).resolve().parents[2]
 _UNSET_CONTEXT = object()
@@ -518,7 +518,7 @@ def business_date(row: dict[str, str], key: str, *, monthly: bool = False) -> st
 
 
 def generated_at(filenames: list[str]) -> str | None:
-    from governance.mysql_source import enabled
+    from governance.semantic.mysql_source import enabled
     if enabled():
         return None
     paths = [output_dir() / filename for filename in filenames]

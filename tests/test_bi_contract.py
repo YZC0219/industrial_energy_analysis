@@ -58,7 +58,7 @@ def test_bi_reader_rejects_unsafe_identifiers_or_weak_password(database, usernam
 def test_metabase_is_opt_in_pinned_and_loopback_only():
     from pathlib import Path
 
-    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+    compose = Path("infrastructure/docker/docker-compose.yml").read_text(encoding="utf-8")
     assert "metabase/metabase:v0.63.18" in compose
     assert "profiles: [bi]" in compose
     assert '"127.0.0.1:3000:3000"' in compose

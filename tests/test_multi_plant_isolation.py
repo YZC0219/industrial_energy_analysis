@@ -5,12 +5,12 @@ in BOTH:
   1. Offline mode (real in-memory SQLite executing real Phase 2 multi-plant views &
      all 29 scoped Q01-Q29 queries + FastAPI TestClient + multi-plant report builder),
   2. Live MySQL mode (``@pytest.mark.db``) against an isolated temporary database
-     bootstrapped from ``sql/create_table.sql`` + ``sql/migrations/002_*`` + ``003_*``.
+     bootstrapped from ``infrastructure/mysql/create_table.sql`` + ``infrastructure/mysql/migrations/002_*`` + ``003_*``.
 
 Also includes adversarial security & governance checks for:
   - Tenant existence leaks under ``ENERGY_AUTH_MODE=token``
   - Silent sub-plant scope drops
-  - Parameterized multi-plant export (``governance.export.export_all``)
+  - Parameterized multi-plant export (``governance.semantic.export.export_all``)
   - Legacy endpoint auth enforcement under ``ENERGY_AUTH_MODE=token``
 
 Run offline suite:
@@ -53,27 +53,27 @@ from apps.api.repositories.assets_repo import (
 )
 from apps.api.routers import plants as plants_router_mod
 from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, Period
-from governance import catalog as catalog_mod
-from governance import export as export_mod
-from governance import mysql_source
-from governance.catalog import (
+from governance.semantic import catalog as catalog_mod
+from governance.semantic import export as export_mod
+from governance.semantic import mysql_source
+from governance.semantic.catalog import (
     UnsupportedFilter,
     catalog,
     metric as semantic_metric,
     scoped_sql,
 )
-from governance.scope_sql import (
+from governance.metrics.scope_sql import (
     bind_scoped_query,
     meter_consumption_sql,
     plant_ranking_sql,
 )
-from src import import_mysql as im
-from src import make_report
-from src.api import app
+from pipelines.warehouse import import_mysql as im
+from apps.report import cli as make_report
+from apps.api.app import app
 from tools.migrate_db import apply_migrations, split_sql
 
 ROOT = Path(__file__).resolve().parents[1]
-SQL_DIR = ROOT / "sql"
+SQL_DIR = ROOT / "infrastructure" / "mysql"
 MIGRATIONS_DIR = SQL_DIR / "migrations"
 
 
@@ -145,7 +145,7 @@ def _register_mysql_udfs(conn: sqlite3.Connection) -> None:
 
 
 def _extract_003_views() -> dict[str, str]:
-    """Load the exact 5 analytical views from sql/migrations/003_multi_plant_facts_and_views.sql."""
+    """Load the exact 5 analytical views from infrastructure/mysql/migrations/003_multi_plant_facts_and_views.sql."""
     script = (MIGRATIONS_DIR / "003_multi_plant_facts_and_views.sql").read_text(encoding="utf-8")
     views: dict[str, str] = {}
     for stmt in split_sql(script):
@@ -1104,7 +1104,7 @@ def test_iso01_sql_views_baseline_cusum_and_all_29_queries_zero_cross_plant_leak
                     else:
                         assert r_both[k] == r_solo[k], f"{view_name}.{k} mismatch for {pid}"
 
-    # 2) Verify ALL 29 canonical queries Q01-Q29 via governance.scope_sql.bind_scoped_query
+    # 2) Verify ALL 29 canonical queries Q01-Q29 via governance.metrics.scope_sql.bind_scoped_query
     cfg = catalog()
     for pid, solo_wh in (("P01", wh_p01), ("P02", wh_p02)):
         ctx = AnalysisContext(plant_id=pid)

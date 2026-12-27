@@ -14,9 +14,9 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from streaming.alert_outbox import Outbox, work_one
-from streaming.dispatch import prepare
-from streaming.kafka_outbox import persist_and_commit
+from pipelines.streaming.alert_outbox import Outbox, work_one
+from pipelines.streaming.dispatch import prepare
+from pipelines.streaming.kafka_outbox import persist_and_commit
 
 
 def child(args):
@@ -124,7 +124,7 @@ def verify(args):
               "all_flink_alert_payloads_match": True,
               "source_alerts_sha256": hashlib.sha256(alerts_path.read_bytes()).hexdigest(),
               "source_hashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in
-                                ("streaming/kafka_outbox.py", "streaming/alert_outbox.py", "streaming/dispatch.py")},
+                                ("pipelines/streaming/kafka_outbox.py", "pipelines/streaming/alert_outbox.py", "pipelines/streaming/dispatch.py")},
               "evidence_directory": str(folder.relative_to(ROOT))}
     (folder / "audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
     (folder / "received.json").write_text(json.dumps(received, indent=2), encoding="utf-8")

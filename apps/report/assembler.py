@@ -259,7 +259,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     ws_meta = {w["code"]: {"name": w["name"], "proc": w["process"]} for w in out["workshops"]}
     # 能源编码 -> 名称/单位。别名表是"标准名"的唯一权威(见 clean_data.ENERGY_NAME),
     # 不在这里另写一份字面量; 单位取清洗阶段定的标准单位。
-    from src.clean_data import CANONICAL_UNIT, ENERGY_NAME
+    from pipelines.cleaning.clean_data import CANONICAL_UNIT, ENERGY_NAME
 
     out["energy_daily"] = [
         {

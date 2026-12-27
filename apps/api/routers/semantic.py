@@ -16,7 +16,7 @@ from apps.api.dependencies import (
     unwrap_param,
     validate_query_identifier,
 )
-from governance.catalog import (
+from governance.semantic.catalog import (
     VALID_DATA_GRAINS,
     UnsupportedFilter,
     catalog as semantic_catalog,
@@ -25,7 +25,7 @@ from governance.catalog import (
     metric_definitions as semantic_metric_definitions,
     query as semantic_query,
 )
-from governance.scope_sql import WORKSHOP_PUSHDOWN_SAFE_QUERIES, validate_flow_direction
+from governance.metrics.scope_sql import WORKSHOP_PUSHDOWN_SAFE_QUERIES, validate_flow_direction
 
 router = APIRouter()
 definitions_router = APIRouter()

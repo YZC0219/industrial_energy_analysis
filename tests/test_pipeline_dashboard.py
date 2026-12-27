@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api import app
-from src.pipeline_dashboard import dashboard
+from apps.api.app import app
+from apps.diagnostics.pipeline_dashboard import dashboard
 from tools import collect_pipeline_status as collector
 
 NOW = datetime(2026, 10, 14, 2, tzinfo=timezone.utc)
@@ -165,7 +165,7 @@ def test_collector_failure_publishes_unavailable_without_raw_errors(folder, monk
 
 
 def test_refresh_pulls_when_snapshot_is_stale_and_backs_off(folder, monkeypatch):
-    from src import pipeline_dashboard as module
+    from apps.diagnostics import pipeline_dashboard as module
     calls = []
     monkeypatch.setattr(collector, 'collect', lambda persist=True: calls.append(persist) or
                         {'checked_at': datetime.now(timezone.utc).isoformat(), 'available': False,

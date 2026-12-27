@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterable, Iterator
 
 import pymysql
 
-from governance.mysql_source import connect as mysql_connect
+from governance.semantic.mysql_source import connect as mysql_connect
 
 _UNSET = object()
 
@@ -1964,7 +1964,7 @@ class AssetsRepository:
 
 
 # ---------------------------------------------------------------------------
-# Module-level convenience facade (uses default governance.mysql_source.connect)
+# Module-level convenience facade (uses default governance.semantic.mysql_source.connect)
 # ---------------------------------------------------------------------------
 
 _DEFAULT_REPO = AssetsRepository()

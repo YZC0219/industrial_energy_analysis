@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright
-from governance import report_delivery as delivery
+from governance.contracts import report_delivery as delivery
 from tools.report_delivery import build, replay, ROOT
 
 

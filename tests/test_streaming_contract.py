@@ -9,11 +9,11 @@ from datetime import datetime, timezone
 import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
-SCHEMA=json.loads((ROOT/"streaming/schemas/energy_event.schema.json").read_text(encoding="utf-8"))
-COMPOSE=(ROOT/"docker-compose.yml").read_text(encoding="utf-8")
-FLINK_SQL=(ROOT/"streaming/flink/energy_window.sql").read_text(encoding="utf-8")
-QUALITY_SQL=(ROOT/"streaming/flink/energy_quality_routes.sql").read_text(encoding="utf-8")
-RAW_SQL=(ROOT/"streaming/flink/energy_raw_quarantine.sql").read_text(encoding="utf-8")
+SCHEMA=json.loads((ROOT/"pipelines/streaming/schemas/energy_event.schema.json").read_text(encoding="utf-8"))
+COMPOSE=(ROOT / "infrastructure" / "docker" / "docker-compose.yml").read_text(encoding="utf-8")
+FLINK_SQL=(ROOT/"pipelines/streaming/flink/energy_window.sql").read_text(encoding="utf-8")
+QUALITY_SQL=(ROOT/"pipelines/streaming/flink/energy_quality_routes.sql").read_text(encoding="utf-8")
+RAW_SQL=(ROOT/"pipelines/streaming/flink/energy_raw_quarantine.sql").read_text(encoding="utf-8")
 
 def test_event_contract_has_version_identity_and_two_clocks():
     required=set(SCHEMA["required"])
@@ -50,7 +50,7 @@ def test_local_kafka_flink_profile_has_checkpoints_and_durable_state_volume():
             "energy-malformed-events"} <= set(
                 re.findall(r"--topic ([\w-]+)", init_command)
             )
-    assert COMPOSE.count("./streaming/build:/udf:ro") == 2
+    assert COMPOSE.count("./pipelines/streaming/build:/udf:ro") == 2
 
 
 def test_flink_sql_uses_bounded_out_of_order_event_time_windows_and_exactly_once_sink():

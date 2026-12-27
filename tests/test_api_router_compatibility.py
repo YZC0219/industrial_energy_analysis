@@ -5,11 +5,11 @@ from fastapi.testclient import TestClient
 from uvicorn.importer import import_from_string
 
 from apps.api.routers import anomalies, assets, metrics, plants, reports, semantic
-from src import api
+from apps.api import app as api
 
 
 def test_handler_exports_and_reverse_routes():
-    assert import_from_string("src.api:app") is api.app
+    assert import_from_string("apps.api.app:app") is api.app
     routers = (semantic.router, metrics.router, anomalies.router,
                reports.router, reports.page_router)
     routes = [route for router in routers for route in router.routes]

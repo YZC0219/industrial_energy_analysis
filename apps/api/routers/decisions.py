@@ -1,4 +1,4 @@
-"""Opt-in decision APIs. The original src.api:app contract is unchanged."""
+"""Opt-in decision APIs. The original apps.api.app:app contract is unchanged."""
 from __future__ import annotations
 
 import csv
@@ -15,7 +15,7 @@ from apps.api.auth import Principal, authorize_plant, get_current_principal, req
 from domain.assets.models import DEFAULT_PLANT_ID
 from domain.energy.decision_analysis import EvidenceGap
 from domain.energy.remediation import Conflict
-from optimization.decision_plan import template
+from intelligence.optimization.decision_plan import template
 
 
 class DecisionRoute(APIRoute):

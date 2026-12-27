@@ -12,9 +12,9 @@ import pytest
 
 from apps.api import dependencies as deps_mod
 from apps.api.routers import plants as plants_router_mod
-from governance import catalog as catalog_mod
-from governance import mysql_source
-from src.api import app
+from governance.semantic import catalog as catalog_mod
+from governance.semantic import mysql_source
+from apps.api.app import app
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "baseline"

@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from governance.export import export_all
-from governance.catalog import catalog, metric
-from src.api import app
+from governance.semantic.export import export_all
+from governance.semantic.catalog import catalog, metric
+from apps.api.app import app
 
 
 def main():
@@ -41,7 +41,7 @@ def main():
     report = {"success": True, "live_read_only_queries": 29, "table_metrics_api_reconciled": len(reconciled),
               "scalar_metrics": len(catalog()["metrics"]) - len(reconciled), "unsupported_filter_rejected": True,
               "source_hashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in
-                                 ("governance/metrics.yaml", "governance/catalog.py", "governance/export.py", "src/api.py")},
+                                 ("governance/metrics/metrics.yaml", "governance/semantic/catalog.py", "governance/semantic/export.py", "apps/api/app.py")},
               "evidence_directory": str(folder.relative_to(ROOT)), "manifest": manifest}
     (ROOT / "output/extensions/semantic_runtime.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key != "manifest"}, indent=2))

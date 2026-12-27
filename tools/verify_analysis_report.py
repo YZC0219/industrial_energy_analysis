@@ -7,11 +7,11 @@ import json
 import math
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from governance.analysis_formulas import (month_change, calendar_average, pareto,
+from governance.metrics.analysis_formulas import (month_change, calendar_average, pareto,
                                          dispersion, intensity_difference, convert_difference,
                                          residual_band, cusum_summary, proportional_scenario)
 from tools.build_analysis_report import build, hashes, ROOT
-from src.make_report import render
+from apps.report.cli import render
 
 
 def verify_remaining(page,data,folder):

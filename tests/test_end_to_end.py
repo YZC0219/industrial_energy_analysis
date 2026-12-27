@@ -54,11 +54,10 @@ import sys
 import pytest
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_DIR = os.path.join(BASE_DIR, "src")
 OUT_DIR = os.path.join(BASE_DIR, "output")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
-# 整条管道, 与 dags/energy_pipeline_dag.py 的 5 个 task 一一对应。
+# 整条管道, 与 pipelines/orchestration/energy_pipeline_dag.py 的 5 个 task 一一对应。
 # 顺序即依赖顺序, 不能换。
 #
 # 这里的命令必须与 DAG 里的**逐字一致** —— 这份 PIPELINE 的意义就是"用与生产
@@ -74,14 +73,14 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 # `--init --full` + 不带 --full 的 `--run-analysis` 会踩水位线: 第一条已把水位线
 # 重置为全量最大值, 第二条读到非空水位线 -> 判定为增量装载 -> 去找
 # clean_batch_energy.csv(而上面的 clean_data 用的是 --batch-all, 这个文件确实存在,
-# 所以**这里跑得通**)。但同一段命令在 CI 里配的是全量清洗(python src/clean_data.py),
+# 所以**这里跑得通**)。但同一段命令在 CI 里配的是全量清洗(python pipelines/cleaning/clean_data.py),
 # 全量模式不写批次文件, 于是 CI 上必然失败。两种配法各自自洽, 拼在一起才错 ——
 # 所以别只改一边。
 PIPELINE = [
-    ("generate_raw_data", ["src/generate_data.py"]),
-    ("clean_data",        ["src/clean_data.py", "--batch-all"]),
-    ("load_warehouse",    ["src/import_mysql.py", "--init", "--full", "--run-analysis"]),
-    ("build_report",      ["src/make_report.py"]),
+    ("generate_raw_data", ["pipelines/ingestion/generate_data.py"]),
+    ("clean_data",        ["pipelines/cleaning/clean_data.py", "--batch-all"]),
+    ("load_warehouse",    ["pipelines/warehouse/import_mysql.py", "--init", "--full", "--run-analysis"]),
+    ("build_report",      ["apps/report/cli.py"]),
 ]
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
@@ -784,7 +783,7 @@ class TestProseNumbersAreDerived:
         tools/check_filter_ui.py 那类真实浏览器检查覆盖。缺了标记或缺了
         querySelectorAll 那一行, 零值句子就会重新出现在页面上。
         """
-        path = os.path.join(BASE_DIR, "src", "report_template.html")
+        path = os.path.join(BASE_DIR, "apps", "web", "report_template.html")
         with open(path, encoding="utf-8") as f:
             tpl = f.read()
         assert "data-requires-ledgers" in tpl, (
@@ -865,7 +864,7 @@ class TestProseNumbersAreDerived:
         只查我们确实改掉的那几个特征串, 不做通用的"正文不许有数字"检查:
         论断型数字(如"12 段""9 段")本来就必须留在正文, 一刀切会误伤。
         """
-        path = os.path.join(BASE_DIR, "src", "report_template.html")
+        path = os.path.join(BASE_DIR, "apps", "web", "report_template.html")
         with open(path, encoding="utf-8") as f:
             tpl = f.read()
         # 剥掉 JS 注释再查: 注释里**点名**旧字面量是好事(如 `// 原来写死 "14 / 8 / 7"`),

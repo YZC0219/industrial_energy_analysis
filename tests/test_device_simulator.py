@@ -12,13 +12,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from streaming.device_simulator import DEVICE_FLEET, simulate_day
-from streaming.minute_store import (
+from pipelines.streaming.device_simulator import DEVICE_FLEET, simulate_day
+from pipelines.streaming.minute_store import (
     aggregate_device_minutes,
     integrate_workshop_minutes_kwh,
     rollup_workshop_minutes,
 )
-from streaming.reconcile_device_day import (
+from pipelines.streaming.reconcile_device_day import (
     build_day_evidence,
     expected_samples_for_workshop,
     integrate_kwh,

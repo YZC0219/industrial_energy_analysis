@@ -15,9 +15,9 @@ from apps.decision_store import Ledger
 from apps.report.workshops import Workshops
 from domain.energy.decision_analysis import DAY, EvidenceGap, Series, event_period, explain, outlook, total, trailing
 from domain.energy.remediation import Conflict, advance, verify
-from governance.mysql_source import enabled as mysql_enabled
-from optimization import decision_plan
-from src import diagnostics
+from governance.semantic.mysql_source import enabled as mysql_enabled
+from intelligence.optimization import decision_plan
+from apps.diagnostics import service as diagnostics
 
 
 def today():

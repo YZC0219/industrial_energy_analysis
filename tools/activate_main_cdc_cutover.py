@@ -30,7 +30,7 @@ def main():
         raise ValueError('Deployment must be under project tmp')
     envfile = deployment / 'deployment.env'
     project = deployment / 'project'
-    compose = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / 'docker-compose.yml'),
+    compose = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / "infrastructure" / "docker" / "docker-compose.yml"),
                '-f', str(project / 'docker-compose.cdc-main.yml'), '--profile', 'cdc-main']
     key = 'C:/Users/32074/.ssh/id_ed25519_github_yzc0219'
     ssh = ['ssh', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'yzc@192.168.21.131']

@@ -3,7 +3,7 @@ import calendar
 import collections
 import statistics
 
-from governance.analysis_formulas import dispersion, intensity_difference, convert_difference, cusum_summary
+from governance.metrics.analysis_formulas import dispersion, intensity_difference, convert_difference, cusum_summary
 from domain.energy.analysis_context import DEFAULT_CONTEXT, UnsupportedScope
 
 

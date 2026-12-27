@@ -19,7 +19,7 @@ def load_module(name, path):
     mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
 
 def test_all_four_layers_have_declared_grain_and_partitions():
-    ddl="\n".join(text(p) for p in ["hive/ddl/00_create_databases.sql","hive/ddl/01_ods.sql","hive/ddl/02_dwd.sql","hive/ddl/03_dws_ads.sql"])
+    ddl="\n".join(text(p) for p in ["infrastructure/hive/ddl/00_create_databases.sql","infrastructure/hive/ddl/01_ods.sql","infrastructure/hive/ddl/02_dwd.sql","infrastructure/hive/ddl/03_dws_ads.sql"])
     expected={"energy_ods":5,"energy_dwd":3,"energy_dws":2,"energy_ads":1}
     for db,count in expected.items():
         pattern=rf"CREATE\s+(?:EXTERNAL\s+)?TABLE\s+IF\s+NOT\s+EXISTS\s+{re.escape(db)}\."
@@ -28,18 +28,18 @@ def test_all_four_layers_have_declared_grain_and_partitions():
     assert ddl.count("LOCATION '/warehouse/") == sum(expected.values()) + len(expected)
     assert "source_updated_at TIMESTAMP" in ddl
     assert "is_deleted TINYINT" in ddl
-    ods=text("hive/ddl/01_ods.sql")
+    ods=text("infrastructure/hive/ddl/01_ods.sql")
     assert ods.count("CREATE EXTERNAL TABLE") == ods.count("LOCATION '/warehouse/energy_ods/") == 5
     assert ods.count("STORED AS ORC") == 5
 
 def test_datax_schema_preserves_timestamp_and_increment_is_half_open():
-    mod=load_module("datax_run_sync", "datax/run_sync.py")
+    mod=load_module("datax_run_sync", "pipelines/warehouse/datax/run_sync.py")
     _,mode,columns=mod.TABLES["fact_energy_consumption"]
     assert mode=="incremental"
     assert dict(columns)["updated_at"]=="timestamp"
     assert dict(columns)["is_deleted"]=="tinyint"
     assert dict(columns)["consumption"]=="string"          # DataX ORC writer 无 DECIMAL
-    job=text("datax/jobs/mysql_to_hive_incremental.json")
+    job=text("pipelines/warehouse/datax/jobs/mysql_to_hive_incremental.json")
     assert "updated_at >= '${WINDOW_START}' AND updated_at < '${WINDOW_END}'" in job
     assert '"password": "${MYSQL_PASSWORD}"' in job
     parsed=json.loads(job.replace('${MYSQL_USER}','u').replace('${MYSQL_PASSWORD}','p')
@@ -50,7 +50,7 @@ def test_datax_schema_preserves_timestamp_and_increment_is_half_open():
                       .replace('${TARGET_PARTITION}','d').replace('${TARGET_COLUMNS}','[]'))
     reader=parsed['job']['content'][0]['reader']['parameter']
     assert 'querySql' not in reader and 'querySql' in reader['connection'][0]
-    runner=text("datax/run_sync.py")
+    runner=text("pipelines/warehouse/datax/run_sync.py")
     import ast
     tree = ast.parse(runner)
     mkdir_calls = [node.lineno for node in ast.walk(tree)
@@ -59,14 +59,14 @@ def test_datax_schema_preserves_timestamp_and_increment_is_half_open():
                      if isinstance(node, ast.Constant) and node.value == "DATAX_PYTHON"]
     assert mkdir_calls and python_config and min(mkdir_calls) < min(python_config)
     assert '"-fs", vals["HDFS_DEFAULT_FS"]' in runner
-    dwd=text("spark/sql/10_dwd_energy.sql")
+    dwd=text("infrastructure/spark/sql/10_dwd_energy.sql")
     assert "cast(f.consumption AS decimal(16,3))" in dwd
     assert "cast(f.unit_price AS decimal(12,4))" in dwd
     assert "coalesce(f.is_deleted,0)=1" in dwd
     assert "is_deleted" in dwd
 
 def test_late_correction_is_merged_into_business_date_partition():
-    dwd=text("spark/sql/10_dwd_energy.sql")
+    dwd=text("infrastructure/spark/sql/10_dwd_energy.sql")
     assert "OR f.dt='${biz_date}'" in dwd                    # 增量读同步批次，全量读完整 ODS
     assert "batch_id='${biz_date}'" in dwd
     assert "f.record_date='${biz_date}'" not in dwd         # 不丢历史业务日期
@@ -78,29 +78,29 @@ def test_late_correction_is_merged_into_business_date_partition():
     assert dwd.index(cleanup) < dwd.index("WITH incoming AS") < dwd.index("INSERT OVERWRITE TABLE")
     assert "FROM (\nWITH incoming AS" not in dwd             # Hive 不支持子查询块内 WITH
     assert "PARTITION (dt)" in dwd and "target_dt" in dwd  # 动态覆盖业务分区
-    for path in ("spark/sql/20_dws.sql","spark/sql/30_ads.sql"):
+    for path in ("infrastructure/spark/sql/20_dws.sql","infrastructure/spark/sql/30_ads.sql"):
         sql=text(path)
         assert "dwd_energy_consumption_merge_stage" in sql  # 受影响日期继续向下传播
         assert "PARTITION(dt)" in sql
         assert "WHERE batch_id='${biz_date}'" in sql
-    dws=text("spark/sql/20_dws.sql")
+    dws=text("infrastructure/spark/sql/20_dws.sql")
     assert "coalesce(e.is_deleted,0)=0" in dws
     assert "CASE WHEN coalesce(e.is_deleted,0)=0 THEN e.cost ELSE 0 END" in dws
     assert "WHERE coalesce(x.is_deleted,0)=0" in text("tools/check_hive_quality.py")
-    assert "WHERE f.is_deleted = 0" in text("sql/create_table.sql")
-    assert "ensure_hive_soft_delete_schema" in text("dags/energy_pipeline_dag.py")
+    assert "WHERE f.is_deleted = 0" in text("infrastructure/mysql/create_table.sql")
+    assert "ensure_hive_soft_delete_schema" in text("pipelines/orchestration/energy_pipeline_dag.py")
 
 def test_each_fact_transform_is_overwrite_and_partition_pruned():
-    dwd=text("spark/sql/10_dwd_energy.sql")
+    dwd=text("infrastructure/spark/sql/10_dwd_energy.sql")
     assert dwd.count("INSERT OVERWRITE TABLE") == 3
     assert "batch_id='${biz_date}'" in dwd
-    dws=text("spark/sql/20_dws.sql")
+    dws=text("infrastructure/spark/sql/20_dws.sql")
     assert dws.count("INSERT OVERWRITE TABLE") == 2
     assert "PARTITION(year_month)" in dws
     assert "FROM energy_dws.dws_workshop_energy_day d" in dws
     assert "GROUP BY d.year_month,d.workshop_code" in dws
     assert "WHERE '${load_mode}'='full'" in dws
-    ads=text("spark/sql/30_ads.sql")
+    ads=text("infrastructure/spark/sql/30_ads.sql")
     assert ads.count("INSERT OVERWRITE TABLE") == 1
     impacted=r"d\.dt\s+IN\s*\(\s*SELECT\s+DISTINCT\s+target_dt\s+FROM\s+energy_dwd\.dwd_energy_consumption_merge_stage\s+WHERE\s+batch_id='\$\{biz_date\}'\s*\)"
     assert re.search(impacted,ads,re.I)
@@ -109,12 +109,12 @@ def test_each_fact_transform_is_overwrite_and_partition_pruned():
     assert "WHERE '${load_mode}'='full'" in ads
 
 def test_full_load_reads_all_ods_batches_but_tracks_this_run():
-    dwd=text("spark/sql/10_dwd_energy.sql")
+    dwd=text("infrastructure/spark/sql/10_dwd_energy.sql")
     assert "('${load_mode}'='full' OR f.dt='${biz_date}')" in dwd
     assert "cast('${biz_date}' AS string) batch_id" in dwd
     assert "WHERE batch_id='${biz_date}'" in dwd
     assert "PARTITION (run_dt,batch_id)" in dwd
-    runner=text("spark/run_sql.py")
+    runner=text("infrastructure/spark/run_sql.py")
     assert "--load-mode" in runner
     assert "cwd=ROOT" in runner
     quality=text("tools/check_hive_quality.py")
@@ -124,14 +124,14 @@ def test_full_load_reads_all_ods_batches_but_tracks_this_run():
     assert "dws_partition_coverage" in quality
 
 def test_datax_templates_render_to_valid_json():
-    mod=load_module("datax_render", "datax/run_sync.py")
+    mod=load_module("datax_render", "pipelines/warehouse/datax/run_sync.py")
     common={"MYSQL_USER":"u","MYSQL_PASSWORD":"p","MYSQL_JDBC_URL":"jdbc:mysql://x/db",
             "HDFS_DEFAULT_FS":"hdfs://x","HIVE_STAGE_PATH":"/w","SOURCE_TABLE":"t",
             "TARGET_TABLE":"t","BIZ_DATE":"2025-01-01","TARGET_PARTITION":"2025-01-01","WINDOW_START":"2025-01-01 00:00:00",
             "WINDOW_END":"2025-01-02 00:00:00","TARGET_COLUMNS":"[]"}
     common["SOURCE_COLUMNS"]="[]"; common["SOURCE_COLUMN_SQL"]="id"
     for name in ("full","incremental"):
-        rendered=mod.render(text(f"datax/jobs/mysql_to_hive_{name}.json"),common)
+        rendered=mod.render(text(f"pipelines/warehouse/datax/jobs/mysql_to_hive_{name}.json"),common)
         config=json.loads(rendered)
         assert config["job"]["content"]
         writer=config["job"]["content"][0]["writer"]["parameter"]
@@ -139,7 +139,7 @@ def test_datax_templates_render_to_valid_json():
         assert len(writer["fieldDelimiter"])==1
 
 def test_datax_quotes_mysql_identifiers_including_reserved_words():
-    runner=text("datax/run_sync.py")
+    runner=text("pipelines/warehouse/datax/run_sync.py")
     assert 'json.dumps([f"`{n}`" for n, _ in columns])' in runner
     assert '",".join(f"`{n}`" for n, _ in columns)' in runner
 
@@ -165,7 +165,7 @@ def test_airflow_dependency_graph_is_complete(monkeypatch):
     monkeypatch.setitem(sys.modules,"airflow",airflow)
     monkeypatch.setitem(sys.modules,"airflow.operators",operators)
     monkeypatch.setitem(sys.modules,"airflow.operators.bash",bash)
-    load_module("energy_pipeline_contract", "dags/energy_pipeline_dag.py")
+    load_module("energy_pipeline_contract", "pipelines/orchestration/energy_pipeline_dag.py")
     expected={
       "generate_raw_data":{"clean_data"},
       "clean_data":{"quality_batch"},
@@ -201,17 +201,17 @@ def test_airflow_dependency_graph_is_complete(monkeypatch):
         assert "LAKEHOUSE_ENABLED" in command
         assert "LAKEHOUSE_EXECUTION_MODE" in command
         assert "tools/run_remote_lakehouse.py --command" in command
-    assert "ENERGY_ALERT_WEBHOOK" in text("dags/energy_pipeline_dag.py")
-    dag_source=text("dags/energy_pipeline_dag.py")
+    assert "ENERGY_ALERT_WEBHOOK" in text("pipelines/orchestration/energy_pipeline_dag.py")
+    dag_source=text("pipelines/orchestration/energy_pipeline_dag.py")
     assert "STREAM_RECON_ENABLED" in dag_source
     assert "--batch-timezone \\\"$STREAM_RECON_BATCH_TIMEZONE\\\"" in dag_source
     assert "--required-schema-version 1" in dag_source
     assert "--report output/stream_batch_reconciliation_{{ ds_nodash }}.json" in dag_source
 
 def test_full_snapshots_use_one_stable_partition():
-    runner=text("datax/run_sync.py")
+    runner=text("pipelines/warehouse/datax/run_sync.py")
     assert 'args.biz_date if args.table == "fact_energy_consumption" else "current"' in runner
-    dwd=text("spark/sql/10_dwd_energy.sql")
+    dwd=text("infrastructure/spark/sql/10_dwd_energy.sql")
     assert dwd.count("dt='current'") == 5
 
 

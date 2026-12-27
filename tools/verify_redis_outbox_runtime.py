@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "dependencies/redisclient"))
 import redis
-from streaming.alert_outbox import Outbox, work_one
-from streaming.dispatch import prepare
+from pipelines.streaming.alert_outbox import Outbox, work_one
+from pipelines.streaming.dispatch import prepare
 
 
 def docker(*args):
@@ -91,7 +91,7 @@ def main():
         queue.db.close()
         env = os.environ.copy()
         env["PYTHONPATH"] = str(ROOT / "dependencies/redisclient") + os.pathsep + str(ROOT)
-        command = [sys.executable, "-m", "streaming.alert_outbox", "work", "--db", str(path),
+        command = [sys.executable, "-m", "pipelines.streaming.alert_outbox", "work", "--db", str(path),
                    "--webhook-url", webhook, "--redis-url", redis_url, "--base-delay", "2"]
         def start_worker():
             return subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=log)
@@ -149,7 +149,7 @@ def main():
         auth_queue.db.close()
         report = {"success": True, "run_id": ident, "container": name,
                   "source_hashes": {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in
-                                    ("streaming/alert_outbox.py", "streaming/dispatch.py")},
+                                    ("pipelines/streaming/alert_outbox.py", "pipelines/streaming/dispatch.py")},
                   "source_alerts_sha256": hashlib.sha256(alerts_path.read_bytes()).hexdigest(),
                   "redis_cached_webhook_503_observed": True, "redis_outage_durable_retry_observed": True,
                   "process_restart_recovered": True, "pending_after_outage": pending_after_outage,

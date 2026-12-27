@@ -55,7 +55,7 @@ def audit(readings: pd.Series, interpolated: pd.Series | None = None) -> pd.Data
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=Path("bigdata_benchmark/data/household_data_1min_singleindex.csv"))
+    parser.add_argument("--input", type=Path, default=Path("experiments/bigdata_benchmark/data/household_data_1min_singleindex.csv"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     fields = ["utc_timestamp", *METERS, "interpolated"]

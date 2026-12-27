@@ -29,7 +29,7 @@ def main():
     run(['git', 'clone', str(bundle), str(project)])
     dags = root / 'dags'
     dags.mkdir()
-    shutil.copy2(project / 'dags/energy_cdc_warehouse_dag.py', dags)
+    shutil.copy2(project / 'pipelines/orchestration/energy_cdc_warehouse_dag.py', dags)
     logs = root / 'logs'
     logs.mkdir()
     key = Path('C:/Users/32074/.ssh/id_ed25519_github_yzc0219')

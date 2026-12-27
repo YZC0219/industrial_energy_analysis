@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from src import make_report
+from apps.report import cli as make_report
 
 
 BASELINE = Path(__file__).parent / "baseline"

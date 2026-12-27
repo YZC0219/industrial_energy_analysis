@@ -17,7 +17,7 @@ from apps.api.dependencies import (
     unwrap_param,
     validate_query_identifier,
 )
-from governance.period_sql import has_custom_periods
+from governance.metrics.period_sql import has_custom_periods
 
 router = APIRouter()
 

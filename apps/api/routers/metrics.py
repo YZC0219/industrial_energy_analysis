@@ -16,8 +16,8 @@ from apps.api.dependencies import (
     validate_query_identifier,
 )
 from domain.energy.analysis_context import AnalysisContext, Period
-from governance.consumers import daily_totals
-from governance.period_sql import has_custom_periods
+from governance.semantic.consumers import daily_totals
+from governance.metrics.period_sql import has_custom_periods
 
 router = APIRouter()
 

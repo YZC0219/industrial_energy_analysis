@@ -46,7 +46,7 @@ from domain.energy.analysis_context import (
     UnsupportedScope,
     context_from_args,
 )
-from streaming.device_simulator import DEVICE_FLEET
+from pipelines.streaming.device_simulator import DEVICE_FLEET
 
 
 # ---------------------------------------------------------------------------

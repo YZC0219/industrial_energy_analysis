@@ -10,8 +10,8 @@ import pytest
 
 from apps.platform import _ensure_demo_report, app
 from apps.report import industrial
-from src import make_report
-from src.real_plant_diagnostics import get_real_bundle
+from apps.report import cli as make_report
+from apps.diagnostics.real_plant import get_real_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 DIAG = "/api/v1/diagnostics"

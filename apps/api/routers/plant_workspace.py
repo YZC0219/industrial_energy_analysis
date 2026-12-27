@@ -11,8 +11,8 @@ from apps.api.dependencies import ROOT
 from apps.report.industrial import SOURCES, report
 
 router = APIRouter(include_in_schema=False)
-SHELL = ROOT / "src/opsd_replay"
-SHARED = ROOT / "apps/decision_ui"
+SHELL = ROOT / "apps/web/opsd_replay"
+SHARED = ROOT / "apps/web/decision_ui"
 TYPES = {
     "boot.js": "text/javascript", "locale.js": "text/javascript", "mark.svg": "image/svg+xml",
     "workspace.css": "text/css", "electricity.css": "text/css", "curves.js": "text/javascript",
@@ -29,7 +29,7 @@ def opsd_redirect(request: Request):
 @router.get("/opsd/")
 def opsd_page(request: Request):
     page = (SHELL / "index.html").read_text(encoding="utf-8")
-    # Standalone src.api has no decisions router. Only show reachable destinations.
+    # Standalone apps.api.app has no decisions router. Only show reachable destinations.
     platform = request.scope.get("app_root_path") is not None
     return HTMLResponse(page.replace("__WORKSPACE__", "/decisions" if platform else "/")
                         .replace("__APPS__", "/applications" if platform else "/"), headers=NO_STORE)

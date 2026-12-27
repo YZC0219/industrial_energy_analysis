@@ -9,8 +9,8 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from streaming.outbox_inspect import inspect_queue
-from streaming.outbox_supervisor import supervise
+from pipelines.streaming.outbox_inspect import inspect_queue
+from pipelines.streaming.outbox_supervisor import supervise
 
 
 def main():
@@ -51,7 +51,7 @@ def main():
     assert len(inspection["messages"]) == 3
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
     report = {"success": True, "source_hashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-                  for name in ("streaming/outbox_inspect.py", "streaming/outbox_supervisor.py")},
+                  for name in ("pipelines/streaming/outbox_inspect.py", "pipelines/streaming/outbox_supervisor.py")},
               "automatic_restart_exit_codes": [17, 17, 0], "bounded_failure_attempts": 3,
               "stop_terminated_child_without_restart": True, "read_only_inspection": True,
               "inspected_sent_count": 20, "queue_database_sha256": before,

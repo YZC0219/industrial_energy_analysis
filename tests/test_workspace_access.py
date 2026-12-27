@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.platform import app
-from src.real_plant_diagnostics import get_real_bundle
+from apps.diagnostics.real_plant import get_real_bundle
 
 
 @pytest.fixture

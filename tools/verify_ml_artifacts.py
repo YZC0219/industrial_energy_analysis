@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
-from ml.feature_pipeline import build_features
-from ml.model_benchmark import evaluate_models
-from ml.provenance import verify_manifest
+from intelligence.forecasting.feature_pipeline import build_features
+from intelligence.forecasting.model_benchmark import evaluate_models
+from intelligence.forecasting.provenance import verify_manifest
 
 POPULATION_FIELDS=('train_rows','test_rows','train_keys_sha256')
 TEST_KEY_FIELDS=['fold','record_date','workshop_code','train_end']

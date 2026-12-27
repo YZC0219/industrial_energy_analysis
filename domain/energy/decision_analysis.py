@@ -8,7 +8,7 @@ from math import fsum, isfinite
 from statistics import median
 
 from domain.energy.analysis_context import Period
-from governance.analysis_formulas import intensity_difference, month_change
+from governance.metrics.analysis_formulas import intensity_difference, month_change
 
 DAY = timedelta(days=1)
 WINDOW = 28

@@ -45,7 +45,7 @@ def month_days(ym: str) -> int:
 
 def read_q05() -> dict[str, float]:
     if not os.path.exists(Q05):
-        raise SystemExit(f"[错误] 找不到 {Q05}, 请先执行: python src/import_mysql.py --run-analysis")
+        raise SystemExit(f"[错误] 找不到 {Q05}, 请先执行: python pipelines/warehouse/import_mysql.py --run-analysis")
     with open(Q05, encoding="utf-8-sig", newline="") as f:
         return {r["年月"]: float(r["综合能耗_tce"]) for r in csv.DictReader(f)}
 

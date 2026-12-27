@@ -11,11 +11,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from apps.api.routers.decisions import router
 from apps.decisions import is_demo
-from src.api import app as legacy
-from src.api import index as application_directory
+from apps.api.app import app as legacy
+from apps.api.app import index as application_directory
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "apps" / "decision_ui"
+UI = ROOT / "apps" / "web" / "decision_ui"
 app = FastAPI(
     title="能迹 EnergyTrace——工业能源智能决策平台",
     version="2.0.0", docs_url="/decisions/docs", openapi_url="/decisions/openapi.json",
@@ -81,7 +81,7 @@ def _ensure_demo_report(target: Path, input_dir: Path | None = None) -> Path:
     with tempfile.TemporaryDirectory(dir=target.parent, prefix="demo-") as directory:
         output = Path(directory) / "report.html"
         subprocess.run(
-            [sys.executable, "-m", "src.make_report", "--input-dir", str(src_dir), "--output", str(output)],
+            [sys.executable, "-m", "apps.report.cli", "--input-dir", str(src_dir), "--output", str(output)],
             cwd=ROOT, env={**os.environ, "ENERGY_DATA_BACKEND": "csv", "ENERGY_OUTPUT_DIR": str(src_dir)},
             check=True,
         )

@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("command,options", [
-    ("src/generate_data.py", "--since-updated-at --out"),
-    ("src/clean_data.py", "--batch-since --batch-until --batch-all --batch-out"),
-    ("src/import_mysql.py", "--host --port --user --password --db --init --run-analysis "
+    ("pipelines/ingestion/generate_data.py", "--since-updated-at --out"),
+    ("pipelines/cleaning/clean_data.py", "--batch-since --batch-until --batch-all --batch-out"),
+    ("pipelines/warehouse/import_mysql.py", "--host --port --user --password --db --init --run-analysis "
                             "--truncate --full --incremental --batch-dir"),
-    ("src/make_report.py", "--input-dir --output"),
+    ("apps/report/cli.py", "--input-dir --output"),
     ("-m tools.start_diagnostics", "--env-file --mode --port"),
 ])
 def test_cli_help(command, options):
@@ -31,15 +31,19 @@ def test_cli_help(command, options):
 
 
 def test_legacy_imports():
-    from src.api import app
+    from apps.api.app import app
     from uvicorn.importer import import_from_string
 
     assert isinstance(app, FastAPI)
-    assert import_from_string("src.api:app") is app
-    for name in ("generate_data", "clean_data", "import_mysql", "make_report"):
-        assert callable(importlib.import_module(f"src.{name}").main)
-    for name in ("make_report", "src.make_report"):
-        report = importlib.import_module(name)
-        for function in ("read", "build", "render", "main"):
-            assert callable(getattr(report, function))
-        assert Path(report.TARGET) == ROOT / "output" / "report.html"
+    assert import_from_string("apps.api.app:app") is app
+    for mod in (
+        "pipelines.ingestion.generate_data",
+        "pipelines.cleaning.clean_data",
+        "pipelines.warehouse.import_mysql",
+        "apps.report.cli",
+    ):
+        assert callable(importlib.import_module(mod).main)
+    report = importlib.import_module("apps.report.cli")
+    for function in ("read", "build", "render", "main"):
+        assert callable(getattr(report, function))
+    assert Path(report.TARGET) == ROOT / "output" / "report.html"

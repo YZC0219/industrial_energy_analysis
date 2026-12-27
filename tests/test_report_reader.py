@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from apps.report import evidence, reader
-from governance import mysql_source
-from src import make_report as report
+from governance.semantic import mysql_source
+from apps.report import cli as report
 
 
 TOTALS = report.Q["totals"]

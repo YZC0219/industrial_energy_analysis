@@ -1,7 +1,7 @@
 from copy import deepcopy
 import pytest
-from governance import browser
-from src.make_report import render
+from governance.semantic import browser
+from apps.report.cli import render
 
 
 def test_contract_uses_all_seven_registry_scalar_definitions():

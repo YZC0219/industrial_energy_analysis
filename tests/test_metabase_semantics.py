@@ -1,6 +1,6 @@
 from copy import deepcopy
 import pytest
-from governance.metabase import compile_card, binding
+from governance.semantic.metabase import compile_card, binding
 
 
 def card():

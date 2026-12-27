@@ -28,10 +28,10 @@ def test_hive_schema_migration_is_idempotent_and_adds_only_missing_column():
 
 
 def test_soft_delete_columns_flow_through_mysql_datax_and_hive_ddl():
-    mysql = read("sql/create_table.sql")
-    datax = read("datax/run_sync.py")
-    ods = read("hive/ddl/01_ods.sql")
-    dwd = read("hive/ddl/02_dwd.sql")
+    mysql = read("infrastructure/mysql/create_table.sql")
+    datax = read("pipelines/warehouse/datax/run_sync.py")
+    ods = read("infrastructure/hive/ddl/01_ods.sql")
+    dwd = read("infrastructure/hive/ddl/02_dwd.sql")
     assert "is_deleted        TINYINT(1)" in mysql
     assert "WHERE f.is_deleted = 0" in mysql
     assert '("is_deleted","tinyint")' in datax
@@ -40,20 +40,20 @@ def test_soft_delete_columns_flow_through_mysql_datax_and_hive_ddl():
 
 
 def test_spark_keeps_tombstone_for_lineage_but_excludes_it_from_aggregates():
-    dwd = read("spark/sql/10_dwd_energy.sql")
-    dws = read("spark/sql/20_dws.sql")
-    ads = read("spark/sql/30_ads.sql")
+    dwd = read("infrastructure/spark/sql/10_dwd_energy.sql")
+    dws = read("infrastructure/spark/sql/20_dws.sql")
+    ads = read("infrastructure/spark/sql/30_ads.sql")
     assert "coalesce(f.is_deleted,0)=1" in dwd
     assert "source_updated_at,coalesce(d.is_deleted" in dwd
     assert "coalesce(e.is_deleted,0)=0" in dws
     assert "CASE WHEN coalesce(e.is_deleted,0)=0 THEN e.std_coal_kgce ELSE 0 END" in dws
-    ads = read("spark/sql/30_ads.sql")
+    ads = read("infrastructure/spark/sql/30_ads.sql")
     assert "count(DISTINCT a.workshop_code)" in ads
     assert "WHERE coalesce(is_deleted,0)=0" in ads
 
 
 def test_merge_stage_insert_names_all_columns_instead_of_relying_on_schema_order():
-    sql = read("spark/sql/10_dwd_energy.sql")
+    sql = read("infrastructure/spark/sql/10_dwd_energy.sql")
     insert = re.search(
         r"INSERT OVERWRITE TABLE energy_dwd\.dwd_energy_consumption_merge_stage\s*"
         r"PARTITION\s*\(run_dt,batch_id\)\s*\(([^)]*)\)\s*SELECT",

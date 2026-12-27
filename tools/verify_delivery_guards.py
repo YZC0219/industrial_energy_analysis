@@ -8,7 +8,7 @@ import subprocess
 import sys
 from threading import Thread
 from uuid import uuid4
-from streaming.alert_outbox import Outbox
+from pipelines.streaming.alert_outbox import Outbox
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,7 +36,7 @@ def run():
     thread.start()
     base = f'http://127.0.0.1:{server.server_port}'
     def work(path, url, maximum=5):
-        subprocess.run([sys.executable, '-m', 'streaming.alert_outbox', 'work', '--once',
+        subprocess.run([sys.executable, '-m', 'pipelines.streaming.alert_outbox', 'work', '--once',
                         '--db', str(path), '--webhook-url', url, '--max-attempts', str(maximum),
                         '--base-delay', '0'], cwd=ROOT, check=True, capture_output=True, timeout=20)
     cases = []
@@ -93,7 +93,7 @@ def run():
         'lowered_budget_after_process_restart_blocks_delivery': True,
         'manual_requeue_resets_budget': True, 'scope': '127.0.0.1 receiver only',
         'source_hashes': {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in
-            ('streaming/alert_outbox.py', 'streaming/dispatch.py', 'tools/verify_delivery_guards.py')},
+            ('pipelines/streaming/alert_outbox.py', 'pipelines/streaming/dispatch.py', 'tools/verify_delivery_guards.py')},
         'evidence_directory': str(folder.relative_to(ROOT))}
     (folder / 'http_requests.json').write_text(json.dumps(received, indent=2), encoding='utf-8')
     (folder / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')

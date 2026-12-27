@@ -36,7 +36,7 @@ if str(BASE_DIR) not in sys.path:
 from tools.migrate_db import apply_migrations
 
 DEFAULT_REAL_ROOT = Path(os.getenv("ENERGY_REAL_ROOT") or BASE_DIR / "data/real")
-DEFAULT_OPSD_ROOT = Path(os.getenv("ENERGY_OPSD_ROOT") or BASE_DIR / "bigdata_benchmark/data")
+DEFAULT_OPSD_ROOT = Path(os.getenv("ENERGY_OPSD_ROOT") or BASE_DIR / "experiments/bigdata_benchmark/data")
 
 WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 EUR_TO_CNY_REF = 7.80  # Illustrative fixed reference FX rate for cross-plant CNY comparison

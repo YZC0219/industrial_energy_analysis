@@ -16,7 +16,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from governance.analysis_formulas import intensity_difference, proportional_scenario
+from governance.metrics.analysis_formulas import intensity_difference, proportional_scenario
 from domain.energy.analysis_context import DEFAULT_CONTEXT, add_period_arguments, context_from_args
 
 

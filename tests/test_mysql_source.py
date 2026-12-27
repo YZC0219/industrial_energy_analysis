@@ -1,7 +1,7 @@
 import pytest
-from governance import catalog as catalog_module
-from governance import mysql_source
-from governance.consumers import read_artifact
+from governance.semantic import catalog as catalog_module
+from governance.semantic import mysql_source
+from governance.semantic.consumers import read_artifact
 
 
 def test_mysql_source_needs_no_artifact(monkeypatch, tmp_path):

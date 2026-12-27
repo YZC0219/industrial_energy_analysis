@@ -41,7 +41,7 @@ def main():
                "--conf", "spark.ui.enabled=false", "--conf", "spark.hadoop.fs.defaultFS=file:///",
                "--conf", f"spark.driver.extraJavaOptions=-Djava.io.tmpdir={local_tmp}",
                "--conf", f"spark.executor.extraJavaOptions=-Djava.io.tmpdir={local_tmp}",
-               "--jars", wsl_path(jar), wsl_path(ROOT / "lakehouse/iceberg_poc.py"),
+               "--jars", wsl_path(jar), wsl_path(ROOT / "infrastructure/lakehouse/iceberg_poc.py"),
                "--warehouse", "file://" + wsl_path(output / "iceberg_warehouse"),
                "--output", wsl_path(output / "iceberg_report.json")]
     with (output / "iceberg_runtime.log").open("wb") as log:
