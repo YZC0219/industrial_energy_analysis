@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from ml.attribution_assistant import (GroundingError, analyze, load_evidence,
@@ -191,11 +191,12 @@ def find_any_incident(incident_id: str, plant_id: str | None = None):
 
 
 @router.get("/diagnostics", include_in_schema=False)
-def workbench():
-    return FileResponse(
-        ROOT / "src/diagnostics.html",
-        headers={"Cache-Control": "no-store"},
-    )
+def workbench(request: Request):
+    html = (ROOT / "src/diagnostics.html").read_text(encoding="utf-8")
+    if request.scope.get("app_root_path") is not None:
+        html = html.replace('<a class="nav-pill" href="/">可视化入口 ↗</a>',
+                            '<a class="nav-pill" href="/applications">可视化入口 ↗</a>')
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/diagnostics.js", include_in_schema=False)
