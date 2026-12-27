@@ -343,11 +343,12 @@
       .filter(v => v.active)
       .sort((a, b) => b.pct - a.pct);
     if (actives.length === SLOTS.length) {
-      captionEl.textContent = `全厂六类能源实测占比示意（主导：${actives[0].key} ${actives[0].pct}% · 拖拽旋转 / 悬停查数）`;
+      captionEl.textContent = `全厂六类能源占比示意（主导：${actives[0].key} ${actives[0].pct}% · 拖拽旋转 / 悬停查数）`;
     } else if (actives.length > 0) {
       const names = actives.map(a => `${a.key} ${a.pct}%`).join('、');
       const rest = SLOTS.length - actives.length;
-      captionEl.textContent = `本厂实测接入：${names}（其余 ${rest} 类能源未计量 · 拖拽旋转 / 悬停查数）`;
+      const label = window.REPORT?.source_info?.data_kind === 'research_input' ? '研究输入' : '记录用能';
+      captionEl.textContent = `${label}：${names}（其余 ${rest} 类无数据 · 拖拽旋转 / 悬停查数）`;
     }
   }
 
@@ -362,7 +363,7 @@
     const accent = p.dark ? slot.accentDark : slot.accentLight;
     hud.hidden = false;
     if (!info.active) {
-      hud.innerHTML = `<i style="background:${p.pillSub}"></i><b>${slot.key}</b><span>当前工厂未计量该能源品种</span>`;
+      hud.innerHTML = `<i style="background:${p.pillSub}"></i><b>${slot.key}</b><span>当前数据集未提供此类能源</span>`;
       return;
     }
     const tceStr = info.tce >= 1000

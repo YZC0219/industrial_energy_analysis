@@ -134,7 +134,7 @@ button.plant-pill.active .pill-cnt{background:rgba(255,255,255,.22);color:#fff}
   background:var(--surface-2);color:var(--ink-2);border-color:var(--ring-strong);
 }
 .charts-row{
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;
 }
 .quality-banner{
   margin:0;padding:8px 12px;border-radius:8px;font-size:12px;line-height:1.5;
@@ -315,6 +315,7 @@ footer{margin-top:8px;padding-top:8px;border-top:1px solid var(--ring);font-size
 
 /* Trend Chart Card */
 .trend{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
   background:var(--page);border:1px solid var(--ring);border-radius:9px;padding:12px 14px;
 }
 .trend-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}

@@ -216,7 +216,11 @@ async function renderView() {
         // Keep the selected dates and workshops when switching views.
         let toggled = false;
         try {
-          if (frame.contentWindow.location.pathname !== new URL(iframeUrl(currentPillar, pid, currentTheme), location.href).pathname) {
+          const displayed = new URL(frame.contentWindow.location.href);
+          const target = new URL(iframeUrl(currentPillar, pid, currentTheme), location.href);
+          // The previous forecast can still be visible while the new document loads.
+          if (displayed.pathname !== target.pathname ||
+              displayed.searchParams.get('forecast') !== target.searchParams.get('forecast')) {
             throw new Error('Report navigation still in progress');
           }
           const btn = frame.contentDocument?.querySelector(`#filterbar button[data-view="${currentPillar}"]`);

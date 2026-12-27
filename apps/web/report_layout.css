@@ -118,5 +118,6 @@ html.embed .site-header,html.embed .viewseg,html.embed #view-seg,html.embed #vie
 html.embed .report-rail{top:24px}
 html.embed .filterbar,html.embed.dash-mode .filterbar,html.embed.ops-mode .filterbar{top:0!important}
 html.embed{scroll-padding-top:76px}
-@media(max-width:900px){html.embed .report-rail{top:0}html.embed .filterbar{top:57px!important}html.embed.dash-mode .filterbar,html.embed.ops-mode .filterbar{top:0!important}}
+@media(max-width:900px){html.embed .report-rail{top:0}}
+@media(min-width:641px) and (max-width:900px){html.embed .filterbar{top:57px!important}html.embed.dash-mode .filterbar,html.embed.ops-mode .filterbar{top:0!important}}
 @media print{.site-header,.filterbar,.report-rail,.hero-actions,.scene-controls{display:none!important}.page,.dashboard,.ops-console{margin:0;width:100%;padding:0}.page [data-report-group]{display:flex!important}.overview-charts{display:grid!important}.card{break-inside:avoid}.masthead{display:none!important}}

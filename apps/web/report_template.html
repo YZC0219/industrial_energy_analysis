@@ -615,7 +615,7 @@ td:first-child{color:var(--ink)}
 
   <div class="note warn" id="nodata" hidden>
     <span class="mark"></span>
-    <div><b>这一份是报告模板，里面还没有数据。</b>它是 <code>make_report.py</code> 用来套数据的空壳，图表和表格都依赖注入的数据，所以按钮点不动是正常的。要看报告请运行 <code>python src/make_report.py</code>，然后打开 <code>output/report.html</code>。</div>
+    <div><b>这一份是报告模板，里面还没有数据。</b>它是 <code>make_report.py</code> 用来套数据的空壳，图表和表格都依赖注入的数据，所以按钮点不动是正常的。要看报告请运行 <code>python -m apps.report.cli</code>，然后打开 <code>output/report.html</code>。</div>
   </div>
 
   <header class="masthead">
@@ -2705,7 +2705,7 @@ function initStatic(){
           var policyText = SI.forecast ? (SI.forecast === "auto" ? "逐周自动选模" : "四周中位数") : "统计基线";
           notes[0].innerHTML = '<span class="mark"></span><div><b>数据来源与计算链路</b>　公开工业数据集 <code>' +
             String(SI.doi || "").replace(/</g, "&lt;") + '</code>（' + String(SI.name || "").replace(/</g, "&lt;") +
-            '）→ 完整性校验（隔离采样不完整记录，未补零）→ <code>apps/report/industrial.py</code> 与 <code>src/real_plant_diagnostics.py</code> 共用同一批有效记录动态汇总与异常检出（' +
+            '）→ 完整性校验（隔离采样不完整记录，未补零）→ <code>apps/report/industrial.py</code> 与 <code>apps/diagnostics/real_plant.py</code> 共用同一批有效记录动态汇总与异常检出（' +
             policyText + '，检出 ' + Number(SI.anomalies || 0) + ' 条）。</div>';
         }
         var warnNote = sec.querySelector(".stack .note.warn");
