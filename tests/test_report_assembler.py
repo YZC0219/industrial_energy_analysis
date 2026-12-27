@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from apps.report import assembler
-from src import make_report
+from apps.report import cli as make_report
 
 
 def test_legacy_build_passes_current_inputs(monkeypatch):
@@ -37,7 +37,7 @@ def test_build_from_repo_root_without_src_on_pythonpath():
     # tests/conftest.py puts src on sys.path in the pytest process.
     subprocess.run(
         [sys.executable, "-c", """
-from src import make_report
+from apps.report import cli as make_report
 make_report.OUT_DIR = 'tests/baseline'
 data = make_report.build()
 assert data['totals']['tce'] == 63759.63

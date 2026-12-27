@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = Path("evidence/phase1/manifest.csv")
+MANIFEST = Path("experiments/evidence/phase1/manifest.csv")
 REPORT_INPUTS = {"engine_comparison.json", "lakehouse_validation.json",
                  "pandas_daily.csv", "ml_deep_metrics.json"}
 
@@ -40,7 +40,7 @@ def _destination(item):
         group = "models"
     else:
         group = "warehouse"
-    return "evidence", f"evidence/phase1/{group}/{name}"
+    return "evidence", f"experiments/evidence/phase1/{group}/{name}"
 
 
 def _index(root):

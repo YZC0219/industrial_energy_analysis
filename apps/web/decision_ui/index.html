@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>能迹 EnergyTrace——工业能源智能决策平台</title>
+  <link rel="icon" href="/decisions/mark.svg">
+  <link rel="stylesheet" href="/decisions/workspace.css">
+  <link rel="stylesheet" href="/decisions/electricity.css">
+  <script type="module" src="/decisions/boot.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/decisions" aria-label="能迹决策首页">
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="currentColor"/>
+        <path d="M5 22h8l7-13-1 10h8l-8 13 1-10m8-3h7" fill="none" stroke="var(--on-primary)" stroke-width="2.6" stroke-linejoin="round"/>
+      </svg>
+      <b>能迹</b><span>EnergyTrace</span>
+    </a>
+    <div class="origins" role="group" aria-label="切换工厂数据源">
+      <a id="plantLink" href="/decisions">__PLANT__</a>
+      <a id="publicLink" href="/decisions?source=opsd">真实工厂</a>
+    </div>
+    <nav aria-label="应用导航">
+      <button id="language" hidden>EN</button>
+      <span id="source" class="badge">正在连接</span>
+      <a href="/opsd/?mode=sim" id="multiPlant" aria-label="多厂工作台">多厂<span>工作台 ↗</span></a>
+      <a href="/diagnostics" class="external">诊断工作台 ↗</a>
+      <a href="/applications" class="external">全部应用 ↗</a>
+      <button id="theme" class="icon" aria-label="切换深浅主题" title="切换深浅主题">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg>
+      </button>
+    </nav>
+  </header>
+  <main id="electricity" aria-label="公开工厂购电分析" hidden>
+    <p class="loading" role="status">正在读取公开电表…</p>
+  </main>
+  <main id="plant" hidden>
+    <aside aria-label="工作队列" id="sidebar">
+      <div class="tabs">
+        <button id="alerts" aria-pressed="true">预警 <span id="nAlerts"></span></button>
+        <button id="tasks" aria-pressed="false">整改任务 <span id="nTasks"></span></button>
+        <button class="icon" id="refresh" title="刷新数据" aria-label="刷新数据">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></svg>
+        </button>
+      </div>
+      <div class="filters">
+        <select id="workshop" aria-label="筛选车间"><option value="">全部车间</option></select>
+        <select id="type" aria-label="筛选类别"><option value="">全部类别</option></select>
+      </div>
+      <div class="results"><span id="match"></span><span id="notice" role="status" hidden></span><button id="toggle" aria-controls="queue" aria-expanded="false">展开列表 ↓</button></div>
+      <div id="queue" aria-label="列表"></div>
+    </aside>
+    <section id="detail" tabindex="-1" aria-label="决策详情"><p class="loading">正在读取分析快照…</p></section>
+  </main>
+  <dialog id="assign" aria-labelledby="assign-title">
+    <form id="newTask">
+      <div class="spread"><h2 id="assign-title">新建整改任务</h2><button type="button" class="icon" id="close" aria-label="关闭">×</button></div>
+      <p id="assignContext" class="muted"></p>
+      <div class="columns"><label>立项人<input name="actor" required maxlength="64" autocomplete="off"></label><label>负责人<input name="owner" required maxlength="64" autocomplete="off"></label></div>
+      <label>计划完成日<input type="date" name="due_date" required></label>
+      <label>立项依据<textarea name="reason" maxlength="1200" required placeholder="记录已核实的事实和仍需核查的线索"></textarea></label>
+      <label>整改措施<textarea name="action" maxlength="1200" required placeholder="说明由谁执行什么措施、怎样检查"></textarea></label>
+      <label id="attachBox" hidden><input type="checkbox" name="attach"> 附上已确认的移峰试算</label>
+      <p id="lock" class="muted"></p>
+      <p class="error" role="alert"></p><button class="primary" type="submit">确认立项</button>
+    </form>
+  </dialog>
+</body>
+</html>

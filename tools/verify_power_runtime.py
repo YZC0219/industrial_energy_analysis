@@ -14,7 +14,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from streaming.simulate_power import samples
+from pipelines.streaming.simulate_power import samples
 
 
 def expected(points):
@@ -43,7 +43,7 @@ def verify(args):
     source, sink = f"energy-power-poc-{run_id}", f"energy-power-alert-poc-{run_id}"
     folder = args.output.parent / run_id
     folder.mkdir(parents=True, exist_ok=True)
-    original = (ROOT / "streaming/flink/power_baseline.sql").read_text(encoding="utf-8")
+    original = (ROOT / "pipelines/streaming/flink/power_baseline.sql").read_text(encoding="utf-8")
     sql = original.replace("energy-power-samples", source).replace("energy-power-alerts", sink).replace("energy-power-baseline-poc", run_id)
     path = folder / "submitted.sql"
     path.write_text(sql, encoding="utf-8")

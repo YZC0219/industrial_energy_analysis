@@ -36,7 +36,7 @@ import pytest
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC_PATH = os.path.join(BASE_DIR, "docs", "指标字典.md")
-SQL_DIR = os.path.join(BASE_DIR, "sql")
+SQL_DIR = os.path.join(BASE_DIR, "infrastructure", "mysql")
 BASELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline")
 
 
@@ -309,8 +309,8 @@ class TestDocStructure:
 
     def test_matches_source_paths(self, doc):
         """字典引用的文件必须真实存在。"""
-        for rel in ["sql/create_table.sql", "sql/analysis.sql",
-                    "src/generate_data.py", "src/clean_data.py"]:
+        for rel in ["infrastructure/mysql/create_table.sql", "infrastructure/mysql/analysis.sql",
+                    "pipelines/ingestion/generate_data.py", "pipelines/cleaning/clean_data.py"]:
             assert rel in doc, f"字典应引用 {rel}"
             assert os.path.exists(os.path.join(BASE_DIR, *rel.split("/"))), (
                 f"字典引用了不存在的文件: {rel}"
@@ -402,3 +402,13 @@ class TestMeasuredBaselineNumbers:
             f"字典残留了与基线不符的全厂总量: {sorted(stale)} "
             f"(基线是 {sorted(allowed)} 即 {tce})"
         )
+
+
+def test_metric_catalog_points_to_active_sql():
+    from governance.semantic.catalog import catalog
+
+    schema = catalog()
+    sql = "infrastructure/mysql/analysis.sql"
+    assert os.path.isfile(os.path.join(BASE_DIR, sql))
+    assert schema["source_of_truth"].startswith(sql)
+    assert {q["logic_source"] for q in schema["queries"]} == {sql}

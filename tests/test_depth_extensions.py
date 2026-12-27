@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 import numpy as np
 from fastapi.testclient import TestClient
-from governance.catalog import catalog, metric, query
-from optimization.equipment_schedule import optimize_equipment, demo_inputs
-from streaming.alert_outbox import Outbox
-from streaming.alert_quarantine import Quarantine, persist_or_quarantine
-from src.api import app
+from governance.semantic.catalog import catalog, metric, query
+from intelligence.optimization.equipment_schedule import optimize_equipment, demo_inputs
+from pipelines.streaming.alert_outbox import Outbox
+from pipelines.streaming.alert_quarantine import Quarantine, persist_or_quarantine
+from apps.api.app import app
 
 ROOT = Path(__file__).resolve().parents[1]
 

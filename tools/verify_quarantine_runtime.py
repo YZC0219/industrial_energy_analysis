@@ -9,8 +9,8 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from streaming.alert_outbox import Outbox
-from streaming.alert_quarantine import Quarantine
+from pipelines.streaming.alert_outbox import Outbox
+from pipelines.streaming.alert_quarantine import Quarantine
 
 
 def main():
@@ -36,7 +36,7 @@ def main():
     finally:
         producer.close()
     # Reproduce quarantine durable commit then abrupt exit before Kafka commit.
-    code = "from kafka import KafkaConsumer; from streaming.alert_outbox import Outbox; from streaming.alert_quarantine import Quarantine; import sys,os; q=Outbox(sys.argv[1],sys.argv[3]); d=Quarantine(sys.argv[2],q.db.execute('SELECT fingerprint FROM route').fetchone()[0]); c=KafkaConsumer(sys.argv[4],bootstrap_servers='localhost:29092',group_id=sys.argv[5],enable_auto_commit=False,auto_offset_reset='earliest'); m=next(c); d.put('localhost:29092:'+sys.argv[5],m,'JSONDecodeError'); os._exit(87)"
+    code = "from kafka import KafkaConsumer; from pipelines.streaming.alert_outbox import Outbox; from pipelines.streaming.alert_quarantine import Quarantine; import sys,os; q=Outbox(sys.argv[1],sys.argv[3]); d=Quarantine(sys.argv[2],q.db.execute('SELECT fingerprint FROM route').fetchone()[0]); c=KafkaConsumer(sys.argv[4],bootstrap_servers='localhost:29092',group_id=sys.argv[5],enable_auto_commit=False,auto_offset_reset='earliest'); m=next(c); d.put('localhost:29092:'+sys.argv[5],m,'JSONDecodeError'); os._exit(87)"
     crash = subprocess.run([sys.executable, "-c", code, str(queue_path), str(bad_path), url, topic, group],
                            cwd=ROOT, capture_output=True, timeout=30)
     assert crash.returncode == 87, crash.stderr.decode(errors="replace")
@@ -44,7 +44,7 @@ def main():
     partition = TopicPartition(topic, 0)
     assert checker.committed(partition) is None
     log = (folder / "consumer.log").open("wb")
-    worker = subprocess.Popen([sys.executable, "-m", "streaming.kafka_outbox", "--bootstrap-servers", bootstrap,
+    worker = subprocess.Popen([sys.executable, "-m", "pipelines.streaming.kafka_outbox", "--bootstrap-servers", bootstrap,
                                "--topic", topic, "--group-id", group, "--db", str(queue_path),
                                "--webhook-url", url, "--quarantine-db", str(bad_path)], cwd=ROOT, stdout=log, stderr=log)
     try:
@@ -77,7 +77,7 @@ def main():
               "crash_before_offset_commit_recovered": True, "raw_bytes_preserved": True,
               "repair_replay_idempotent": True, "repair_requires_explicit_input": True,
               "source_hashes": {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in
-                  ("streaming/kafka_outbox.py", "streaming/alert_quarantine.py")},
+                  ("pipelines/streaming/kafka_outbox.py", "pipelines/streaming/alert_quarantine.py")},
               "evidence_directory": str(folder.relative_to(ROOT)),
               "notification_scope": "no notifications sent; queued only"}
     (folder / "quarantine_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")

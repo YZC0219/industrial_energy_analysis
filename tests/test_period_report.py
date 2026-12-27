@@ -14,10 +14,10 @@ from domain.energy.analysis_context import (
     AnalysisContext, DEFAULT_CONTEXT, Period, add_period_arguments, context_from_args,
 )
 from domain.energy import report_metrics
-from governance import mysql_source
-from governance.catalog import catalog, metric, query
-from src import make_report
-from src.api import app
+from governance.semantic import mysql_source
+from governance.semantic.catalog import catalog, metric, query
+from apps.report import cli as make_report
+from apps.api.app import app
 
 
 FEB = AnalysisContext(Period.parse("2028-02-01/2028-02-10"), Period.parse("2028-02-20/2028-02-29"),

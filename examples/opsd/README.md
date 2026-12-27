@@ -2,7 +2,7 @@
 
 [打开工作台 / Explore the data](https://yzc0219.github.io/industrial_energy_analysis/opsd/) · [回测与归因 / Backtest and evidence](../../docs/opsd-models.md) · [原四周基准 / Original baseline](../../docs/opsd-meter-replay.md)
 
-来源 / Source · Open Power System Data. 2020. [Data Package Household Data, version 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/). [DOI 10.25832/household_data/2020-04-15](https://doi.org/10.25832/household_data/2020-04-15). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [下载记录 / Download record](../../bigdata_benchmark/data/provenance.json).
+来源 / Source · Open Power System Data. 2020. [Data Package Household Data, version 2020-04-15](https://data.open-power-system-data.org/household_data/2020-04-15/). [DOI 10.25832/household_data/2020-04-15](https://doi.org/10.25832/household_data/2020-04-15). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [下载记录 / Download record](../../experiments/bigdata_benchmark/data/provenance.json).
 
 能迹从已发布的分钟累计读数中选取三块工业购电总表，按 UTC 汇总到小时和天。只统计从电网购入的电量。光伏自用、储能和设备分表不叠加。工作台直接读取 [grid_import_utc.csv](grid_import_utc.csv)，不需要原始大文件。
 

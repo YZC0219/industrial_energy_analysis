@@ -34,21 +34,22 @@ def run():
     work.mkdir(parents=True)
     project = work / "project"
     project.mkdir()
-    for name in ("src", "tools", "sql", "ml", "quality", "hive", "spark", "datax", "governance", "optimization"):
-        shutil.copytree(ROOT / name, project / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for name in ("data", "output", "docs", "dags"):
+    for name in ("apps", "domain", "tools", "pipelines", "infrastructure", "governance", "intelligence", "configs"):
+        shutil.copytree(ROOT / name, project / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules", ".env", ".venv"))
+    for name in ("data", "output", "docs"):
         (project / name).mkdir()
     for path in (ROOT / "docs").glob("*.md"):
         shutil.copy2(path, project / "docs" / path.name)
     dag_id = "energy_pipeline_probe_" + stamp
     metadata = "airflow_pipeline_probe_" + stamp
     mysql_db = "industrial_energy_pipeline_probe_" + stamp
-    original = (ROOT / "dags/energy_pipeline_dag.py").read_text(encoding="utf-8")
+    original = (ROOT / "pipelines/orchestration/energy_pipeline_dag.py").read_text(encoding="utf-8")
     if original.count('dag_id="energy_pipeline"') != 1 or original.count('schedule="0 2 * * *"') != 1:
         raise ValueError("Main DAG declaration changed; review probe adaptation")
     adapted = original.replace('dag_id="energy_pipeline"', f'dag_id="{dag_id}"').replace('schedule="0 2 * * *"', 'schedule=None')
-    (project / "dags/energy_pipeline_dag.py").write_text(adapted, encoding="utf-8")
-    for path in (project / "sql").glob("*.sql"):
+    (project / "pipelines/orchestration/energy_pipeline_dag.py").write_text(adapted, encoding="utf-8")
+    for path in (project / "infrastructure/mysql").glob("*.sql"):
         path.write_text(path.read_text(encoding="utf-8").replace("industrial_energy", mysql_db), encoding="utf-8")
     logs = work / "logs"
     logs.mkdir()
@@ -77,12 +78,12 @@ def run():
               "source_dag_sha256": hashlib.sha256(original.encode()).hexdigest(), "evidence_directory": str(work),
               "scope": "main DAG graph and scripts in isolated scheduler/databases; main deployment unchanged",
               "disabled": ["Hive/Spark branch", "Kafka history reconciliation", "deep models"], "runs": []}
-    protected_sources = ["src/import_mysql.py", "src/clean_data.py", "src/generate_data.py", "src/make_report.py",
-                         "governance/consumers.py", "governance/catalog.py", "governance/metrics.yaml",
-                         "governance/browser.py", "src/semantic_metrics.js", "src/report_template.html",
+    protected_sources = ["pipelines/warehouse/import_mysql.py", "pipelines/cleaning/clean_data.py", "pipelines/ingestion/generate_data.py", "apps/report/cli.py",
+                         "governance/semantic/consumers.py", "governance/semantic/catalog.py", "governance/metrics/metrics.yaml",
+                         "governance/semantic/browser.py", "apps/web/semantic_metrics.js", "apps/web/report_template.html",
                          "tools/check_energy_coverage.py", "tools/check_data_quality.py", "tools/run_phase2.py",
-                         "quality/rules/energy_batch.json", "quality/rules/workshop_energy_coverage.json",
-                         "sql/create_table.sql", "sql/analysis.sql"]
+                         "governance/quality/rules/energy_batch.json", "governance/quality/rules/workshop_energy_coverage.json",
+                         "infrastructure/mysql/create_table.sql", "infrastructure/mysql/analysis.sql"]
     report["source_hashes"] = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in protected_sources}
     started = False
     def pg(sql):
@@ -97,10 +98,10 @@ def run():
         relative = work.relative_to(ROOT).as_posix()
         remote_project = "/opt/airflow/project/" + relative + "/project"
         initializer = ("import os,sys; from types import SimpleNamespace; "
-                       f"sys.path.insert(0,{remote_project + '/src'!r}); import import_mysql as m; "
+                       f"sys.path.insert(0,{remote_project!r}); from pipelines.warehouse import import_mysql as m; "
                        "a=SimpleNamespace(host=os.getenv('MYSQL_HOST'),port=int(os.getenv('MYSQL_PORT','3306')),"
                        "user=os.getenv('MYSQL_USER'),password=os.getenv('MYSQL_PWD')); c=m.connect(a); "
-                       f"m.run_script(c,{remote_project + '/sql/create_table.sql'!r},use_db=None); c.close()")
+                       f"m.run_script(c,{remote_project + '/infrastructure/mysql/create_table.sql'!r},use_db=None); c.close()")
         command(["docker", "exec", AIRFLOW, "python", "-c", initializer])
         command(["docker", "exec", POSTGRES, "psql", "-U", "airflow", "-d", "postgres", "-c", f"CREATE DATABASE {metadata}"])
         base = ["docker", "run", "--pull", "never", "--network", "industrial_energy_analysis_default",

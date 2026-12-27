@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src"))  # Existing report helpers import sibling clean_data.
-from src import make_report
-from src.api import app
-from governance.catalog import catalog, metric, query
+sys.path.insert(0, str(ROOT))
+from apps.report import cli as make_report
+from apps.api.app import app
+from governance.semantic.catalog import catalog, metric, query
 
 
 def main():
@@ -62,7 +62,7 @@ def main():
               "table_metric_cases": 29, "legacy_anomaly_and_summary_ok": True,
               "source_semantic_report_sha256": hashlib.sha256((ROOT / "output/extensions/semantic_runtime.json").read_bytes()).hexdigest(),
               "source_hashes": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in
-                                ("governance/consumers.py", "src/api.py", "src/make_report.py")},
+                                ("governance/semantic/consumers.py", "apps/api/app.py", "apps/report/cli.py")},
               "evidence_directory": str(folder.relative_to(ROOT)),
               "pending": "Additional BI metrics and browser analytical formulas beyond seven basic scalar metrics"}
     (ROOT / "output/extensions/semantic_consumers_runtime.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

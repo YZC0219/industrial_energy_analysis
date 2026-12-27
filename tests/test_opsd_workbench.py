@@ -88,7 +88,7 @@ def test_no_site_fallthrough_or_task_writes(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
     page = client.get("/decisions?source=opsd")
     assert "本地工厂" in page.text and "模拟工厂" not in page.text
-    assert len(client.get("/openapi.json").json()["paths"]) == 15
+    assert len(client.get("/openapi.json").json()["paths"]) == 33
     assert list(client.get("/decisions/openapi.json").json()["paths"][API+"{site}"]) == ["get"]
 
 

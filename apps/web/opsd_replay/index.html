@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在模拟基准厂和四组公开工业数据之间切换，查看异常证据、用能报告、数据大屏和德国电表回放。">
+  <title>能迹 EnergyTrace · 多厂工作台</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./electricity.css">
+  <style>
+    body { display: flex; flex-direction: column; height: 100dvh; min-height: 380px; }
+    header, .pillar-bar { flex: none; }
+    .work-shell, main#electricity { flex: 1 1 auto; min-height: 0; height: auto; }
+    .pillar-right, .plant-select-wrap { min-width: 0; }
+    .pillar-right { max-width: 100%; }
+    .replay-loading { grid-column: 1 / -1; text-align: center; padding: 48px 12px; }
+    .replay-loading button { padding: 8px 16px; }
+    :is(.pillar-bar, header) :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .origins button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--sub);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .14s, color .14s;
+    }
+    .origins button:hover:not(:disabled) { background: var(--tint); color: var(--primary); }
+    .origins button.is-active,
+    .origins button.is-active:hover:not(:disabled),
+    .origins button[aria-current="page"],
+    .origins button[aria-current="page"]:hover:not(:disabled) {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .pillar-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      min-height: 48px;
+      padding: 7px clamp(16px, 2.1vw, 32px);
+      background: var(--surface);
+      border-bottom: 1px solid var(--rule);
+    }
+    .pillar-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pillar-tabs button {
+      padding: 5px 12px;
+      font-size: 12.5px;
+      border-radius: 6px;
+      border: 1px solid var(--rule);
+      color: var(--sub);
+      background: var(--paper);
+    }
+    .pillar-tabs button[aria-pressed="true"] {
+      background: var(--tint);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .pillar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    .plant-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .plant-select-wrap label {
+      font-size: 12px;
+      color: var(--sub);
+      white-space: nowrap;
+    }
+    .plant-select-wrap select {
+      width: auto;
+      min-width: 0; max-width: 100%; height: 32px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .work-shell {
+      display: flex;
+      flex-direction: column;
+      background: var(--paper);
+      overflow: hidden;
+    }
+    .work-frame {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      border: 0;
+      display: block;
+      background: var(--paper);
+    }
+
+    .panel-fade { animation: panelFade 140ms ease; }
+    @keyframes panelFade { from { opacity: .68; } to { opacity: 1; } }
+    @media (max-width: 1070px) {
+      .pillar-bar { gap: 8px; }
+      .pillar-right { flex: 1; justify-content: flex-end; }
+      .pillar-tabs button { padding: 6px 8px; }
+    }
+    @media (max-width: 880px) {
+      main#electricity { overflow: auto; }
+      .pillar-right { flex-basis: 100%; justify-content: flex-start; }
+      #openRaw { margin-left: auto; }
+    }
+    @media (max-width: 620px) {
+      .pillar-bar { padding: 8px 10px; }
+      .pillar-tabs, .pillar-right { width: 100%; gap: 5px; }
+      .pillar-tabs button { flex: 1; padding: 7px 3px; white-space: nowrap; font-size: 12px; }
+      .pillar-right { display: grid; grid-template-columns: minmax(0,1.18fr) minmax(0,1fr) auto; }
+      .plant-select-wrap select { width: 100%; font-size: 12px; padding-inline: 6px; }
+      .plant-select-wrap label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      #simMeta, #realPlantWrap:has(+ #forecastWrap[hidden]) { grid-column: span 2; }
+      #openRaw { white-space: nowrap; grid-column: 3; }
+      .wide-label { display: none; }
+      .origins button { padding-inline: 9px; }
+    }
+    @media (max-width: 380px) {
+      .origins button { padding-inline: 5px; font-size: 12px; }
+      .pillar-tabs button { font-size: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .panel-fade { animation: none; } }
+  </style>
+  <script type="module" src="./boot.js"></script>
+</head>
+<body data-static data-plant-workspace>
+  <header>
+    <a class="brand" href="__WORKSPACE__" aria-label="返回能迹可视化总入口"><img width="34" height="34" src="./mark.svg" alt="">
+      <b>能迹</b><span>EnergyTrace</span>
+    </a>
+    <div class="origins" role="group" aria-label="选择数据来源">
+      <button type="button" id="plantLink">模拟工厂</button>
+      <button type="button" id="publicLink" class="is-active" aria-current="page">公开数据</button>
+    </div>
+    <nav aria-label="应用导航">
+      <button id="language" hidden>EN</button>
+      <span id="source" class="badge">公开数据 · 德国 OPSD</span>
+      <a class="external" id="openDiagnostics" href="/diagnostics">独立诊断台 ↗</a>
+      <a class="external" href="__APPS__">全部应用 ↗</a>
+      <button id="theme" class="icon" aria-label="切换深浅主题" title="切换深浅主题">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <div class="pillar-bar" aria-label="分析视图和厂区">
+    <div class="pillar-tabs" role="group" aria-label="查看内容">
+      <button type="button" data-pillar="diagnostics" aria-pressed="true">智能诊断</button>
+      <button type="button" data-pillar="report" aria-pressed="false">体检报告</button>
+      <button type="button" data-pillar="dash" aria-pressed="false">数据大屏</button>
+      <button type="button" data-pillar="replay" id="replayTab" aria-pressed="false"><span class="wide-label">德国 </span>电表回放</button>
+    </div>
+    <div class="pillar-right">
+      <div id="realPlantWrap" class="plant-select-wrap">
+        <label for="realPlantSelect">数据集</label>
+        <select id="realPlantSelect" aria-label="选择工业数据集">
+          <option value="OPSD_DE">德国 OPSD 3 厂</option>
+          <option value="REAL_FACTORY_25">爱尔兰制造厂</option>
+          <option value="REAL_STEEL_KR">韩国光阳钢厂</option>
+          <option value="REAL_HYBRID_24">欧洲蒸汽系统</option>
+        </select>
+      </div>
+      <div id="forecastWrap" class="plant-select-wrap">
+        <label for="forecastSelect">判断方式</label>
+        <select id="forecastSelect" aria-label="德国 OPSD 预测与异常判断方式">
+          <option value="baseline">四周中位数</option>
+          <option value="auto">逐周自动选模</option>
+        </select>
+      </div>
+      <span id="simMeta" hidden>模拟基准厂 · P01</span>
+      <a id="openRaw" href="/diagnostics?plant_id=OPSD_DE" target="_blank" rel="noopener"><span class="wide-label">独立窗口</span>打开 ↗</a>
+    </div>
+  </div>
+
+  <section id="workShell" class="work-shell" aria-label="主干工作区">
+    <iframe id="workFrame" class="work-frame" title="能迹工业能源分析"></iframe>
+  </section>
+
+  <main id="electricity" aria-label="德国 OPSD 24 小时购电回放" hidden>
+    <p id="loading" class="loading" role="status">加载公开数据中 · Loading public data…</p>
+    <noscript>本页需要 JavaScript。 Please enable JavaScript.</noscript>
+  </main>
+</body>
+</html>

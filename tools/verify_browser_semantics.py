@@ -9,10 +9,10 @@ from uuid import uuid4
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from src import make_report
-from governance.browser import contract
-from governance.catalog import metric, UnsupportedFilter, query
+sys.path.insert(0, str(ROOT))
+from apps.report import cli as make_report
+from governance.semantic.browser import contract
+from governance.semantic.catalog import metric, UnsupportedFilter, query
 
 
 def run():
@@ -113,7 +113,7 @@ def run():
               'external_requests': external_requests,
               'source_semantic_report_sha256': hashlib.sha256((ROOT / 'output/extensions/semantic_runtime.json').read_bytes()).hexdigest(),
               'source_hashes': {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in
-                ('governance/browser.py', 'governance/metrics.yaml', 'src/semantic_metrics.js', 'src/report_template.html', 'src/make_report.py', 'tools/verify_browser_semantics.py')}}
+                ('governance/semantic/browser.py', 'governance/metrics/metrics.yaml', 'apps/web/semantic_metrics.js', 'apps/web/report_template.html', 'apps/report/cli.py', 'tools/verify_browser_semantics.py')}}
     (folder / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     (ROOT / 'output/extensions/browser_semantic_runtime.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))

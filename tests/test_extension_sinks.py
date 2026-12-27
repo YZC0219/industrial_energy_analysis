@@ -1,6 +1,6 @@
 """Sink request boundaries and rejection of incomplete/stale runtime evidence."""
 import pytest
-from streaming.minute_store import insert_rows, table_name, clickhouse_query
+from pipelines.streaming.minute_store import insert_rows, table_name, clickhouse_query
 from tools.summarize_extension_runtime import validate_sinks, validate_scheduler
 
 

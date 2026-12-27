@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from datax.run_sync import apply_hdfs_replication, main, validate_probe_destination
+from pipelines.warehouse.datax.run_sync import apply_hdfs_replication, main, validate_probe_destination
 
 
 DB = "energy_datax_probe_20260927"

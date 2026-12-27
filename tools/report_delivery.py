@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 import sys
 
-from governance import report_delivery as delivery
-from governance.analysis_formulas import contract
-from governance.catalog import catalog
+from governance.contracts import report_delivery as delivery
+from governance.metrics.analysis_formulas import contract
+from governance.semantic.catalog import catalog
 from tools.build_analysis_report import ROOT, hashes
-from src import make_report
+from apps.report import cli as make_report
 
 DEFAULT = ROOT / 'output/extensions/report_delivery'
 OPTIONAL = ('clean_energy.csv', 'clean_production.csv', 'dim_calendar.csv',
@@ -35,7 +35,7 @@ def source_bytes(source):
 def build(root=DEFAULT):
     root = Path(root)
     source_hashes = {**hashes(), **{name: delivery.digest((ROOT/name).read_bytes()) for name in
-                                  ('tools/report_delivery.py', 'governance/report_delivery.py')}}
+                                  ('tools/report_delivery.py', 'governance/contracts/report_delivery.py')}}
     metadata_path = ROOT / 'output/extensions/semantic_runtime.json'
     metadata_bytes = metadata_path.read_bytes()
     accepted = json.loads(metadata_bytes)
@@ -64,7 +64,7 @@ def build(root=DEFAULT):
     if source_bytes(source) != inputs or metadata_path.read_bytes() != metadata_bytes:
         raise ValueError('Report inputs changed during preparation; no version published')
     current_hashes = {**hashes(), **{name: delivery.digest((ROOT/name).read_bytes()) for name in
-                                   ('tools/report_delivery.py', 'governance/report_delivery.py')}}
+                                   ('tools/report_delivery.py', 'governance/contracts/report_delivery.py')}}
     if current_hashes != source_hashes:
         raise ValueError('Report source changed during preparation; no version published')
     artifacts = {**inputs, 'report.html': html.encode('utf-8'),

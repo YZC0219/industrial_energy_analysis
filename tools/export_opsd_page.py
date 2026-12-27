@@ -6,7 +6,7 @@ import shutil
 
 from apps.opsd import site_json
 
-UI = Path(__file__).resolve().parents[1] / "apps/decision_ui"
+UI = Path(__file__).resolve().parents[1] / "apps/web/decision_ui"
 ASSETS = (
     "boot.js", "locale.js", "curves.js", "electricity.js", "evidence.js",
     "model_review.js", "electricity.css", "workspace.css", "mark.svg",

@@ -21,7 +21,7 @@ def configure(env_file: Path, mode: str):
         missing = [key for key in ('LLM_API_URL', 'LLM_MODEL') if not os.environ.get(key)]
         if missing:
             raise ValueError('在线模式缺少配置：' + ', '.join(missing))
-    from src.diagnostics import model_status
+    from apps.diagnostics.service import model_status
     status = model_status()
     if status['state'] == 'invalid_configuration':
         raise ValueError('模型 URL 或超时配置无效，请检查本地 .env')
@@ -43,7 +43,7 @@ def main():
     print(status['message'], flush=True)
     print(f'工作台：http://127.0.0.1:{args.port}/diagnostics', flush=True)
     import uvicorn
-    uvicorn.run('src.api:app', host='127.0.0.1', port=args.port)
+    uvicorn.run('apps.api.app:app', host='127.0.0.1', port=args.port)
 
 
 if __name__ == '__main__':

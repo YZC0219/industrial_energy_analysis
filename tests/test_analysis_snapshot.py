@@ -101,7 +101,7 @@ def test_query_matches_baseline(fname, db_params):
     """
     import pymysql
 
-    from import_mysql import parse_analysis
+    from pipelines.warehouse.import_mysql import parse_analysis
 
     baseline_path = os.path.join(BASELINE_DIR, fname)
     actual_path = os.path.join(OUT_DIR, fname)
@@ -127,9 +127,9 @@ def test_baseline_covers_all_queries():
 
 def test_analysis_sql_query_count(db_params):
     """analysis.sql 里的查询条数必须与基线一致 —— 防止新增查询却忘了建基线"""
-    from import_mysql import parse_analysis
+    from pipelines.warehouse.import_mysql import parse_analysis
 
-    sql_path = os.path.join(BASE_DIR, "sql", "analysis.sql")
+    sql_path = os.path.join(BASE_DIR, "infrastructure", "mysql", "analysis.sql")
     queries = parse_analysis(sql_path)
     assert len(queries) == 29, (
         f"analysis.sql 含 {len(queries)} 条查询, 基线有 29 条。"

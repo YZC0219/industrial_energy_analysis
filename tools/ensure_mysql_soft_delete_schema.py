@@ -8,8 +8,7 @@ from pathlib import Path
 import pymysql
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-import import_mysql  # noqa: E402
+from pipelines.warehouse import import_mysql  # noqa: E402
 
 
 def main() -> None:

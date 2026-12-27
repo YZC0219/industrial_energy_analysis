@@ -12,6 +12,7 @@ env/
 .env
 .env.*
 !.env.example
+!configs/.env.example
 
 # Test, coverage, and tool caches
 .pytest_cache/
@@ -34,7 +35,7 @@ Thumbs.db
 *.log
 *.tmp
 ~$*
-streaming/build/
+pipelines/streaming/build/
 dependencies/
 
 # 验收脚本的截图产物 (tools/check_filter_ui.py 每次运行都会重写)
@@ -63,12 +64,12 @@ data/real/itac_2026/*.xlsx
 data/real/itac_2026/*.part
 data/real/asset_energy/**/*.parquet
 data/real/asset_energy/**/*.part
-bigdata_benchmark/data/*.csv
-bigdata_benchmark/data/*.part
-bigdata_benchmark/output/dwd_1min_parquet/
-bigdata_benchmark/tmp/
-# 运行目录默认忽略。以下 extensions、phase5 与 paper 的旧例外保留到缺失项单独核对。
-output/*
+experiments/bigdata_benchmark/data/*.csv
+experiments/bigdata_benchmark/data/*.part
+experiments/bigdata_benchmark/output/dwd_1min_parquet/
+experiments/bigdata_benchmark/tmp/
+# 新运行产物不纳入版本控制，既有历史记录暂留原路径。
+/output/
 !output/extensions/
 output/extensions/*
 !output/extensions/power_runtime.json
@@ -190,11 +191,12 @@ pytest_cache/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+/var/
 
 # 阶段一的备份、压缩包与日志仅进入仓库外的受控归档。
-/evidence/**/*.gz
-/evidence/**/*.zip
-/evidence/**/*.tar
-/evidence/**/*.sql
-/evidence/**/files/
-/evidence/**/worktree/
+/experiments/evidence/**/*.gz
+/experiments/evidence/**/*.zip
+/experiments/evidence/**/*.tar
+/experiments/evidence/**/*.sql
+/experiments/evidence/**/files/
+/experiments/evidence/**/worktree/

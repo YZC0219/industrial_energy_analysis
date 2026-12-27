@@ -5,8 +5,8 @@ import pytest
 
 from apps.report.workshops import Workshops
 from domain.energy import report_metrics as metrics
-from governance.consumers import read_artifact
-from src import make_report as report
+from governance.semantic.consumers import read_artifact
+from apps.report import cli as report
 
 
 def row(code, name):

@@ -53,7 +53,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(BASE_DIR, "output")
 
 DAG_ID = "energy_pipeline"
-# 与 dags/energy_pipeline_dag.py 里的 task_id 及依赖顺序一致
+# 与 pipelines/orchestration/energy_pipeline_dag.py 里的 task_id 及依赖顺序一致
 TASKS = ["generate_raw_data", "clean_data", "load_warehouse",
          "run_analysis", "build_report"]
 EXPECTED_QUERIES = [f"Q{i:02d}" for i in range(1, 30)]

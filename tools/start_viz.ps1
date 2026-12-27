@@ -20,7 +20,7 @@ $env:TEMP = Join-Path $root 'tmp\viz_runtime'
 $env:TMP = $env:TEMP
 
 if (-not (Test-Path (Join-Path $root 'output\report.html'))) {
-    Write-Output "Report missing; run: python src/make_report.py"
+    Write-Output "Report missing; run: python -m apps.report.cli"
 }
 
 $browser = Start-Job -ScriptBlock {
@@ -43,7 +43,7 @@ Write-Output "Data explorer:$base/data-explorer"
 Write-Output ""
 
 try {
-    python -m uvicorn src.api:app --host 127.0.0.1 --port $Port
+    python -m uvicorn apps.api.app:app --host 127.0.0.1 --port $Port
 } finally {
     Stop-Job $browser -ErrorAction SilentlyContinue
     Remove-Job $browser -Force -ErrorAction SilentlyContinue

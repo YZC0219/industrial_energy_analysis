@@ -5,16 +5,16 @@ import math
 import pytest
 from fastapi.testclient import TestClient
 
-from governance.catalog import catalog, metric
-from optimization.tou import optimize, demo
-from streaming.baseline_alert import replay
+from governance.semantic.catalog import catalog, metric
+from intelligence.optimization.tou import optimize, demo
+from pipelines.streaming.baseline_alert import replay
 from tools.run_extensions import run
-from src.api import app
+from apps.api.app import app
 from tools.check_energy_coverage import validate
-from streaming.minute_store import aggregate
-from streaming.dispatch import deliver
+from pipelines.streaming.minute_store import aggregate
+from pipelines.streaming.dispatch import deliver
 from tools.verify_power_runtime import expected
-from streaming.simulate_power import samples
+from pipelines.streaming.simulate_power import samples
 from tools.summarize_extension_runtime import validate as validate_runtime
 import pandas as pd
 

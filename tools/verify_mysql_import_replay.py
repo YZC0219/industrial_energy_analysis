@@ -8,7 +8,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 import pymysql
-from src import import_mysql as importer
+from pipelines.warehouse import import_mysql as importer
 from tools.phase1_archive import cdc_input
 from tools.verify_mysql_cdc_probe import ROOT, mysql
 

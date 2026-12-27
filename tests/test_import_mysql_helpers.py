@@ -1,5 +1,5 @@
 """无数据库的 MySQL 装载辅助函数测试。"""
-from import_mysql import (
+from pipelines.warehouse.import_mysql import (
     _date_range_is_covered,
     _file_max_date,
     _file_min_date,
@@ -55,7 +55,7 @@ def test_split_sql_keeps_semicolons_inside_literals_and_drops_comments():
 def test_create_table_script_keeps_tombstone_comment_intact():
     from pathlib import Path
 
-    script = Path(__file__).resolve().parents[1] / "sql" / "create_table.sql"
+    script = Path(__file__).resolve().parents[1] / "infrastructure" / "mysql" / "create_table.sql"
     statements = split_sql(script.read_text(encoding="utf-8"))
     fact = [stmt for stmt in statements if "CREATE TABLE" in stmt
             and "fact_energy_consumption" in stmt]
@@ -64,7 +64,7 @@ def test_create_table_script_keeps_tombstone_comment_intact():
 
 
 def test_explicit_incremental_cold_start_needs_only_current_batch(monkeypatch, tmp_path):
-    import import_mysql as module
+    from pipelines.warehouse import import_mysql as module
     import sys
     (tmp_path / "dim_calendar.csv").write_text("calendar_date\n2026-10-02\n")
     for name in ("clean_batch_energy.csv", "clean_batch_production.csv"):

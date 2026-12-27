@@ -1,8 +1,8 @@
 from copy import deepcopy
 import math
 import pytest
-from governance import analysis_formulas as formulas
-from governance.analysis_report import integrate
+from governance.metrics import analysis_formulas as formulas
+from governance.contracts.analysis_report import integrate
 
 
 def test_months_require_calendar_adjacency_and_positive_previous():
@@ -56,7 +56,7 @@ def test_monthly_change_overflow_cannot_become_missing_data():
 
 
 def test_canonical_renderer_includes_all_three_formulas():
-    from src.make_report import render
+    from apps.report.cli import render
     html=render({'totals':{}})
     assert 'window.ENERGY_ANALYSIS_CONTRACT=' in html
     assert 'window.EnergyAnalysis.months(monthly)' in html
@@ -75,7 +75,7 @@ def test_canonical_renderer_includes_all_three_formulas():
 
 
 def test_failed_report_render_keeps_previously_accepted_output(tmp_path,monkeypatch):
-    from src import make_report
+    from apps.report import cli as make_report
     template=tmp_path/'invalid.html'
     template.write_text('missing report markers',encoding='utf-8')
     target=tmp_path/'accepted.html'
@@ -267,7 +267,7 @@ def test_phase5_gap_uses_governed_signed_intensity_difference(tmp_path):
 
 
 def test_report_rejects_conflicting_exported_cusum_thresholds(monkeypatch):
-    from src import make_report
+    from apps.report import cli as make_report
     monkeypatch.setattr(make_report,'OUT_DIR',str(formulas.ROOT/'tests/baseline'))
     original_read=make_report.read
     def changed_read(filename):

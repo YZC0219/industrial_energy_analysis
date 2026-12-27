@@ -40,10 +40,32 @@ py-modules = []
 
 [tool.setuptools.packages.find]
 where = ["."]
-# src, tools and streaming use implicit namespaces. Exact names keep generated
-# directories and non-Python children (such as ml/schemas) out of discovery.
+# Exact allowlist keeps generated directories and non-Python asset folders out of discovery.
 namespaces = true
 include = [
-    "apps", "apps.api", "apps.api.routers", "apps.report",
-    "domain", "domain.energy", "src", "governance", "ml", "optimization", "streaming", "tools",
+    "apps",
+    "apps.api",
+    "apps.api.repositories",
+    "apps.api.routers",
+    "apps.diagnostics",
+    "apps.report",
+    "domain",
+    "domain.assets",
+    "domain.energy",
+    "governance",
+    "governance.contracts",
+    "governance.metrics",
+    "governance.semantic",
+    "intelligence",
+    "intelligence.attribution",
+    "intelligence.evaluation",
+    "intelligence.forecasting",
+    "intelligence.optimization",
+    "pipelines",
+    "pipelines.cleaning",
+    "pipelines.ingestion",
+    "pipelines.streaming",
+    "pipelines.warehouse",
+    "src",  # CLI and Python compatibility only
+    "tools",
 ]

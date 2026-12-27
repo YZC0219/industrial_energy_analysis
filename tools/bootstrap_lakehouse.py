@@ -17,10 +17,10 @@ def main() -> None:
     # 当前 DataX 全量 reader 直接读 MySQL，事实表全量带齐 2024–2025 历史。
     # 源事实和清洗 CSV 都必须已由 README 全量流程生成并装入 MySQL。
     for table in ("dim_workshop","dim_energy_type","dim_calendar","fact_production"):
-        run("datax/run_sync.py","--table",table,"--biz-date",a.biz_date)
-    run("datax/run_sync.py","--table","fact_energy_consumption","--biz-date",a.biz_date,"--full")
-    for sql in ("spark/sql/10_dwd_energy.sql","spark/sql/20_dws.sql","spark/sql/30_ads.sql"):
-        run("spark/run_sql.py",sql,"--biz-date",a.biz_date,"--load-mode","full")
+        run("pipelines/warehouse/datax/run_sync.py","--table",table,"--biz-date",a.biz_date)
+    run("pipelines/warehouse/datax/run_sync.py","--table","fact_energy_consumption","--biz-date",a.biz_date,"--full")
+    for sql in ("infrastructure/spark/sql/10_dwd_energy.sql","infrastructure/spark/sql/20_dws.sql","infrastructure/spark/sql/30_ads.sql"):
+        run("infrastructure/spark/run_sql.py",sql,"--biz-date",a.biz_date,"--load-mode","full")
         if sql.endswith("10_dwd_energy.sql"):
             run("tools/check_hive_quality.py","--stage","dwd","--biz-date",a.biz_date,"--load-mode","full")
         elif sql.endswith("20_dws.sql"):

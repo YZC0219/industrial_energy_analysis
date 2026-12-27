@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 
 from domain.energy.analysis_context import AnalysisContext, DEFAULT_CONTEXT, Period
-from governance.catalog import catalog, canonical_sql
+from governance.semantic.catalog import catalog, canonical_sql
 
 
 def scope(start, end, current, last):
@@ -111,8 +111,8 @@ def test_period_sql_is_bound_before_window_calculations_and_matches_catalog():
 def test_mysql_all_scoped_queries_with_only_a_leap_day(db_params, tmp_path):
     """Read-only, using the project's existing MySQL sample if available."""
     import pymysql
-    from governance.export import export_all
-    from governance.catalog import query
+    from governance.semantic.export import export_all
+    from governance.semantic.catalog import query
 
     day = Period.parse("2024-02-29/2024-02-29")
     ctx = AnalysisContext(None, day, day)

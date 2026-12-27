@@ -130,14 +130,15 @@ def exercise(page, url, folder):
             "reduced_motion": True, "saved_events": len(record["events"]), "errors": errors}
 
 
-def main():
+def run_browser(check, name, description, *, with_report=False):
+    """Start a private app with isolated report, tasks, feedback and audit files."""
     from playwright.sync_api import sync_playwright
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--browser", type=Path, help="Installed Chromium/Chrome executable")
     parser.add_argument("--output-dir", type=Path, help="A new directory for this isolated run")
     args = parser.parse_args()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    folder = (args.output_dir or ROOT / "tmp" / "decision-browser" / stamp).resolve()
+    folder = (args.output_dir or ROOT / "tmp" / name / stamp).resolve()
     folder.mkdir(parents=True, exist_ok=False)
     print(folder, flush=True)
     chrome = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
@@ -146,16 +147,26 @@ def main():
                ENERGY_DECISIONS_DB=str(folder / "acceptance.sqlite3"),
                ENERGY_DIAGNOSTICS_DB=str(folder / "feedback.sqlite3"),
                TEMP=str(folder), TMP=str(folder), TMPDIR=str(folder), LLM_API_URL="", LLM_MODEL="")
+    env.update(ENERGY_AUTH_MODE="disabled", ENERGY_DEFAULT_PLANT_ID="P01", LLM_API_KEY="",
+               ENERGY_DIAGNOSTICS_AUDIT_DIR=str(folder / "audit"))
+    if with_report:
+        with patch.dict(os.environ, env):
+            from apps.platform import _ensure_demo_report
+            env["ENERGY_REPORT_HTML"] = str(_ensure_demo_report(folder / "demo-report.html"))
     with patch.dict(os.environ, env), server() as url, sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=binary, downloads_path=folder)
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 1000}, locale="zh-CN",
                                     color_scheme="light")
-            results = exercise(page, url, folder)
+            results = check(page, url, folder)
         finally:
             browser.close()
     (folder / "verification.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     print("EnergyTrace browser acceptance passed")
+
+
+def main():
+    run_browser(exercise, "decision-browser", __doc__)
 
 
 if __name__ == "__main__":

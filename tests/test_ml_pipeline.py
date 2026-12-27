@@ -2,14 +2,14 @@ import pandas as pd
 import json
 from pathlib import Path
 import pytest
-from ml.feature_pipeline import build_features
-from ml.rolling_validation import evaluate_seasonal_naive
-from ml.model_benchmark import evaluate_lightgbm, evaluate_models
-from ml.attribution_assistant import (Evidence, GroundingError, SUMMARY_GROUNDED,
+from intelligence.forecasting.feature_pipeline import build_features
+from intelligence.forecasting.rolling_validation import evaluate_seasonal_naive
+from intelligence.forecasting.model_benchmark import evaluate_lightgbm, evaluate_models
+from intelligence.attribution.attribution_assistant import (Evidence, GroundingError, SUMMARY_GROUNDED,
                                       analyze, build_prompt, retrieve, validate_grounding)
-from ml.deep_benchmark import build_sequences, evaluate_deep_model
-from ml.provenance import verify_manifest, write_manifest
-from ml.evaluate_attribution import evaluate
+from intelligence.forecasting.deep_benchmark import build_sequences, evaluate_deep_model
+from intelligence.forecasting.provenance import verify_manifest, write_manifest
+from intelligence.evaluation.evaluate_attribution import evaluate
 
 def sample(days=400):
     dates=pd.date_range("2024-01-01",periods=days)
@@ -36,7 +36,7 @@ def test_rolling_validation_is_chronological_and_reports_metrics():
     assert all(item["test_rows"]==30 for item in metrics["fold_metrics"])
 
 def test_attribution_contract_requires_citations_for_every_claim():
-    schema=json.loads((Path(__file__).resolve().parents[1]/"ml/schemas/attribution_result.schema.json").read_text(encoding="utf-8"))
+    schema=json.loads((Path(__file__).resolve().parents[1]/"intelligence/attribution/schemas/attribution_result.schema.json").read_text(encoding="utf-8"))
     claim=schema["properties"]["claims"]["items"]
     assert {"statement","citations"} <= set(claim["required"])
     citations=claim["properties"]["citations"]
@@ -59,7 +59,7 @@ def test_rolling_split_rejects_calendar_gap_even_without_feature_builder():
     with pytest.raises(ValueError,match="连续自然日"): evaluate_seasonal_naive(f)
 
 def test_lead_time_label_contract_excludes_detector_outputs_as_ground_truth():
-    schema=json.loads((Path(__file__).resolve().parents[1]/"ml/schemas/incident_label.schema.json").read_text(encoding="utf-8"))
+    schema=json.loads((Path(__file__).resolve().parents[1]/"intelligence/attribution/schemas/incident_label.schema.json").read_text(encoding="utf-8"))
     allowed=set(schema["properties"]["source_type"]["enum"])
     assert allowed=={"maintenance_log","operator_confirmed","simulation_ground_truth"}
 

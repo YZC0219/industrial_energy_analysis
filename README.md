@@ -7,7 +7,21 @@
   <a href="README.en.md"><strong>English</strong></a>
 </p>
 
-**能迹 EnergyTrace——工业能源智能决策平台**。在三家工厂的公开电表上，比较预测和实际购电量，找出变化最大的几个小时，再看哪些设备的用电也跟着变了。切换到模拟工厂，还能试算移峰电费、跟踪整改和复核效果。
+**能迹 EnergyTrace——工业能源智能决策平台**
+
+工厂今天少买了电，哪些时段降得最多？是设备少用了电，还是光伏多发了电？能迹把预测、购电曲线和分表读数放在一起，方便逐项核对。想再往前走一步，可以用模拟工厂试算移峰电费、派发整改任务，再回来看效果。
+
+## 选一组数据试试
+
+| 数据 | 可以核对什么 |
+|---|---|
+| [模拟工厂 P01](https://yzc0219.github.io/industrial_energy_analysis/) | 从车间能耗变化追到产量和单耗，在本地工作台试跑整改与复核。 |
+| [德国工业电表](https://yzc0219.github.io/industrial_energy_analysis/plants/OPSD_DE.html) · [自动选模](https://yzc0219.github.io/industrial_energy_analysis/plants/OPSD_DE-auto.html) | 对同一批购电读数，四周中位数标记了 107 个待查日，逐周选模标记了 98 个。进入[小时回放](https://yzc0219.github.io/industrial_energy_analysis/opsd/)查看分表证据。 |
+| [韩国钢厂](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_STEEL_KR.html) | 从每天 96 个采样点看用电、峰值负荷与气温的关系。 |
+| [爱尔兰制造厂](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_FACTORY_25.html) | 对照四组车间和 43 块表计，分清零用电和没有有效读数的日期。 |
+| [欧洲蒸汽研究样本](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_HYBRID_24.html) | 结合逐时蒸汽需求和电价，估算电锅炉成本。数据来自公开研究的模型输入。 |
+
+在线报告右上角可以切换样本。费用按各组数据的参考价估算。[数据来源、采样规则和复现方法](data/real_diagnostics/README.md)
 
 ## 一天比预测少买了 1,514.810 kWh，先看哪儿？
 
@@ -49,18 +63,24 @@
 
 ## 本地试用
 
-准备好 Python 3.12 或 3.13。主线自带模拟工厂快照和三块购电总表和 24 块辅助电表的小时数据，试用时无需另装 MySQL 或下载原始电表文件。
+准备好 Python 3.12 或 3.13。仓库自带演示数据，启动演示无需 MySQL，也不用另下原始大文件。
 
 ```bash
 git clone --depth 1 https://github.com/YZC0219/industrial_energy_analysis.git energytrace-demo
 cd energytrace-demo
 python -m pip install -e ".[extensions]"
-python -m apps.platform --demo
+python -m apps.platform --demo --open
 ```
 
-Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.cmd)。打开[本地工作台](http://127.0.0.1:8020/decisions)，顶部可切换「模拟工厂」和[「真实工厂」](http://127.0.0.1:8020/decisions?source=opsd)。
+Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd)。一个服务里有三个常用入口。
 
-在「模拟工厂」里选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
+- [决策工作台](http://127.0.0.1:8020/decisions)可以试跑模拟工厂的任务流程，也可以看德国工厂的预测回放。
+- [多厂工作台](http://127.0.0.1:8020/opsd/)可以切换工厂，查看异常证据、体检报告和数据大屏。
+- [应用导航](http://127.0.0.1:8020/applications)汇总所有入口，包括运行看板、数据探索、[基础 API](http://127.0.0.1:8020/docs)和[决策 API](http://127.0.0.1:8020/decisions/docs)。
+
+默认端口是 `8020`。如果端口已占用，在命令后加 `--port 8021`，再使用对应的端口打开页面。
+
+在决策工作台的「模拟工厂」里选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
 
 ## 模拟工厂报告里有什么
 
@@ -78,16 +98,16 @@ Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.
 
 最初，我用 Python 清洗原始记录，装入 MySQL，再用 29 组 SQL 回答各车间用了多少能源、花了多少钱。做完报告后，我想继续追问，看到一条预警，下一步能做什么？
 
-工作台沿用了报告里的数据和指标。它把查明细、算方案和记任务放在同一个应用里。想读代码，可以沿着下面这条线看。
+现在这些功能共用一个 Python 应用。[数据管道](pipelines/)处理原始记录，[业务模块](domain/)定义车间、计量和整改逻辑，[指标与语义层](governance/)统一报表和接口的计算口径。[预测、归因与排程](intelligence/)和[数据库及部署配置](infrastructure/)各有自己的目录。旧命令仍能启动同一套实现。
 
 | 想知道什么 | 从哪里读起 |
 |---|---|
-| 一条记录怎么变成报表上的数字？ | [清洗](src/clean_data.py) → [装载](src/import_mysql.py) → [SQL 分析](sql/) → [指标定义](governance/) |
+| 一条记录怎么变成报表上的数字？ | [清洗](pipelines/cleaning/clean_data.py) → [装载](pipelines/warehouse/import_mysql.py) → [SQL 分析](infrastructure/mysql) → [指标定义](governance/) |
 | 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
-| 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/decision_ui/electricity.js) |
+| 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/web/decision_ui/electricity.js) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
-报告和 API 仍能通过 `src/make_report.py` 和 `src.api:app` 启动。
+原来的 `python src/make_report.py` 和 `src.api:app` 仍可用。要扩展功能，请从 [apps/report](apps/report/) 和 [API 路由](apps/api/routers/) 开始。
 
 ## 用 PySpark 处理 1.057 GB 公开数据
 
@@ -97,7 +117,7 @@ Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.
 
 其中，分钟级电表文件从 **850.7 MB** 的 CSV 转成 **100.89 MB** 的 Parquet，压缩比 **8.43 倍**。展开 24 块电表后，55,371,192 个观测单元里有 35,504,339 个空值。按分钟查出 3 次 `EXTREME_SPIKE`，按日汇总后标出 35 个 2σ 异常日。
 
-[复现实验](bigdata_benchmark/README.md) · [查看原始运行记录](bigdata_benchmark/output/bigdata_run_report.json) · [查看 HTML 报告文件](bigdata_benchmark/output/bigdata_report.html)
+[复现实验](experiments/bigdata_benchmark/README.md) · [查看原始运行记录](experiments/bigdata_benchmark/output/bigdata_run_report.json) · [查看 HTML 报告文件](experiments/bigdata_benchmark/output/bigdata_report.html)
 
 ## 两次让我改了代码的排查
 
@@ -111,23 +131,23 @@ Windows 也可以在装好依赖后双击 [start_decisions.cmd](start_decisions.
 
 如果你想从头生成在线报告，用 `main` 分支，在项目根目录准备好 Python 3.12 和 MySQL 8.0+。先[设置数据库连接](docs/项目完整说明.md)，脚本会读取 `MYSQL_USER` 和 `MYSQL_PWD`。
 
-首次运行请用空的练习库。`--init --full` 会重建表，后续增量更新只需运行 `python src/import_mysql.py`。
+首次运行请用空的练习库。`--init --full` 会重建表，后续增量更新只需运行 `python -m pipelines.warehouse.import_mysql`。
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-extensions.txt
-python src/generate_data.py
-python src/clean_data.py
-python src/import_mysql.py --init --full --run-analysis
-python src/make_report.py
+python -m pip install -e ".[extensions]"
+python -m pipelines.ingestion.generate_data
+python -m pipelines.cleaning.clean_data
+python -m pipelines.warehouse.import_mysql --init --full --run-analysis
+python -m apps.report.cli
 ```
 
-### 可视化：一条命令启动全部视图
+### 单独启动报告和基础 API
 
 ```powershell
-start_viz.cmd
+.\start_viz.cmd
 ```
 
-或不用脚本：`python -m uvicorn src.api:app --host 127.0.0.1 --port 8010`。服务起来后打开 <http://127.0.0.1:8010/>，入口页列出报告、数据大屏、操作台、运行看板、数据探索；各页面顶栏也能互相跳转。
+也可以运行 `python -m uvicorn src.api:app --host 127.0.0.1 --port 8010`。启动后打开 <http://127.0.0.1:8010/>，入口页列出报告、数据大屏、操作台、运行看板、数据探索；各页面顶栏也能互相跳转。
 
 | 地址 | 内容 |
 |---|---|
@@ -137,30 +157,30 @@ start_viz.cmd
 | `/pipeline` | 管道运行看板：批次步骤、启动延迟、逐字段对账 |
 | `/data-explorer` | 导入 JSON / XML / CSV 自动出图，可存回 MySQL |
 
-报告也直接放在了 `output/report.html`，可离线打开；但「操作台」要同源嵌入诊断页，必须从 8010 访问。
+报告也直接放在了 `output/report.html`，可以离线打开。需要问答和反馈时，通过本机服务的 `/report?view=ops` 进入操作台。
 
 <details>
 <summary><strong>单独运行各部分</strong></summary>
 
-诊断工作台与运行看板都挂在同一个服务上，`start_viz.cmd` 会一并带起。若需要后台持续采集管道状态，可另开进程运行 `python -m tools.collect_pipeline_status --serve`；不运行也可以——看板打开时会自行按需采集。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
+诊断工作台与运行看板都挂在同一个服务上，`start_viz.cmd` 会一并带起。若需要后台持续采集管道状态，可另开进程运行 `python -m tools.collect_pipeline_status --interval 60`；不运行也可以——看板打开时会自行按需采集。历史与过期记录会明确标注，详见[运行看板说明](docs/数据管道运行看板.md)。
 
-模型配置需设置进程环境变量或 `.env`；未配置时使用证据检索模式。本地入口尚无身份认证，人工反馈不自动成为已验证训练标签。GitHub Pages 只托管静态报告；问答与反馈需要本机服务。详见[工作台说明](docs/智能诊断工作台.md)。
+演示使用本地证据检索。默认单机模式关闭鉴权，多厂 API 可按[访问策略](apps/api/auth.py)配置令牌。GitHub Pages 托管静态报告和回放，问答与反馈在本机服务中运行。详见[工作台说明](docs/智能诊断工作台.md)。
 </details>
 
 <details>
 <summary><strong>Docker / Airflow · 调度与结果检查</strong></summary>
 
 ```powershell
-docker compose up -d --build
+docker compose -f infrastructure/docker/docker-compose.yml up -d --build
 ```
 
 访问 <http://localhost:8080>，在 Airflow 中触发 `energy_pipeline`。Docker 数据位置按本机环境配置。详见[Windows 运行手册](docs/Windows_Docker_故障排查与答辩演示.md)。
 
 ```powershell
-python -m pytest -q --basetemp D:/industrial_energy_analysis/tmp/pytest
+python -m pytest -q --basetemp tmp/pytest
 # MySQL 已启动时，显式运行数据库测试
 $env:MYSQL_PORT = "3307"
-python -m pytest -m db -q --basetemp D:/industrial_energy_analysis/tmp/pytest_db
+python -m pytest -m db -q --basetemp tmp/pytest_db
 # 已生成报告时核验前端聚合
 node tools/verify_filter.mjs
 ```
@@ -173,7 +193,7 @@ node tools/verify_filter.mjs
 
 | 想试什么 | 代码与说明 |
 |---|---|
-| 换一种方法清洗相同的 CSV | [DuckDB、Spark SQL 与 Flink SQL 对照](sql/declarative/README.md) |
+| 换一种方法清洗相同的 CSV | [DuckDB、Spark SQL 与 Flink SQL 对照](infrastructure/mysql/declarative/README.md) |
 | 让报告、API 和 BI 对同一指标算出相同结果 | [报告与 API](docs/语义层消费迁移_报告与API.md) · [Metabase](docs/Metabase语义层迁移.md) · [前端公式](docs/分析公式接入原报告入口.md) |
 | 看告警服务中断后怎样恢复 | [Kafka、Redis 与告警重试](docs/告警与整体验收复验_20261004.md) |
 | 查看历史快照，试算设备排程 | [快照审计与排程](docs/工业数据生命周期_四方向扩展.md) |

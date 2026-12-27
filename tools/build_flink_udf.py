@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "streaming" / "build"
+BUILD = ROOT / "pipelines" / "streaming" / "build"
 IMAGE = "flink:1.20.2-scala_2.12-java17"
 API_JAR = "flink-table-api-java-uber-1.20.2.jar"
 OUTPUT_JAR = BUILD / "industrial-energy-raw-udf.jar"
@@ -33,7 +33,7 @@ def main() -> None:
             "--volume", f"{BUILD.resolve()}:/build", IMAGE, "-lc",
             f"cp /opt/flink/lib/{API_JAR} /build/{API_JAR}",
         ], check=True)
-    sources = sorted((ROOT / "streaming" / "java").glob("*.java"))
+    sources = sorted((ROOT / "pipelines" / "streaming" / "java").glob("*.java"))
     if not sources:
         raise SystemExit("No Flink UDF Java sources found")
     subprocess.run(["javac", "--release", "17", "-cp", str(api_path),

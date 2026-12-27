@@ -2,7 +2,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 import pytest
-from governance import report_delivery as delivery
+from governance.contracts import report_delivery as delivery
 
 
 def version(root, label):
@@ -92,7 +92,7 @@ def test_pointer_with_missing_history_is_not_a_valid_current_report(tmp_path):
 
 
 def test_replay_retains_recorded_json_key_order(tmp_path):
-    from src.make_report import render
+    from apps.report.cli import render
     from tools.report_delivery import replay, ROOT
     data={'totals':{},'z':1,'a':2}
     html=render(data).encode('utf-8')
@@ -100,7 +100,7 @@ def test_replay_retains_recorded_json_key_order(tmp_path):
     release=delivery.create_version(root,{
         'report.html':html,'report_data.json':json.dumps(data).encode(),
         'analysis_contract.json':b'{}',
-    },{'source_hashes':{'src/make_report.py':delivery.digest((ROOT/'src/make_report.py').read_bytes())}})
+    },{'source_hashes':{'apps/report/cli.py':delivery.digest((ROOT/'apps/report/cli.py').read_bytes())}})
     output=tmp_path/'replayed.html'
     replay(root,release,output)
     assert output.read_bytes()==html
@@ -111,7 +111,7 @@ def test_replay_does_not_claim_reproducibility_with_changed_source(tmp_path):
     from tools.report_delivery import replay
     release=delivery.create_version(tmp_path/'store',{
         'report.html':b'<p>archive</p>','report_data.json':b'{}','analysis_contract.json':b'{}',
-    },{'source_hashes':{'src/make_report.py':'0'*64}})
+    },{'source_hashes':{'apps/report/cli.py':'0'*64}})
     output=tmp_path/'replayed.html'
     with pytest.raises(ValueError,match='recorded source'):replay(tmp_path/'store',release,output)
     assert not output.exists()

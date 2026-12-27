@@ -71,7 +71,7 @@ def main() -> int:
     h_project = float(np.percentile(
         np.array([max(*cusum_peaks(rng.standard_normal(730))) for _ in range(N_SIM)]),
         QUANTILE))
-    print(f"\n本项目采用:  h = {h_project:.1f}σ   (sql/create_table.sql 里硬编码为 9.9)")
+    print(f"\n本项目采用:  h = {h_project:.1f}σ   (infrastructure/mysql/create_table.sql 里硬编码为 9.9)")
 
     # 仿真带随机性, 且 99 分位对 RNG 流敏感: 实测同一参数下 9.78~10.0 都出现过
     # (numpy 版本不同, 取到的流不同)。视图里写死 9.9 是当时那次的取值 ——
@@ -79,7 +79,7 @@ def main() -> int:
     # 宁可在这里报出来让人确认, 也不静默地让视图与注释不一致。
     if abs(h_project - 9.9) > 0.3:
         print(f"[警告] 本次仿真得 {h_project:.2f}, 与视图里写死的 9.9 相差过大 —— "
-              f"请确认是否要更新 sql/create_table.sql。", file=sys.stderr)
+              f"请确认是否要更新 infrastructure/mysql/create_table.sql。", file=sys.stderr)
         return 1
     print(f"与视图写死的 9.9 在容差内 (本次 {h_project:.2f})。")
     return 0

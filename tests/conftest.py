@@ -25,15 +25,11 @@ from pathlib import Path
 import pytest
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_DIR = os.path.join(BASE_DIR, "src")
 OUT_DIR = os.path.join(BASE_DIR, "output")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
-# 让测试能 import src/ 下的脚本(它们不是包, 直接按路径导入)
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
-if SRC_DIR not in sys.path:
-    sys.path.insert(0, SRC_DIR)
 
 # 数据库连接参数: 优先取环境变量, 默认指向 docker-compose 映射出来的 3307 端口。
 # 不用 3306, 因为那通常是宿主机自己装的 MySQL, 与容器里的业务库不是一回事。
@@ -56,7 +52,7 @@ def pytest_addoption(parser):
 
 def pytest_generate_tests(metafunc):
     if "phase1_archive" in metafunc.fixturenames and metafunc.config.getoption("--phase1-archive"):
-        metafunc.parametrize("phase1_archive", [None, Path(BASE_DIR) / "evidence" / "phase1"],
+        metafunc.parametrize("phase1_archive", [None, Path(BASE_DIR) / "experiments" / "evidence" / "phase1"],
                              ids=["offline", "archive"], scope="session")
 
 
@@ -84,11 +80,11 @@ def contract_record(phase1_archive):
 def clean_artifacts(tmp_path_factory):
     """Run the actual CLI once, independently of any previous workspace run."""
     project = tmp_path_factory.mktemp("clean")
-    for name in ("src/clean_data.py", "data/raw_energy_data.csv"):
+    for name in ("pipelines/cleaning/clean_data.py", "data/raw_energy_data.csv"):
         target = project / name
-        target.parent.mkdir(exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(BASE_DIR) / name, target)
-    subprocess.run([sys.executable, "src/clean_data.py"], cwd=project, check=True)
+    subprocess.run([sys.executable, "pipelines/cleaning/clean_data.py"], cwd=project, check=True)
     return project / "output"
 
 

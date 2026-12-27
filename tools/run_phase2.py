@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from ml.provenance import verify_manifest, write_manifest
+from intelligence.forecasting.provenance import verify_manifest, write_manifest
 
 
 def run(*args: str) -> None:
@@ -37,15 +37,15 @@ def main() -> None:
             "--production", args.production, "--features", artifacts["features"],
             "--predictions", artifacts["predictions"], "--metrics", artifacts["metrics"])
     else:
-        run("-m", "ml.feature_pipeline", "--energy", args.energy,
+        run("-m", "intelligence.forecasting.feature_pipeline", "--energy", args.energy,
             "--production", args.production, "--output", artifacts["features"])
-        run("-m", "ml.model_benchmark", "--features", artifacts["features"],
+        run("-m", "intelligence.forecasting.model_benchmark", "--features", artifacts["features"],
             "--predictions", artifacts["predictions"], "--metrics", artifacts["metrics"])
 
     if args.deep or args.deep_only:
         deep_artifacts = {"deep_predictions": "output/ml_deep_predictions.csv",
                           "deep_metrics": "output/ml_deep_metrics.json"}
-        run("-m", "ml.deep_benchmark", "--features", artifacts["features"],
+        run("-m", "intelligence.forecasting.deep_benchmark", "--features", artifacts["features"],
             "--predictions", deep_artifacts["deep_predictions"],
             "--metrics", deep_artifacts["deep_metrics"])
         artifacts.update(deep_artifacts)

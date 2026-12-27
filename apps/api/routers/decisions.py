@@ -1,4 +1,4 @@
-"""Opt-in decision APIs. The original src.api:app contract is unchanged."""
+"""Opt-in decision APIs. The original apps.api.app:app contract is unchanged."""
 from __future__ import annotations
 
 import csv
@@ -6,14 +6,16 @@ import sqlite3
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from apps import decisions
+from apps.api.auth import Principal, authorize_plant, get_current_principal, require_writer, workspace_plant
+from domain.assets.models import DEFAULT_PLANT_ID
 from domain.energy.decision_analysis import EvidenceGap
 from domain.energy.remediation import Conflict
-from optimization.decision_plan import template
+from intelligence.optimization.decision_plan import template
 
 
 class DecisionRoute(APIRoute):
@@ -97,58 +99,75 @@ class Event(Input):
     review_token: Token | None = None
 
 
+def _decision_reader(principal: Principal = Depends(get_current_principal)) -> Principal:
+    # The existing ledger belongs to P01. Public meters have no remediation ledger.
+    authorize_plant(principal, DEFAULT_PLANT_ID)
+    return principal
+
+
+def _decision_writer(principal: Principal = Depends(_decision_reader)) -> Principal:
+    require_writer(principal)
+    return principal
+
+
+Reader = Annotated[Principal, Depends(_decision_reader)]
+Writer = Annotated[Principal, Depends(_decision_writer)]
+
+
 @router.get("/incidents")
-def incidents():
-    return decisions.queue()
+def incidents(principal: Reader):
+    return decisions.queue(principal=principal)
 
 
 @router.get("/incidents/{incident_id}")
-def assessment(incident_id: str):
-    return decisions.assessment(incident_id)
+def assessment(incident_id: str, principal: Reader):
+    return decisions.assessment(incident_id, principal=principal)
 
 
 @router.get("/incidents/{incident_id}/hourly.csv")
-def hourly_template(incident_id: str, token: Token):
-    snapshot = decisions.checked(incident_id, token)
+def hourly_template(incident_id: str, token: Token, principal: Reader):
+    snapshot = decisions.checked(incident_id, token, principal=principal)
     content = template(*decisions.plan_keys(snapshot), demo=snapshot["demo"])
     return Response(content.encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="hourly.csv"'})
 
 
 @router.post("/incidents/{incident_id}/simulation")
-def simulate(incident_id: str, body: Simulation):
-    return decisions.scenario(decisions.checked(incident_id, body.token), body.plan.model_dump())
+def simulate(incident_id: str, body: Simulation, principal: Reader):
+    return decisions.scenario(decisions.checked(incident_id, body.token, principal=principal), body.plan.model_dump())
 
 
 @router.post("/incidents/{incident_id}/tasks", status_code=201)
-def assign(incident_id: str, body: Assignment):
-    return decisions.assign(incident_id, body.model_dump(mode="json"))
+def assign(incident_id: str, body: Assignment, principal: Writer):
+    return decisions.assign(incident_id, body.model_dump(mode="json"), principal=principal)
 
 
 @router.get("/tasks")
-def tasks():
+def tasks(principal: Reader):
     return {"items": decisions.ledger().list()}
 
 
 @router.get("/tasks/{task_id}")
-def task(task_id: str):
+def task(task_id: str, principal: Reader):
     return decisions.ledger().get(task_id)
 
 
 @router.get("/tasks/{task_id}/review")
-def review(task_id: str):
-    return decisions.preview(decisions.ledger().get(task_id))
+def review(task_id: str, principal: Reader):
+    return decisions.preview(decisions.ledger().get(task_id), principal=principal)
 
 
 @router.post("/tasks/{task_id}/events")
-def record(task_id: str, body: Event):
-    return decisions.record(task_id, body.model_dump(mode="json"))
+def record(task_id: str, body: Event, principal: Writer):
+    return decisions.record(task_id, body.model_dump(mode="json"), principal=principal)
 
 
 @router.get("/opsd/{site}", tags=["OPSD"])
-def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"]):
+def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"],
+                       principal: Principal = Depends(get_current_principal)):
     """Historical UTC grid imports, hourly readings, forecasts and candidate anomalies."""
     from apps.opsd import site_json
+    authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
 
     try:
         return Response(content=site_json(site), media_type="application/json")

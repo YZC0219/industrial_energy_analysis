@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api import app
+from apps.api.app import app
 from test_api import seed_outputs
 
 
@@ -68,7 +68,7 @@ def test_answers_are_scoped_audited_and_reject_unverified_causes(client, tmp_pat
 def test_online_selection_is_guarded_and_failure_does_not_fallback(client, monkeypatch):
     monkeypatch.setenv("LLM_API_URL", "http://unused.invalid")
     monkeypatch.setenv("LLM_MODEL", "test")
-    monkeypatch.setattr("src.diagnostics.openai_compatible_llm",
+    monkeypatch.setattr("apps.diagnostics.service.openai_compatible_llm",
                         lambda _: {"insufficient_evidence": False, "evidence_ids": ["fabricated"]})
     response = client.post("/api/v1/diagnostics/ask", json={"question": "W01 单耗异常"})
     assert response.status_code == 503
@@ -121,20 +121,20 @@ def test_stale_feedback_conflicts_without_losing_history(client):
 
 
 def test_online_scoped_answer_rejects_mapping_as_answer(client, monkeypatch, tmp_path):
-    from ml.attribution_assistant import load_evidence
-    from src.diagnostics import ROOT
+    from intelligence.attribution.attribution_assistant import load_evidence
+    from apps.diagnostics.service import ROOT
     evidence = load_evidence(ROOT / 'docs/指标字典.md', tmp_path)
     item = client.get('/api/v1/diagnostics', params={'workshop_code':'W01'}).json()['items'][0]
     monkeypatch.setenv('LLM_API_URL', 'http://unused.invalid')
     monkeypatch.setenv('LLM_MODEL', 'test')
     event = next(e for e in evidence if 'Q16_' in e.source_path)
-    monkeypatch.setattr('src.diagnostics.openai_compatible_llm',
+    monkeypatch.setattr('apps.diagnostics.service.openai_compatible_llm',
                         lambda _: {'insufficient_evidence':False, 'evidence_ids':[event.evidence_id]})
     body = {'question':'本次异常有哪些证据？', 'incident_id':item['id']}
     result = client.post('/api/v1/diagnostics/ask', json=body)
     assert result.status_code == 200 and result.json()['mode'] == 'configured_llm'
     mapping = next(e for e in evidence if 'Q03_' in e.source_path and e.evidence_value['车间编码'] == 'W01')
-    monkeypatch.setattr('src.diagnostics.openai_compatible_llm',
+    monkeypatch.setattr('apps.diagnostics.service.openai_compatible_llm',
                         lambda _: {'insufficient_evidence':False, 'evidence_ids':[mapping.evidence_id]})
     assert client.post('/api/v1/diagnostics/ask', json=body).status_code == 503
 
@@ -143,7 +143,7 @@ def test_model_status_does_not_expose_credentials_or_call_model(client, monkeypa
     monkeypatch.setenv('LLM_API_URL', 'https://example.invalid/v1/chat/completions')
     monkeypatch.setenv('LLM_MODEL', 'configured-test')
     monkeypatch.setenv('LLM_API_KEY', 'never-expose-test-secret')
-    monkeypatch.setattr('src.diagnostics.openai_compatible_llm', lambda _: pytest.fail('status called model'))
+    monkeypatch.setattr('apps.diagnostics.service.openai_compatible_llm', lambda _: pytest.fail('status called model'))
     response = client.get('/api/v1/diagnostics-model')
     assert response.json()['state'] == 'configured_unverified'
     assert response.json()['key_present']
@@ -208,7 +208,7 @@ def test_online_monthly_context_keeps_event_and_all_daily_records(client, monkey
         assert any('Q22_' in e['source_path'] for e in candidates)
         assert not any('Q24_' in e['source_path'] for e in candidates)
         return {'insufficient_evidence':False,'evidence_ids':[e['evidence_id'] for e in daily]}
-    monkeypatch.setattr('src.diagnostics.openai_compatible_llm',model)
+    monkeypatch.setattr('apps.diagnostics.service.openai_compatible_llm',model)
     item=client.get('/api/v1/diagnostics',params={'workshop_code':'W02'}).json()['items'][0]
     response=client.post('/api/v1/diagnostics/ask',json={'incident_id':item['id'],'question':'同期能源费用是多少？'})
     assert response.status_code == 200

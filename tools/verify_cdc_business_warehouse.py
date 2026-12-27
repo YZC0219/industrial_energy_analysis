@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from spark.apply_mysql_cdc_batch import apply, map_sql
-from spark import apply_mysql_cdc_batch as warehouse
+from infrastructure.spark.apply_mysql_cdc_batch import apply, map_sql
+from infrastructure.spark import apply_mysql_cdc_batch as warehouse
 from tools.check_isolated_lakehouse_replay import seed_dimensions
 
 
@@ -33,7 +33,7 @@ def main() -> None:
         if spark.catalog.databaseExists(args.database) or fs.exists(spark._jvm.org.apache.hadoop.fs.Path(location)):
             raise ValueError('Refusing to reuse verification database/HDFS directory')
         spark.sql(f"CREATE DATABASE {args.database} LOCATION '{location}'")
-        for path in ('hive/ddl/01_ods.sql', 'hive/ddl/02_dwd.sql', 'hive/ddl/03_dws_ads.sql'):
+        for path in ('infrastructure/hive/ddl/01_ods.sql', 'infrastructure/hive/ddl/02_dwd.sql', 'infrastructure/hive/ddl/03_dws_ads.sql'):
             sql = (ROOT / path).read_text(encoding='utf-8')
             sql = map_sql(sql, args.database)
             import re

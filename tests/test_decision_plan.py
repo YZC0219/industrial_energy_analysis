@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from optimization.decision_plan import solve, template
+from intelligence.optimization.decision_plan import solve, template
 
 
 KEYS = ("A12", date(2032, 2, 29), "件")

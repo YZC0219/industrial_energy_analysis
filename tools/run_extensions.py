@@ -10,12 +10,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from optimization.tou import demo as optimize_demo
-from optimization.tou import optimize
-from optimization.forecast import demo as forecast_demo
-from streaming.baseline_alert import replay
-from streaming.minute_store import aggregate
-from governance.catalog import catalog, query
+from intelligence.optimization.tou import demo as optimize_demo
+from intelligence.optimization.tou import optimize
+from intelligence.forecasting.forecast import demo as forecast_demo
+from pipelines.streaming.baseline_alert import replay
+from pipelines.streaming.minute_store import aggregate
+from governance.semantic.catalog import catalog, query
 
 
 def run(artifact_dir):
@@ -40,7 +40,7 @@ def run(artifact_dir):
             "forecast": forecast, "optimization": tariff_demo,
             "forecast_to_optimization": closed_loop,
             "governance": {"validated_query_artifacts": len(entries)},
-            "iceberg": {"status": "requires_spark_runtime", "entrypoint": "lakehouse/iceberg_poc.py"}}
+            "iceberg": {"status": "requires_spark_runtime", "entrypoint": "infrastructure/lakehouse/iceberg_poc.py"}}
 
 
 if __name__ == "__main__":

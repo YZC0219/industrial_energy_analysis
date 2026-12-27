@@ -91,7 +91,7 @@ def main():
         worker.start()
         print(f'运行看板：http://127.0.0.1:{args.port}/pipeline', flush=True)
         try:
-            uvicorn.run('src.api:app', host='127.0.0.1', port=args.port)
+            uvicorn.run('apps.api.app:app', host='127.0.0.1', port=args.port)
         finally:
             stop.set()
             worker.join(timeout=45)

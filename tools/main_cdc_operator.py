@@ -30,7 +30,7 @@ def main():
                       "SELECT to_char(next_dagrun_create_after AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI:SS') FROM dag WHERE dag_id='energy_cdc_warehouse'"])
     if args.action == 'status':
         compose = ['docker', 'compose', '--env-file', str(deployment / 'deployment.env'),
-                   '-f', str(ROOT / 'docker-compose.yml'), '-f', str(deployment / 'project/docker-compose.cdc-main.yml'),
+                   '-f', str(ROOT / "infrastructure" / "docker" / "docker-compose.yml"), '-f', str(deployment / 'project/docker-compose.cdc-main.yml'),
                    '--profile', 'cdc-main']
         schedule = run([*compose, 'exec', '-T', 'cdc-main-scheduler', 'python', '-c',
                         "import os; print(os.getenv('CDC_SCHEDULE') or 'manual batch')"])
@@ -42,7 +42,7 @@ def main():
     if old_paused != 't' or old_active or old_tasks or active != '0':
         raise ValueError('Old writer must be paused and idle, and current CDC batch must be finished')
     compose = ['docker', 'compose', '--env-file', str(deployment / 'deployment.env'),
-               '-f', str(ROOT / 'docker-compose.yml'), '-f', str(deployment / 'project/docker-compose.cdc-main.yml'),
+               '-f', str(ROOT / "infrastructure" / "docker" / "docker-compose.yml"), '-f', str(deployment / 'project/docker-compose.cdc-main.yml'),
                '--profile', 'cdc-main']
     identifier = 'main_batch_' + datetime.now().strftime('%Y%m%d%H%M%S')
     print(run([*compose, 'exec', '-T', 'cdc-main-scheduler', 'airflow', 'dags', 'trigger',

@@ -130,8 +130,8 @@ if __name__ == "__main__":
     filenames = ("power_runtime.json", "iceberg_report.json", "airflow_quality_runtime.json", "sink_runtime.json", "pipeline_scheduler_runtime.json", "outbox_runtime.json", "kafka_outbox_runtime.json", "redis_outbox_runtime.json", "outbox_operations_runtime.json", "semantic_runtime.json", "quarantine_runtime.json", "equipment_runtime.json", "semantic_consumers_runtime.json")
     power, iceberg, airflow, sinks, scheduler, outbox, kafka_outbox, redis_outbox, operations, semantic, quarantine, equipment, consumers = [json.loads((folder / filename).read_text(encoding="utf-8")) for filename in filenames]
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-    validate(power, iceberg, airflow, digest(ROOT / "streaming/flink/power_baseline.sql"),
-             digest(ROOT / "lakehouse/iceberg_poc.py"))
+    validate(power, iceberg, airflow, digest(ROOT / "pipelines/streaming/flink/power_baseline.sql"),
+             digest(ROOT / "infrastructure/lakehouse/iceberg_poc.py"))
     def current_hashes(paths):
         result = {}
         for name in paths:
@@ -141,34 +141,34 @@ if __name__ == "__main__":
             result[name] = digest(path)
         return result
     validate_sinks(sinks, current_hashes(sinks["source_hashes"]), digest(folder / "power_runtime.json"))
-    validate_scheduler(scheduler, current_hashes(scheduler["source_hashes"]), digest(ROOT / "dags/energy_pipeline_dag.py"))
-    if not (outbox.get("success") and outbox.get("source_sha256") == digest(ROOT / "streaming/alert_outbox.py")
+    validate_scheduler(scheduler, current_hashes(scheduler["source_hashes"]), digest(ROOT / "pipelines/orchestration/energy_pipeline_dag.py"))
+    if not (outbox.get("success") and outbox.get("source_sha256") == digest(ROOT / "pipelines/streaming/alert_outbox.py")
             and all(outbox.get(key) is True for key in ("process_crash_after_remote_ack_recovered", "receiver_deduplicated", "automatic_retry_recovered", "manual_requeue_recovered"))
             and outbox.get("retry_exhaustion_attempts") == 3 and outbox.get("permanent_error_attempts") == 1
             and outbox.get("final_states") == {"dead": 1, "sent": 3}):
         raise ValueError("Missing, failed or stale outbox evidence")
-    kafka_sources = ("streaming/kafka_outbox.py", "streaming/alert_outbox.py", "streaming/dispatch.py")
+    kafka_sources = ("pipelines/streaming/kafka_outbox.py", "pipelines/streaming/alert_outbox.py", "pipelines/streaming/dispatch.py")
     validate_kafka_outbox(kafka_outbox, current_hashes(kafka_sources), digest(folder / "f2b3bd086c95/alerts.json"))
-    validate_redis_outbox(redis_outbox, current_hashes(("streaming/alert_outbox.py", "streaming/dispatch.py")),
+    validate_redis_outbox(redis_outbox, current_hashes(("pipelines/streaming/alert_outbox.py", "pipelines/streaming/dispatch.py")),
                           digest(folder / "f2b3bd086c95/alerts.json"))
-    validate_outbox_operations(operations, current_hashes(("streaming/outbox_inspect.py", "streaming/outbox_supervisor.py")),
+    validate_outbox_operations(operations, current_hashes(("pipelines/streaming/outbox_inspect.py", "pipelines/streaming/outbox_supervisor.py")),
                               digest(folder / "redis_outbox_runtime.json"))
     guard_path = folder / 'delivery_guards_runtime.json'
     guards = json.loads(guard_path.read_text(encoding='utf-8'))
     expected_http = [(code, 'sent' if code < 300 else 'pending' if code == 503 else 'dead')
                      for code in (200,204,301,302,303,307,308,400,503)]
     if not (guards.get('success') and guards.get('source_hashes') == current_hashes(
-                ('streaming/alert_outbox.py', 'streaming/dispatch.py', 'tools/verify_delivery_guards.py'))
+                ('pipelines/streaming/alert_outbox.py', 'pipelines/streaming/dispatch.py', 'tools/verify_delivery_guards.py'))
             and [(c.get('http_status'), c.get('queue_state')) for c in guards.get('http_cases', [])] == expected_http
             and all(c.get('post_attempts') == 1 for c in guards['http_cases'])
             and all(guards.get(k) is True for k in ('redirects_not_followed',
                 'lowered_budget_after_process_restart_blocks_delivery', 'manual_requeue_resets_budget'))):
         raise ValueError('Missing, failed or stale delivery acknowledgement/retry-budget evidence')
     validate_depth(semantic, quarantine, equipment,
-                   current_hashes(("governance/metrics.yaml", "governance/catalog.py", "governance/export.py", "src/api.py")),
-                   current_hashes(("streaming/kafka_outbox.py", "streaming/alert_quarantine.py")),
-                   digest(ROOT / "optimization/equipment_schedule.py"))
-    validate_consumers(consumers, current_hashes(("governance/consumers.py", "src/api.py", "src/make_report.py")),
+                   current_hashes(("governance/metrics/metrics.yaml", "governance/semantic/catalog.py", "governance/semantic/export.py", "apps/api/app.py")),
+                   current_hashes(("pipelines/streaming/kafka_outbox.py", "pipelines/streaming/alert_quarantine.py")),
+                   digest(ROOT / "intelligence/optimization/equipment_schedule.py"))
+    validate_consumers(consumers, current_hashes(("governance/semantic/consumers.py", "apps/api/app.py", "apps/report/cli.py")),
                        digest(folder / "semantic_runtime.json"))
     bi_path = folder / 'metabase_semantic_runtime.json'
     bi = json.loads(bi_path.read_text(encoding='utf-8'))
@@ -178,7 +178,7 @@ if __name__ == "__main__":
     browser_path = bi_folder / 'browser.json'
     browser = json.loads(browser_path.read_text(encoding='utf-8'))
     if not (bi.get('success') and bi.get('applied')
-            and bi.get('source_hashes') == current_hashes(('governance/metabase.py', 'governance/metrics.yaml', 'tools/migrate_metabase_semantics.py'))
+            and bi.get('source_hashes') == current_hashes(('governance/semantic/metabase.py', 'governance/metrics/metrics.yaml', 'tools/migrate_metabase_semantics.py'))
             and bi.get('canonical_daily_groups') == 5848
             and len(bi.get('checks', [])) == 6 and all(c.get('passed') for c in bi['checks'])
             and bi.get('permissions', {}).get('result') == 'pass'
@@ -187,10 +187,10 @@ if __name__ == "__main__":
         raise ValueError('Missing, failed or stale Metabase semantic evidence')
     front_path = folder / 'browser_semantic_runtime.json'
     front = json.loads(front_path.read_text(encoding='utf-8'))
-    from governance.browser import contract
+    from governance.semantic.browser import contract
     if not (front.get('success') and front.get('contract_sha256') == contract()['sha256']
-            and front.get('source_hashes') == current_hashes(('governance/browser.py', 'governance/metrics.yaml',
-                'src/semantic_metrics.js', 'src/report_template.html', 'src/make_report.py', 'tools/verify_browser_semantics.py'))
+            and front.get('source_hashes') == current_hashes(('governance/semantic/browser.py', 'governance/metrics/metrics.yaml',
+                'apps/web/semantic_metrics.js', 'apps/web/report_template.html', 'apps/report/cli.py', 'tools/verify_browser_semantics.py'))
             and front.get('source_semantic_report_sha256') == digest(folder / 'semantic_runtime.json')
             and len(front.get('scalar_cases', [])) == 10
             and all(c.get('passed') and c.get('metrics') == 7 for c in front['scalar_cases'])

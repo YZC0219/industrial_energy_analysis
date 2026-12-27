@@ -6,16 +6,16 @@ import sys
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from src import make_report
-from governance.analysis_formulas import contract
-from governance.analysis_report import integrate  # Compatibility for existing callers.
+sys.path.insert(0, str(ROOT))
+from apps.report import cli as make_report
+from governance.metrics.analysis_formulas import contract
+from governance.contracts.analysis_report import integrate  # Compatibility for existing callers.
 
-SOURCES = ('governance/analysis_formulas.yaml', 'governance/analysis_formulas.py',
-           'src/analysis_formulas.js', 'src/analysis_scenarios.js', 'governance/analysis_report.py', 'src/report_template.html', 'src/make_report.py',
+SOURCES = ('governance/metrics/analysis_formulas.yaml', 'governance/metrics/analysis_formulas.py',
+           'apps/web/analysis_formulas.js', 'apps/web/analysis_scenarios.js', 'governance/contracts/analysis_report.py', 'apps/web/report_template.html', 'apps/report/cli.py',
            'tools/phase5_energy_assessment.py',
-           'governance/catalog.py', 'governance/browser.py', 'governance/consumers.py',
-           'governance/metrics.yaml', 'src/semantic_metrics.js', 'tools/build_analysis_report.py')
+           'governance/semantic/catalog.py', 'governance/semantic/browser.py', 'governance/semantic/consumers.py',
+           'governance/metrics/metrics.yaml', 'apps/web/semantic_metrics.js', 'tools/build_analysis_report.py')
 
 
 def hashes():

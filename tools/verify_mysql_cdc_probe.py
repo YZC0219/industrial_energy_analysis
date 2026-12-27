@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from tools.register_mysql_cdc import CONNECTOR_CONFIG, request_json
 
 ROOT = Path(__file__).resolve().parents[1]
-SECRET_FILE = ROOT / "cdc" / "secrets" / "connect-secrets.properties"
+SECRET_FILE = ROOT / "pipelines" / "cdc" / "secrets" / "connect-secrets.properties"
 PROBE_DB = "industrial_energy_cdc_probe"
 PROBE_TOPIC = "energy-cdc-probe.industrial_energy_cdc_probe.fact_energy_consumption"
 PROBE_CONNECTOR = "energy-mysql-cdc-probe"

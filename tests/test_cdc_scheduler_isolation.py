@@ -1,6 +1,6 @@
 """Ensure scheduler probes cannot route dimension writes to existing storage."""
 import pytest
-from datax.run_sync import validate_probe_destination
+from pipelines.warehouse.datax.run_sync import validate_probe_destination
 from tools.run_remote_lakehouse import remote_environment
 
 STAMP = '20261001090000'

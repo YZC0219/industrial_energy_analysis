@@ -1,2 +1,1 @@
-# Generated from pyproject.toml by python tests/export_requirements.py
-playwright==1.63.0
+-r configs/requirements-ui.txt

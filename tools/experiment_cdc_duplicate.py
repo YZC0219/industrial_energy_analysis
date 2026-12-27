@@ -84,7 +84,7 @@ def reconcile(expected, actual):
 
 def warehouse_run(directory, snapshots, database):
     """Run project SQL twice at one boundary, then with re-delivered events."""
-    from spark.apply_mysql_cdc_batch import apply, map_sql
+    from infrastructure.spark.apply_mysql_cdc_batch import apply, map_sql
     from tools.check_isolated_lakehouse_replay import seed_dimensions
     from pyspark.sql import SparkSession
 
@@ -100,7 +100,7 @@ def warehouse_run(directory, snapshots, database):
         if spark.catalog.databaseExists(database) or fs.exists(spark._jvm.org.apache.hadoop.fs.Path(location)):
             raise ValueError('Refusing to reuse probe database/HDFS location')
         spark.sql(f"CREATE DATABASE {database} LOCATION '{location}'")
-        for path in ('hive/ddl/01_ods.sql', 'hive/ddl/02_dwd.sql', 'hive/ddl/03_dws_ads.sql'):
+        for path in ('infrastructure/hive/ddl/01_ods.sql', 'infrastructure/hive/ddl/02_dwd.sql', 'infrastructure/hive/ddl/03_dws_ads.sql'):
             sql = map_sql((ROOT / path).read_text(encoding='utf-8'), database)
             sql = re.sub(r"LOCATION '/warehouse/energy_(?:ods|dwd|dws|ads)/([^']+)'",
                          lambda m: f"LOCATION '{location}/{m[1]}'", sql)
@@ -171,9 +171,9 @@ def run(directory: Path, *, warehouse=False, database=None):
     report['fault'] = dict(kind='redelivery', injected_at_utc=now(),
                            description='append all 3 events with new Kafka offsets and original binlog positions')
     report['source_sha256'] = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in
-        ('tools/export_mysql_cdc_batch.py', 'spark/apply_mysql_cdc_batch.py',
-         'tools/experiment_cdc_duplicate.py', 'spark/sql/10_dwd_energy.sql',
-         'spark/sql/20_dws.sql', 'spark/sql/30_ads.sql')}
+        ('tools/export_mysql_cdc_batch.py', 'infrastructure/spark/apply_mysql_cdc_batch.py',
+         'tools/experiment_cdc_duplicate.py', 'infrastructure/spark/sql/10_dwd_energy.sql',
+         'infrastructure/spark/sql/20_dws.sql', 'infrastructure/spark/sql/30_ads.sql')}
     try:
         snapshots = {}
         phases = {}

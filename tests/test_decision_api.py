@@ -10,7 +10,7 @@ import pytest
 
 from apps import decisions
 from apps.platform import app
-from src.api import app as original
+from apps.api.app import app as original
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "tests/baseline"
@@ -52,7 +52,7 @@ def step(client, url, op, revision, expected=200, **extra):
 
 def test_original_contract_and_ui(client):
     paths = client.get("/openapi.json").json()["paths"]
-    assert len(paths) == 15 and paths == original.openapi()["paths"]
+    assert len(paths) == 33 and paths == original.openapi()["paths"]
     assert all(p.startswith(V2) for p in client.get("/decisions/openapi.json").json()["paths"])
     assert client.get("/diagnostics").status_code == client.get("/").status_code == 200
     page = client.get("/decisions")

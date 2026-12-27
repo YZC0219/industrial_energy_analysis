@@ -1,5 +1,13 @@
 """Assemble the ordered report payload using the caller's snapshot readers."""
-from apps.report.compatibility import LEGACY, UnsupportedScope, checked_reader, intensity_row, public_intensities
+from apps.report.compatibility import (
+    LEGACY,
+    UnsupportedScope,
+    checked_reader,
+    intensity_row,
+    is_legacy_periods,
+    period_context,
+    public_intensities,
+)
 from apps.report.workshops import Workshops
 from domain.energy import report_metrics as metrics
 from domain.energy.report_metrics import f, opt
@@ -30,13 +38,19 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
         },
     }
 
+    legacy_periods = is_legacy_periods(context)
+    period_ctx = period_context(context)
+    allow_historical_evidence = legacy_periods and context.plant_id in (None, "P01")
+
     # 最近阶段的工程/模型证据。它们由阶段一真实集群验收与阶段二滚动验证生成，
     # 页面只负责展示，不在前端重新推导。文件缺失时返回 available=False，整段隐藏，
     # 这样仅用 SQL 基线生成报告的环境也不会伪造零值结论。
-    if context != LEGACY:
+    if not legacy_periods:
         out["analysis_context"] = context.periods()
-    # Historical model evidence and cleaning ledgers have no period provenance.
-    out["recent_evidence"] = recent_evidence() if context == LEGACY else {"available": False}
+    if context.plant_id is not None:
+        out["scope"] = {"plant_id": context.plant_id}
+    # Historical model evidence and cleaning ledgers have no period or non-P01 plant provenance.
+    out["recent_evidence"] = recent_evidence() if allow_historical_evidence else {"available": False}
 
     # ---- Q03 车间排名 ----
     roster = sorted(read(queries["workshops"]), key=lambda row: -f(row["综合能耗_tce"]))
@@ -94,20 +108,20 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     if {r["ym"] for r in out["monthly"]} != {r["日期"][:7] for r in daily}:
         raise UnsupportedScope("Q05 月份与 Q28 日记录不一致")
     monthly_production = workshops.rows(read(queries["unit_month"]))
-    if context == LEGACY:
+    if legacy_periods:
         # Preserve the exact monthly rounding of the published report.
         production = monthly_production
         comparison_tce = sum(r["tce"] for r in out["monthly"]
-                             if context.comparison_period.contains(r["ym"] + "-01"))
+                             if period_ctx.comparison_period.contains(r["ym"] + "-01"))
     else:
         # Two periods can even share one calendar month. Never apportion Q07.
         production = daily
         comparison_tce = sum(f(r["综合能耗_tce"]) for r in daily
-                             if context.comparison_period.contains(r["日期"]))
-    prod, growth = metrics.production_growth(production, context=context)
-    units = [intensity_row(r, context)
+                             if period_ctx.comparison_period.contains(r["日期"]))
+    prod, growth = metrics.production_growth(production, context=period_ctx)
+    units = [intensity_row(r, period_ctx)
              for r in workshops.rows(read(queries["unit_yoy"]), unique=True)]
-    out["unit_yoy"] = public_intensities(units, context)
+    out["unit_yoy"] = public_intensities(units, period_ctx)
 
     # ---- 增速差图: 同一批车间、同一单位(%), 产量同比 vs 单耗同比 ----
     out["deco"] = [
@@ -116,7 +130,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
         if u["code"] in growth and u["pct"] is not None
     ]
     out.update(metrics.savings(units, prod, out["totals"], out["monthly"],
-                               context=context, comparison_tce=comparison_tce))
+                               context=period_ctx, comparison_tce=comparison_tce))
 
     # ---- Q11/Q12 气温 ----
     out["temp_bins"] = [
@@ -245,7 +259,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     ws_meta = {w["code"]: {"name": w["name"], "proc": w["process"]} for w in out["workshops"]}
     # 能源编码 -> 名称/单位。别名表是"标准名"的唯一权威(见 clean_data.ENERGY_NAME),
     # 不在这里另写一份字面量; 单位取清洗阶段定的标准单位。
-    from src.clean_data import CANONICAL_UNIT, ENERGY_NAME
+    from pipelines.cleaning.clean_data import CANONICAL_UNIT, ENERGY_NAME
 
     out["energy_daily"] = [
         {
@@ -296,5 +310,7 @@ def assemble(read, queries, recent_evidence, clean_volumes, *, context=LEGACY) -
     }
 
     out["derived"] = metrics.derived(out)
-    out["derived"].update(clean_volumes() if context == LEGACY else {"clean_ledgers_present": False})
+    out["derived"].update(
+        clean_volumes() if allow_historical_evidence else {"clean_ledgers_present": False}
+    )
     return out

@@ -1,7 +1,7 @@
 # 行尾统一: 入库一律 LF, 检出也一律 LF。
 #
 # 为什么必须显式声明而不是靠 core.autocrlf: 装载步骤用 LOAD DATA LOCAL INFILE,
-# 它的行终止符只能写死一个(见 src/import_mysql.py), 而 CSV 的行尾若跟着
+# 它的行终止符只能写死一个(见 pipelines/warehouse/import_mysql.py), 而 CSV 的行尾若跟着
 # 检出平台变(Windows CRLF / Linux LF), 行尾对不上时整个文件会被当成一行,
 # 静默装入 0 行。所以这些文件在磁盘上必须是确定的 LF, 与操作系统无关。
 #
@@ -65,5 +65,5 @@ output/mysql_cdc_snapshot*.json -text
 output/mysql_cdc_business*.json -text
 
 # Preserve the original captured Git bytes on every platform.
-evidence/phase1/** -text
-evidence/phase1/manifest.csv text eol=lf
+experiments/evidence/phase1/** -text
+experiments/evidence/phase1/manifest.csv text eol=lf

@@ -9,13 +9,14 @@ from export_requirements import render
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CONFIGS = ROOT / "configs"
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 EXTRAS = PROJECT["optional-dependencies"]
 
 
 def _lines(name):
     return [
-        line for line in (ROOT / name).read_text(encoding="utf-8").splitlines()
+        line for line in (CONFIGS / name).read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
     ]
 
@@ -26,10 +27,10 @@ def _names(requirements):
 
 def test_generated_files_are_current():
     expected = render(PROJECT)
-    assert set(expected) == {p.name for p in ROOT.glob("requirements*.txt")}
+    assert set(expected) == {p.name for p in CONFIGS.glob("requirements*.txt")}
     for name, content in expected.items():
-        assert (ROOT / name).read_text(encoding="utf-8") == content, (
-            f"{name} is stale. Run python tests/export_requirements.py"
+        assert (CONFIGS / name).read_text(encoding="utf-8") == content, (
+            f"configs/{name} is stale. Run python tests/export_requirements.py"
         )
 
 

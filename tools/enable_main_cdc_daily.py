@@ -37,7 +37,7 @@ def main():
     run(['git', 'clone', str(bundle), str(project)])
     dags = root / 'dags'
     dags.mkdir()
-    shutil.copy2(project / 'dags/energy_cdc_warehouse_dag.py', dags)
+    shutil.copy2(project / 'pipelines/orchestration/energy_cdc_warehouse_dag.py', dags)
     logs = root / 'logs'
     logs.mkdir()
     env = dict(line.split('=', 1) for line in (previous / 'deployment.env').read_text(encoding='utf-8').splitlines() if '=' in line)
@@ -60,10 +60,10 @@ def main():
                CDC_MAIN_SCHEDULE_START=start.isoformat())
     envfile = root / 'deployment.env'
     envfile.write_text(''.join(f'{k}={v}\n' for k, v in env.items()), encoding='utf-8')
-    compose = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / 'docker-compose.yml'),
+    compose = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / "infrastructure" / "docker" / "docker-compose.yml"),
                '-f', str(project / 'docker-compose.cdc-main.yml'), '--profile', 'cdc-main']
     run([*compose, 'config', '--quiet'])
-    validation = ("import runpy,json,pendulum; d=runpy.run_path('dags/energy_cdc_warehouse_dag.py')['dag']; "
+    validation = ("import runpy,json,pendulum; d=runpy.run_path('pipelines/orchestration/energy_cdc_warehouse_dag.py')['dag']; "
                   "assert str(d.timezone)=='Asia/Shanghai'; assert d.max_active_runs==1 and not d.catchup; "
                   "c={'logical_date':pendulum.parse('2026-10-01T18:00:00+00:00'),'ts_nodash':'20261001T180000'}; "
                   "[t.render_template_fields(c) for t in d.tasks]; "

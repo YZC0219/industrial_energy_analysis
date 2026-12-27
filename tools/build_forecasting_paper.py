@@ -212,7 +212,7 @@ for line in refs:
         p(line.replace("*", ""))
 
 heading("复现信息", 1)
-p("项目代码入口：python -m ml.paper_experiments；论文构建入口：python tools/build_forecasting_paper.py。分析产物保存在 output/paper/，包括逐折消融 CSV、首折 SHAP 样本解释、实验汇总 JSON 与图表。模型总体对照使用项目当前滚动评估产物。运行依赖包括 pandas、numpy、LightGBM、SciPy、SHAP、matplotlib 和 python-docx。")
+p("项目代码入口：python -m experiments.paper_experiments；论文构建入口：python tools/build_forecasting_paper.py。分析产物保存在 output/paper/，包括逐折消融 CSV、首折 SHAP 样本解释、实验汇总 JSON 与图表。模型总体对照使用项目当前滚动评估产物。运行依赖包括 pandas、numpy、LightGBM、SciPy、SHAP、matplotlib 和 python-docx。")
 
 doc.save(DOCX)
 print(DOCX)

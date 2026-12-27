@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RULES = ROOT / "quality" / "rules" / "energy_batch.json"
+DEFAULT_RULES = ROOT / "governance" / "quality" / "rules" / "energy_batch.json"
 DEFAULT_OUTPUT = ROOT / "output" / "data_quality_report.json"
 
 

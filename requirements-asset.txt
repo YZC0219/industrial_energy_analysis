@@ -1,2 +1,1 @@
-# Generated from pyproject.toml by python tests/export_requirements.py
-duckdb==1.4.4
+-r configs/requirements-asset.txt

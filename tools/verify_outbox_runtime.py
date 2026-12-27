@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from streaming.alert_outbox import Outbox
+from pipelines.streaming.alert_outbox import Outbox
 
 
 def main():
@@ -43,14 +43,14 @@ def main():
     queue = Outbox(path, url)
     crash_id = queue.enqueue({"case": "crash_after_remote_ack"})
     # Abrupt exit after successful remote delivery but before the local ACK.
-    script = "from streaming.alert_outbox import Outbox; from streaming.dispatch import deliver; import json,os,sys; q=Outbox(sys.argv[1],sys.argv[2]); r=q.claim(lease_seconds=0.2); deliver(json.loads(r['payload']),webhook_url=sys.argv[2]); os._exit(87)"
+    script = "from pipelines.streaming.alert_outbox import Outbox; from pipelines.streaming.dispatch import deliver; import json,os,sys; q=Outbox(sys.argv[1],sys.argv[2]); r=q.claim(lease_seconds=0.2); deliver(json.loads(r['payload']),webhook_url=sys.argv[2]); os._exit(87)"
     child = subprocess.run([sys.executable, "-c", script, str(path), url], cwd=ROOT, capture_output=True, timeout=20)
     assert child.returncode == 87, child.stderr.decode(errors="replace")
     assert queue.stats() == {"inflight": 1}
     assert crash_id in received
     ids = {kind: queue.enqueue({"case": kind}) for kind in ("transient", "permanent", "exhaust")}
     queue.db.close()
-    worker = subprocess.Popen([sys.executable, "-m", "streaming.alert_outbox", "work", "--db", str(path),
+    worker = subprocess.Popen([sys.executable, "-m", "pipelines.streaming.alert_outbox", "work", "--db", str(path),
                                "--webhook-url", url, "--max-attempts", "3", "--base-delay", "0.1"], cwd=ROOT,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -75,7 +75,7 @@ def main():
     failures["exhaust"] = 0
     assert q.requeue(ids["exhaust"])
     q.db.close()
-    subprocess.run([sys.executable, "-m", "streaming.alert_outbox", "work", "--db", str(path),
+    subprocess.run([sys.executable, "-m", "pipelines.streaming.alert_outbox", "work", "--db", str(path),
                     "--webhook-url", url, "--once"], cwd=ROOT, check=True, capture_output=True, timeout=20)
     q = Outbox(path, url)
     assert q.stats() == {"dead": 1, "sent": 3}
@@ -84,7 +84,7 @@ def main():
     server.shutdown()
     assert len([a for a in attempts if a["id"] == crash_id]) == 2
     assert len(received) == 3
-    report = {"success": True, "source_sha256": hashlib.sha256((ROOT / "streaming/alert_outbox.py").read_bytes()).hexdigest(),
+    report = {"success": True, "source_sha256": hashlib.sha256((ROOT / "pipelines/streaming/alert_outbox.py").read_bytes()).hexdigest(),
               "process_crash_after_remote_ack_recovered": True, "receiver_deduplicated": True,
               "automatic_retry_recovered": True, "retry_exhaustion_attempts": 3,
               "permanent_error_attempts": 1, "manual_requeue_recovered": True,

@@ -5,24 +5,29 @@ import argparse
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from apps.api.routers.decisions import router
 from apps.decisions import is_demo
-from src.api import app as legacy
-from src.api import index as application_directory
+from apps.api.app import app as legacy, entry_page as application_entry_page
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "apps" / "decision_ui"
+UI = ROOT / "apps" / "web" / "decision_ui"
 app = FastAPI(
     title="能迹 EnergyTrace——工业能源智能决策平台",
     version="2.0.0", docs_url="/decisions/docs", openapi_url="/decisions/openapi.json",
     redoc_url=None, swagger_ui_oauth2_redirect_url=None,
 )
 app.include_router(router)
-app.add_api_route("/applications", application_directory, methods=["GET"], include_in_schema=False)
+
+
+@app.get("/applications", include_in_schema=False)
+def applications(request: Request):
+    port = str(request.url.port) if request.url.port else "8020"
+    return HTMLResponse(application_entry_page(port=port, platform_mode=True),
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/", include_in_schema=False)
@@ -69,6 +74,26 @@ def readonly_meter():
 app.mount("/", legacy)
 
 
+def _ensure_demo_report(target: Path, input_dir: Path | None = None) -> Path:
+    """Build once per demo start, without sharing CLI globals or serving a partial file."""
+    import subprocess
+    import sys
+    import tempfile
+
+    src_dir = (input_dir or ROOT / "tests/baseline").resolve()
+    target = target.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix="demo-") as directory:
+        output = Path(directory) / "report.html"
+        subprocess.run(
+            [sys.executable, "-m", "apps.report.cli", "--input-dir", str(src_dir), "--output", str(output)],
+            cwd=ROOT, env={**os.environ, "ENERGY_DATA_BACKEND": "csv", "ENERGY_OUTPUT_DIR": str(src_dir)},
+            check=True,
+        )
+        output.replace(target)
+    return target
+
+
 def main():
     import uvicorn
     parser = argparse.ArgumentParser(description=app.title)
@@ -84,6 +109,7 @@ def main():
         os.environ["ENERGY_DIAGNOSTICS_DB"] = str(ROOT / "var/demo-feedback.sqlite3")
         os.environ["ENERGY_DECISIONS_DB"] = str(ROOT / "var/demo-decisions.sqlite3")
         os.environ["LLM_API_URL"] = os.environ["LLM_MODEL"] = ""
+        os.environ["ENERGY_REPORT_HTML"] = str(_ensure_demo_report(ROOT / "var/demo-report.html"))
     url = f"http://127.0.0.1:{args.port}/decisions"
     print(f"{app.title}   {url}", flush=True)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port))
