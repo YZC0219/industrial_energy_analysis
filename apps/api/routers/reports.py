@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -50,11 +52,24 @@ def report_summary() -> dict[str, Any]:
 page_router = APIRouter()
 
 
+def report_html_path() -> Path | None:
+    """Resolve the active report HTML, honoring an explicit override in demo mode."""
+    primary = output_dir() / "report.html"
+    if primary.is_file():
+        return primary
+    override = os.environ.get("ENERGY_REPORT_HTML", "").strip()
+    if override:
+        candidate = Path(override)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 @page_router.get("/report", include_in_schema=False)
 def report_page():
     """Serve the built report so 操作台 can same-origin embed /diagnostics."""
     from fastapi.responses import FileResponse
-    path = output_dir() / "report.html"
-    if not path.is_file():
+    path = report_html_path()
+    if path is None:
         raise HTTPException(status_code=503, detail="报告尚未生成：请先运行 python src/make_report.py")
     return FileResponse(path, headers={"Cache-Control": "no-store"})

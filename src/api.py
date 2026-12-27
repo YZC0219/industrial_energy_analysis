@@ -178,8 +178,9 @@ def index():
 
 
 def entry_page():
+    from apps.api.routers.reports import report_html_path
     data_source = "MySQL" if mysql_enabled() else "分析快照 CSV"
-    has_report = (output_dir() / "report.html").is_file()
+    has_report = report_html_path() is not None
     model_state = "离线规则" if model_status()["state"] == "offline" else "在线模型"
     return (ENTRY_PAGE.replace("__DATA_SOURCE__", data_source)
             .replace("__REPORT_STATE__", "已生成" if has_report else "缺失")
