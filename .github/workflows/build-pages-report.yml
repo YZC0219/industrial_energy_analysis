@@ -47,7 +47,7 @@ jobs:
             exit 0
           fi
           # 默认要跑。只有「全部改动都落在明确无关目录」时才跳过重活。
-          # 这样 tools/、src/analysis_scenarios.js 等不会再因白名单漏项而静默不触发。
+          # 这样 tools/、apps/web/analysis_scenarios.js 等不会再因白名单漏项而静默不触发。
           build=false
           for f in "${files[@]}"; do
             case "$f" in
@@ -225,7 +225,8 @@ jobs:
           PY
           mkdir -p _site
           cp -R docs/. _site/
-          cp output/report.html _site/index.html
+          python -m tools.export_plant_reports --demo output/report.html --output-dir _reports
+          cp -R _reports/. _site/
           python -m tools.export_opsd_page --output-dir _site/opsd
 
       - name: Upload GitHub Pages artifact

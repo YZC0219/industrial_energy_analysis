@@ -570,7 +570,13 @@ td:first-child{color:var(--ink)}
     if (root.classList.contains('dash-mode') || root.classList.contains('ops-mode')) document.querySelector('[data-view="report"]').click();
   }));
   // GitHub Pages 是静态站, 没有这些页面; 只有本机服务才有, 所以按来源决定是否露出。
-  if (/^https?:$/.test(location.protocol) && !/(^|\.)github\.io$/i.test(location.hostname)) {
+  const reports = document.getElementById('published-reports');
+  if (reports) {
+    reports.addEventListener('change', () => location.assign(reports.value));
+    window.addEventListener('pageshow', () => {
+      reports.selectedIndex = Array.from(reports.options).findIndex(option => option.defaultSelected);
+    });
+  } else if (/^https?:$/.test(location.protocol) && !/(^|\.)github\.io$/i.test(location.hostname)) {
     document.querySelectorAll('.site-nav [data-when-local]').forEach(link => {
       link.href = new URL(link.pathname, location.origin).href;
       link.hidden = false;
@@ -3927,7 +3933,7 @@ var LOCAL_DIAG = "http://127.0.0.1:8010";
 function isStaticPagesHost(){
   try {
     var h = (location.hostname || "").toLowerCase();
-    return h === "github.io" || h.endsWith(".github.io");
+    return !!document.getElementById("published-reports") || h === "github.io" || h.endsWith(".github.io");
   } catch (e) { return false; }
 }
 function diagnosticsTheme(){
@@ -3971,12 +3977,14 @@ function showOpsFallback(kind){
   if (open) open.href = diagnosticLink(LOCAL_DIAG);
   if (!fallback) return;
   if (kind === "pages") {
+    var localReport = LOCAL_DIAG + (D.source_info ? "/real-report/" + encodeURIComponent(D.scope.plant_id) +
+        (D.source_info.forecast ? "?forecast=" + encodeURIComponent(D.source_info.forecast) : "") : "/report");
     fallback.innerHTML =
       "<b>操作台需要本机诊断服务，GitHub Pages 无法托管问答 API。</b>" +
       "<ol class=\"ops-steps\">" +
       "<li>本机运行 <code>python -m tools.start_diagnostics --mode auto</code></li>" +
-      "<li>打开 <a href=\"" + LOCAL_DIAG + "/report\" target=\"_blank\" rel=\"noopener\">" +
-      LOCAL_DIAG + "/report</a>，再点「操作台」</li>" +
+      "<li>打开 <a href=\"" + localReport + "\" target=\"_blank\" rel=\"noopener\">" +
+      localReport + "</a>，再点「操作台」</li>" +
       "<li>或直接打开 <a href=\"" + diagnosticLink(LOCAL_DIAG) + "\" target=\"_blank\" rel=\"noopener\">诊断工作台 ↗</a></li>" +
       "</ol>" +
       "<p style=\"margin:14px 0 0;font-size:12px;color:var(--muted)\">在线报告仍可看「报告 / 数据大屏」；模型提问与处置反馈只在 8010 可用。</p>";

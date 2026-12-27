@@ -15,6 +15,13 @@ button:active{translate:0 1px}
 .brand small{display:block;font-size:9px;letter-spacing:2px;line-height:1.2;font-weight:600}
 .site-nav{display:flex;align-items:center;gap:24px;font-size:12px}
 .site-nav a{text-decoration:none;color:var(--ink-2)}
+#published-reports{max-width:190px;min-height:36px;padding:6px 10px;border:1px solid var(--ring);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+#published-reports:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:640px){
+  .site-header-in:has(#published-reports){gap:8px;padding:0 10px}
+  #published-reports{max-width:min(45vw,170px);padding-inline:6px}
+  #published-reports~a{display:none}
+}
 .edition{font-size:12px;letter-spacing:.05em;color:var(--muted)}
 .theme-toggle{width:36px;height:36px;border-radius:50%;background:var(--surface);color:var(--ink);border:1px solid var(--ring);font-size:19px}
 .report-rail{position:fixed;left:24px;top:108px;bottom:28px;width:192px;display:flex;flex-direction:column;gap:18px;z-index:15}
@@ -120,4 +127,12 @@ html.embed .filterbar,html.embed.dash-mode .filterbar,html.embed.ops-mode .filte
 html.embed{scroll-padding-top:76px}
 @media(max-width:900px){html.embed .report-rail{top:0}}
 @media(min-width:641px) and (max-width:900px){html.embed .filterbar{top:57px!important}html.embed.dash-mode .filterbar,html.embed.ops-mode .filterbar{top:0!important}}
+@media(max-width:370px){
+  .site-header-in:has(#published-reports) .brand span:last-child{display:none}
+  .report-rail{padding-inline:8px}
+  .report-panels{gap:2px}
+  .report-panels button{padding-inline:2px;width:auto}
+  .fbar-in{gap:5px;padding-inline:10px}
+  .filter-toggle,.freset,.viewseg button{padding-inline:6px}
+}
 @media print{.site-header,.filterbar,.report-rail,.hero-actions,.scene-controls{display:none!important}.page,.dashboard,.ops-console{margin:0;width:100%;padding:0}.page [data-report-group]{display:flex!important}.overview-charts{display:grid!important}.card{break-inside:avoid}.masthead{display:none!important}}
