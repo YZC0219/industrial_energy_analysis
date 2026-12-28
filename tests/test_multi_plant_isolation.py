@@ -5,7 +5,7 @@ in BOTH:
   1. Offline mode (real in-memory SQLite executing real Phase 2 multi-plant views &
      all 29 scoped Q01-Q29 queries + FastAPI TestClient + multi-plant report builder),
   2. Live MySQL mode (``@pytest.mark.db``) against an isolated temporary database
-     bootstrapped from ``infrastructure/mysql/create_table.sql`` + ``infrastructure/mysql/migrations/002_*`` + ``003_*``.
+     bootstrapped from ``infrastructure/mysql/create_table.sql`` + the versioned migrations.
 
 Also includes adversarial security & governance checks for:
   - Tenant existence leaks under ``ENERGY_AUTH_MODE=token``
@@ -70,7 +70,7 @@ from governance.metrics.scope_sql import (
 from pipelines.warehouse import import_mysql as im
 from apps.report import cli as make_report
 from apps.api.app import app
-from tools.migrate_db import apply_migrations, split_sql
+from tools.migrate_db import apply_migrations, discover_migrations, split_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL_DIR = ROOT / "infrastructure" / "mysql"
@@ -78,7 +78,7 @@ MIGRATIONS_DIR = SQL_DIR / "migrations"
 
 
 # =============================================================================
-# Offline Real-SQL Multi-Plant SQLite Warehouse (Executes Real 003 Views & Q01-Q29)
+# Offline Real-SQL Multi-Plant SQLite Warehouse (Executes Current Views & Q01-Q29)
 # =============================================================================
 
 class _StddevSampWindow:
@@ -144,11 +144,15 @@ def _register_mysql_udfs(conn: sqlite3.Connection) -> None:
     conn.create_window_function("STDDEV_SAMP", 1, _StddevSampWindow)
 
 
-def _extract_003_views() -> dict[str, str]:
-    """Load the exact 5 analytical views from infrastructure/mysql/migrations/003_multi_plant_facts_and_views.sql."""
-    script = (MIGRATIONS_DIR / "003_multi_plant_facts_and_views.sql").read_text(encoding="utf-8")
+def _extract_analytical_views() -> dict[str, str]:
+    """Apply view replacements in migration order, as on a fresh MySQL installation."""
+    statements = (
+        stmt
+        for migration in discover_migrations(MIGRATIONS_DIR)
+        for stmt in split_sql(migration.path.read_text(encoding="utf-8"))
+    )
     views: dict[str, str] = {}
-    for stmt in split_sql(script):
+    for stmt in statements:
         m = re.fullmatch(
             r"CREATE\s+OR\s+REPLACE\s+VIEW\s+(\w+)\s+AS\s+(.+)",
             stmt.strip(),
@@ -167,7 +171,7 @@ def _extract_003_views() -> dict[str, str]:
 
 
 class MultiPlantSQLiteWarehouse:
-    """In-memory SQLite mirror of Phase 2 MySQL schema running real 003 views & Q01-Q29 SQL."""
+    """In-memory SQLite mirror of Phase 2 MySQL schema running the migrated views & Q01-Q29 SQL."""
 
     def __init__(self) -> None:
         self.conn = sqlite3.connect(":memory:", check_same_thread=False)
@@ -210,6 +214,17 @@ class MultiPlantSQLiteWarehouse:
                 std_coal_factor REAL NOT NULL,
                 co2_factor REAL NOT NULL,
                 reference_price REAL NOT NULL
+            );
+            CREATE TABLE dim_energy_factor_version (
+                id INTEGER PRIMARY KEY,
+                plant_id TEXT NOT NULL,
+                energy_code TEXT NOT NULL,
+                effective_from TEXT NOT NULL,
+                effective_to TEXT,
+                std_coal_factor REAL NOT NULL,
+                co2_factor REAL NOT NULL,
+                reference_price REAL NOT NULL,
+                UNIQUE (plant_id, energy_code, effective_from)
             );
             CREATE TABLE dim_calendar (
                 calendar_date TEXT PRIMARY KEY,
@@ -298,8 +313,7 @@ class MultiPlantSQLiteWarehouse:
                 ("E06", "柴油", "kg", 1.4571, 3.0959, 7.85),
             ],
         )
-        # Create the exact 5 views defined in Migration 003.
-        for name, body in _extract_003_views().items():
+        for name, body in _extract_analytical_views().items():
             self.conn.execute(f"CREATE VIEW {name} AS {body}")
         self.conn.commit()
 
@@ -1081,11 +1095,65 @@ def _bind_sqlite_api(monkeypatch, wh: MultiPlantSQLiteWarehouse, repo: InMemoryI
 # ISO-01: Two Plants With Identical workshop_code='W01' & workshop_name='熔炼车间'
 # =============================================================================
 
+def _assert_dated_factors(cur):
+    """Use a known quantity to catch global factors, duplicate matches and price rewrites."""
+    cur.execute("""
+        UPDATE fact_energy_consumption SET consumption=1000, unit_price=0.75, cost=750
+        WHERE workshop_code='W01' AND record_date BETWEEN '2025-01-01' AND '2025-01-07'
+    """)
+    cur.execute("""
+        INSERT INTO dim_energy_factor_version
+            (plant_id, energy_code, effective_from, effective_to, std_coal_factor, co2_factor, reference_price)
+        VALUES
+            ('P02','E01','2025-01-02','2025-01-05',0.111,0.2174,1.15),
+            ('P02','E01','2025-01-03','2025-01-04',0.112,0.0000,0.00),
+            ('P02','E01','2025-01-07',NULL,        0.113,0.3100,0.76)
+    """)
+    cur.execute("""
+        SELECT plant_id, energy_code, record_date, std_coal_kgce, co2_kg, reference_price, unit_price, cost
+        FROM v_energy_enriched
+        WHERE workshop_code='W01' AND record_date BETWEEN '2025-01-01' AND '2025-01-07'
+          AND energy_code IN ('E01','E02')
+        ORDER BY plant_id, energy_code, record_date
+    """)
+    rows = cur.fetchall()
+    assert len(rows) == 2 * 2 * 7
+    default = (122.9, 570.3, 0.68)
+    first = (111, 217.4, 1.15)
+    overlap = (112, 0, 0)
+    electricity = [default, first, overlap, overlap, first, default, (113, 310, 0.76)]
+    for plant, code, day, *values in rows:
+        if code == "E02":
+            expected = (1330, 2162.2, 3.45)
+        elif plant == "P01":
+            expected = default
+        else:
+            expected = electricity[int(str(day)[-2:]) - 1]
+        assert tuple(map(float, values)) == pytest.approx((*expected, 0.75, 750)), (plant, code, day)
+
+
+def test_plant_energy_factors_use_one_active_version_per_reading():
+    # This scenario rewrites readings. Keep the shared cross-plant fixtures immutable.
+    dates = [date(2025, 1, day) for day in range(1, 8)]
+    with closing(MultiPlantSQLiteWarehouse()) as wh:
+        wh.seed_calendar(dates[0], dates[-1])
+        for plant_id in ("P01", "P02"):
+            wh.seed_plant(plant_id, plant_id, scale=1.0, dates=dates)
+        _assert_dated_factors(wh.conn.cursor())
+
+
+@pytest.mark.db
+def test_live_plant_energy_factors_use_one_active_version_per_reading(isolated_multi_plant_mysql):
+    conn, _, _ = isolated_multi_plant_mysql
+    with conn.cursor() as cur:
+        _assert_dated_factors(cur)
+
+
 def test_iso01_sql_views_baseline_cusum_and_all_29_queries_zero_cross_plant_leakage(two_plant_warehouses):
-    """P01 & P02 both have W01 ('熔炼车间'); every 003 view & Q01-Q29 must match single-plant truth."""
+    """P01 & P02 both have W01 ('熔炼车间'); every migrated view and Q01-Q29 must match single-plant truth."""
     wh_p01, wh_p02, wh_both = two_plant_warehouses
 
-    # 1) Directly verify Migration 003 SQL views (v_unit_energy_baseline & v_unit_energy_cusum)
+    # 1) Directly verify the current SQL views (v_unit_energy_baseline & v_unit_energy_cusum)
     #    never mix regression coefficients or CUSUM windows between P01 and P02!
     for view_name in ("v_energy_enriched", "v_daily_workshop", "v_monthly_workshop",
                       "v_unit_energy_baseline", "v_unit_energy_cusum"):
@@ -1726,7 +1794,7 @@ def _connect_mysql(db_params: dict[str, Any], database: str | None = None, dict_
 
 @pytest.fixture
 def isolated_multi_plant_mysql(db_params, monkeypatch):
-    """Bootstrap an isolated temporary MySQL DB (NEVER touches industrial_energy), apply 002+003, and seed P01+P02."""
+    """Bootstrap an isolated temporary MySQL DB (NEVER touches industrial_energy), apply migrations, and seed P01+P02."""
     db_name = f"energy_iso_test_{uuid.uuid4().hex[:8]}"
     admin_conn = _connect_mysql(db_params)
     try:

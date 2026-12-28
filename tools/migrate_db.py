@@ -220,6 +220,15 @@ def _needs_reconcile(cur, db: str, version: str) -> bool:
             _view_exists(cur, db, "v_current_meter_binding"),
         )
         return not all(checks)
+    if version == "004":
+        # Both --init and a repair of 003 can replace this view without removing it.
+        cur.execute(
+            "SELECT COUNT(*) FROM information_schema.VIEW_TABLE_USAGE "
+            "WHERE VIEW_SCHEMA = %s AND VIEW_NAME = 'v_energy_enriched' "
+            "AND TABLE_SCHEMA = %s AND TABLE_NAME = 'dim_energy_factor_version'",
+            (db, db),
+        )
+        return not cur.fetchone()[0]
     return False
 
 

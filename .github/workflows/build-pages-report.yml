@@ -152,13 +152,15 @@ jobs:
         # 若改动是有意改变口径, 本地跑 python tests/update_baseline.py 刷新基线,
         # 在提交信息里写明为什么变, 再 push。
 
-      - name: Verify MySQL incremental load and tombstone behavior
+      - name: Verify MySQL loads, migrations and plant isolation
         env:
           MYSQL_HOST: 127.0.0.1
           MYSQL_PORT: "3307"
           MYSQL_USER: root
           MYSQL_PWD: energy_root_pwd
-        run: python -m pytest tests/test_import_mysql.py -m db -q
+        run: >-
+          python -m pytest -q -m db tests/test_import_mysql.py
+          tests/test_db_migrations.py tests/test_multi_plant_isolation.py
 
       - name: Build and verify forecasting artifacts
         run: |

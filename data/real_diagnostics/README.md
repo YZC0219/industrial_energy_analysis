@@ -41,4 +41,14 @@ $snapshot = (Get-Item -Path "data/real_diagnostics/03_*.csv").FullName
 python -m pipelines.ingestion.factory_windows --real-root "$env:ENERGY_REAL_ROOT" --snapshot "$snapshot" --output "factory-coverage-check.csv"
 ```
 
+## 已有数据库如何升级 / Updating an existing warehouse
+
+使用 MySQL 时，先用 `python -m tools.migrate_db --check` 查看待应用的版本。已有 003 的库可用 `python -m tools.migrate_db --apply` 更新视图，再运行一次 `--check`。这一步保留事实表和导入水位。只看在线报告或使用本地演示时，无需升级数据库。
+
+For MySQL, inspect pending versions with `python -m tools.migrate_db --check`. On a version 003 warehouse, run `python -m tools.migrate_db --apply` and check again. This updates the view and preserves facts and import watermarks. The hosted reports and local demo need no database upgrade.
+
+[迁移 004](../../infrastructure/mysql/migrations/004_plant_energy_factors.sql) 按工厂、能源和日期选择折标煤系数、排放因子和参考价。以爱尔兰样本的 1,000 kWh 为例，按样本代理因子 0.2174 kgCO₂/kWh 计算，结果是 217.4 kgCO₂。韩国在线报告展示数据集报告值，数据库按年度因子估算，两者口径不同。
+
+[Migration 004](../../infrastructure/mysql/migrations/004_plant_energy_factors.sql) selects the energy conversion factor, emissions factor and reference price by plant, energy type and date. For the Irish sample, 1,000 kWh at its proxy factor of 0.2174 kgCO₂/kWh yields 217.4 kgCO₂. The Korean web report uses dataset-reported emissions, while the warehouse estimates emissions using an annual factor.
+
 [预测回测与归因 / Backtests and attribution](../../docs/opsd-models.md) · [日表边界测试 / Boundary tests](../../tests/test_industrial_meter_days.py) · [报告口径测试 / Report checks](../../tests/test_plant_integration.py)

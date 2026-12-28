@@ -276,15 +276,18 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 ### 4.2 迁移脚本清单
 
-1. `sql/migrations/001_soft_delete_view.sql`：保留历史脚本，检测已有 `is_deleted` 列时自动登记基线。
-2. `sql/migrations/002_asset_hierarchy_and_meters.sql`：
+1. `infrastructure/mysql/migrations/001_soft_delete_view.sql`：保留历史脚本，检测已有 `is_deleted` 列时自动登记基线。
+2. `infrastructure/mysql/migrations/002_asset_hierarchy_and_meters.sql`：
    - 创建 `schema_migrations`、`dim_group`、`dim_plant`、`dim_line`、`dim_equipment`、`rel_equipment_assignment`、`dim_meter`、`rel_meter_asset`、`dim_energy_factor_version`、`fact_meter_reading_daily`；
    - 幂等写入稳定种子：`G01`（默认集团）、`P01`（默认工厂），以及来自 `DEVICE_FLEET` 的 19 台设备档案与生效归属记录（`effective_from = '2024-01-01'`、`effective_to = NULL`、`is_active = 1`）。
-3. `sql/migrations/003_multi_plant_facts_and_views.sql`：
+3. `infrastructure/mysql/migrations/003_multi_plant_facts_and_views.sql`：
    - 为 `dim_workshop`、`fact_energy_consumption`、`fact_production` 增加 `plant_id VARCHAR(16) NOT NULL DEFAULT 'P01'` 与 `workshop_id VARCHAR(32)`；
    - 回填 `workshop_id = CONCAT(plant_id, '-', workshop_code)`，校验零空值、零重复；
    - 升级唯一键与主键：`dim_workshop` 建立 `UNIQUE (plant_id, workshop_code)` + `UNIQUE (workshop_id)`；`fact_energy_consumption` 唯一键升级为 `(plant_id, record_date, workshop_code, energy_code)`；`fact_production` 主键升级为 `(plant_id, record_date, workshop_code)`；
    - 重建 5 个分析视图与 2 个当前归属便捷视图。
+4. [004_plant_energy_factors.sql](../infrastructure/mysql/migrations/004_plant_energy_factors.sql) 更新 `v_energy_enriched`。按工厂、能源和记录日期选择有效版本，用于折标煤、碳排放和参考价。起止日均计入，结束日期为空表示长期有效。多条版本同时有效时，取生效日期最近的一条。若没有匹配版本，沿用能源品种默认值。实际单价与费用取自原始台账。
+
+   Migration 004 selects the latest active factor version for each plant, energy code and reading date. Both date boundaries are inclusive. An open end stays valid until superseded. The view falls back to energy-type defaults when no version applies. Recorded unit prices and costs stay unchanged.
 
 ### 4.3 兼容性与双路径校验
 

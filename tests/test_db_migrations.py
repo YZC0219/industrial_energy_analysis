@@ -51,11 +51,12 @@ def test_migration_files_exist_and_parse_cleanly():
     migrations = discover_migrations(MIGRATIONS_DIR)
     versions = [m.version for m in migrations]
     names = [m.name for m in migrations]
-    assert versions[:3] == ["001", "002", "003"]
-    assert names[:3] == [
+    assert versions[:4] == ["001", "002", "003", "004"]
+    assert names[:4] == [
         "001_soft_delete_view",
         "002_asset_hierarchy_and_meters",
         "003_multi_plant_facts_and_views",
+        "004_plant_energy_factors",
     ]
     for mig in migrations:
         stmts = split_sql(mig.path.read_text(encoding="utf-8"))
@@ -83,8 +84,9 @@ def test_migrations_avoid_invalid_mysql80_alter_if_not_exists_syntax():
         r"DROP\s+FOREIGN\s+KEY\s+IF\s+EXISTS",
         r"DROP\s+(?:INDEX|KEY)\s+IF\s+EXISTS",
     )
-    for fname in ("002_asset_hierarchy_and_meters.sql", "003_multi_plant_facts_and_views.sql"):
-        text = (MIGRATIONS_DIR / fname).read_text(encoding="utf-8")
+    for migration in discover_migrations(MIGRATIONS_DIR):
+        fname = migration.path.name
+        text = migration.path.read_text(encoding="utf-8")
         sql_only = "\n".join(split_sql(text))
         for pattern in forbidden:
             assert not re.search(pattern, sql_only, re.IGNORECASE), (
@@ -385,12 +387,14 @@ def test_fresh_init_and_migrations_create_all_tables_views_and_seeds(isolated_ph
     assert before["up_to_date"] is False
 
     applied = apply_migrations(conn, db)
-    assert applied == ["002_asset_hierarchy_and_meters", "003_multi_plant_facts_and_views"]
+    assert applied == [
+        "002_asset_hierarchy_and_meters", "003_multi_plant_facts_and_views", "004_plant_energy_factors"
+    ]
 
     after = check_migrations(conn, db)
     assert after["schema_migrations_exists"] is True
     assert after["up_to_date"] is True
-    assert [m["version"] for m in after["applied"]] == ["001", "002", "003"]
+    assert [m["version"] for m in after["applied"]] == ["001", "002", "003", "004"]
     assert after["pending"] == []
     assert after["mismatches"] == []
 
@@ -444,7 +448,9 @@ def test_legacy_phase1_upgrade_preserves_rows_and_allows_multi_plant_duplicate_w
 
     # Upgrade legacy DB in-place
     applied = apply_migrations(conn, db)
-    assert applied == ["002_asset_hierarchy_and_meters", "003_multi_plant_facts_and_views"]
+    assert applied == [
+        "002_asset_hierarchy_and_meters", "003_multi_plant_facts_and_views", "004_plant_energy_factors"
+    ]
     assert apply_migrations(conn, db) == []
 
     # Verify every legacy row & watermark preserved with backfilled plant_id / workshop_id
@@ -583,6 +589,31 @@ def test_baseline_and_cusum_views_partition_independently_by_plant_and_workshop(
 
 
 @pytest.mark.db
+def test_upgrade_003_in_place_and_repair_replaced_factor_view(isolated_phase1_db, tmp_path):
+    conn, db = isolated_phase1_db
+    for migration in discover_migrations(MIGRATIONS_DIR):
+        if int(migration.version) <= 3:
+            (tmp_path / migration.path.name).write_bytes(migration.path.read_bytes())
+    apply_migrations(conn, db, migrations_dir=tmp_path)
+    assert [m["version"] for m in check_migrations(conn, db)["pending"]] == ["004"]
+    assert apply_migrations(conn, db) == ["004_plant_energy_factors"]
+    assert apply_migrations(conn, db) == []
+
+    # An older schema repair can replace the view while keeping the migration ledger.
+    legacy = (tmp_path / "003_multi_plant_facts_and_views.sql").read_text(encoding="utf-8")
+    with conn.cursor() as cur:
+        original_view = next(
+            stmt for stmt in split_sql(legacy)
+            if stmt.startswith("CREATE OR REPLACE VIEW v_energy_enriched ")
+        )
+        cur.execute(original_view)
+    pending = check_migrations(conn, db)["pending"]
+    assert [(r["version"], r["reason"]) for r in pending] == [("004", "schema_reconcile_required")]
+    assert apply_migrations(conn, db) == ["004_plant_energy_factors"]
+    assert check_migrations(conn, db)["up_to_date"]
+
+
+@pytest.mark.db
 def test_reinit_after_migrations_succeeds_and_reconciles_cleanly(isolated_phase1_db):
     conn, db = isolated_phase1_db
     apply_migrations(conn, db)
@@ -599,6 +630,7 @@ def test_reinit_after_migrations_succeeds_and_reconciles_cleanly(isolated_phase1
     # apply_migrations restores 003 cleanly without dropping schema_migrations
     reapplied = apply_migrations(conn, db)
     assert "003_multi_plant_facts_and_views" in reapplied
+    assert "004_plant_energy_factors" in reapplied
     assert check_migrations(conn, db)["up_to_date"] is True
     assert apply_migrations(conn, db) == []
 
