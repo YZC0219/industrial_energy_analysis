@@ -16,7 +16,7 @@ from domain.assets.models import DEFAULT_PLANT_ID
 from domain.energy.decision_analysis import EvidenceGap
 from domain.energy.remediation import Conflict
 from intelligence.optimization.decision_plan import template
-from intelligence.optimization.grid_shift import WINDOWS, Limits
+from intelligence.optimization.grid_shift import WINDOWS
 
 
 class DecisionRoute(APIRoute):
@@ -101,7 +101,7 @@ class Event(Input):
 
 
 def _decision_reader(principal: Principal = Depends(get_current_principal)) -> Principal:
-    # The existing ledger belongs to P01. Public meters have no remediation ledger.
+    # The incident ledger belongs to P01. Meter ledgers have their own plant scope.
     authorize_plant(principal, DEFAULT_PLANT_ID)
     return principal
 
@@ -196,12 +196,8 @@ def public_electricity(site: Site,
 @router.post("/opsd/{site}/plan", tags=["OPSD"])
 def electricity_plan(site: Site, body: ShiftScenario, principal: Principal = Depends(get_current_principal)):
     """Simulate a UTC day using a frozen forecast and 24 CNY/kWh prices. No writes."""
-    from apps.opsd_plans import plan
-    from domain.energy.load_profile import PlanGap
+    from apps.opsd_tasks import proposal
 
     authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
-    options = body.model_dump(exclude={"date_utc", "mode", "prices_yuan_per_kwh"})
-    try:
-        return plan(site, body.date_utc.isoformat(), body.mode, Limits(**options), body.prices_yuan_per_kwh)
-    except PlanGap as exc:
-        raise HTTPException(409, str(exc)) from exc
+    result = proposal(site, body.model_dump(mode="json"))
+    return {**result, "can_write": principal.can_write}

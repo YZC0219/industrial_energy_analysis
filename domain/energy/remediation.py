@@ -13,7 +13,7 @@ class Conflict(ValueError):
 
 TRANSITIONS = {
     "assigned": {"start": "in_progress", "cancel": "cancelled"},
-    "in_progress": {"implement": "implemented", "cancel": "cancelled"},
+    "in_progress": {"log": "in_progress", "implement": "implemented", "cancel": "cancelled"},
     "implemented": {"review": "reviewed", "cancel": "cancelled"},
 }
 

@@ -2,7 +2,7 @@
 import {t} from './locale.js';
 import {renderPlan} from './shift_view.js';
 
-const live = !document.body.hasAttribute('data-static') || document.body.hasAttribute('data-live-plans');
+export const live = !document.body.hasAttribute('data-static') || document.body.hasAttribute('data-live-plans');
 const presets = {
   5: {flex_pct:5}, 10: {flex_pct:10}, 20: {flex_pct:20},
   reserve: {flex_pct:10, reserve:true},
@@ -59,7 +59,7 @@ async function readPlan(context, key, limits, signal) {
   if (plan.error) throw new Error(plan.error);
   return {...batch.base, ...plan, limits:archive.presets[key], site, date_utc:date, mode, model,
     forecast_as_of:day.forecast_as_of, forecast_kwh:day.forecast_kwh, hourly_kwh:batch.hourly_kwh,
-    price_source:archive.price_source, prices_yuan_per_kwh:row.prices_yuan_per_kwh};
+    price_source:archive.price_source, prices_yuan_per_kwh:row.prices_yuan_per_kwh, replay:row.replay};
 }
 
 function editor() {
@@ -80,7 +80,7 @@ function editor() {
       <textarea name="rates" rows="2" maxlength="600" spellcheck="false" placeholder="${t('留空使用参考价，或从表格粘贴 24 个价格','Leave blank for reference rates or paste 24 prices')}"></textarea>
     </label>
     <div class="spread">
-      <p>${t('按 UTC 0–23 时排列，用空格、逗号或换行分隔。只用于本次试算。','In UTC order, 00–23. Use spaces, commas or new lines. Used for this estimate only.')}</p>
+      <p>${t('按 UTC 0–23 时排列，用空格、逗号或换行分隔。分派后电价随方案保存。','In UTC order, 00–23. Use spaces, commas or new lines. Assigning a task saves the rates with the plan.')}</p>
       <button class="primary" type="submit">${t('计算方案','Calculate')}</button>
     </div>
   </form>`;
@@ -100,7 +100,7 @@ function readForm(form) {
   return limits;
 }
 
-export function shiftPlanner(panel, selectDate, syncSelection) {
+export function shiftPlanner(panel, selectDate, syncSelection, assign) {
   panel.innerHTML = `
     <div class="shift-picker" role="group" aria-label="${t('可调负荷假设','Flexibility assumptions')}">
       <b>${t('可调比例','Flexibility')}</b>
@@ -153,6 +153,16 @@ export function shiftPlanner(panel, selectDate, syncSelection) {
         throw new Error('unavailable');
       status.replaceChildren();
       dispose = renderPlan(output, result);
+      if (live && result.can_write && result.plan_token) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'primary';
+        button.id = 'opAssign';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.textContent = t('分派整改任务','Assign task');
+        button.onclick = () => assign(result);
+        output.querySelector('.shift-tools').append(button);
+      }
     } catch (err) {
       if (signal.aborted) return;
       output.replaceChildren();

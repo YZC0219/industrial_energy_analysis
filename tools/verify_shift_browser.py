@@ -155,7 +155,9 @@ def exercise(page, url, folder):
     requests.clear()
     page.goto(f"{url}/published/opsd/?view=shift&site={SITE}&date={DAY}&lang=en")
     expect(selector).to_have_text("¥5.83")
-    assert not page.locator("#shiftForm").count() and "shifting" in page.inner_text("#viewShift")
+    assert not page.locator("#shiftForm,#opTasks,#opAssign,#opDesk").count() and "shifting" in page.inner_text("#viewShift")
+    assert "486.16" in page.inner_text("#shiftReplay summary")
+    assert not any("opsd_tasks" in path for _, path in requests)
     assert [path.split("/")[-1] for _, path in requests if path.endswith(".plans.json")] == ["industrial3.2016-11.plans.json"]
     page.fill("#date", "2016-12-01")
     expect(selector).to_be_visible()

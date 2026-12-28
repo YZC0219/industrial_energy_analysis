@@ -1,0 +1,100 @@
+/* Local meter ledger. Reuse the plot palette, with the meter and close control always in view. */
+.meter-views {flex-wrap:wrap;row-gap:2px}
+.meter-views #opTasks {margin-left:auto;color:var(--primary);padding-inline:12px;border:1px solid var(--rule);border-radius:7px}
+.shift-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#opAssign {font-size:14px}
+:root[data-theme=dark] #opDesk {--compare:#c4b4ff}
+#opDesk {--compare:#6956a6;--g:clamp(16px,3vw,27px);width:min(738px,96vw);padding:0;overflow:hidden;
+  max-height:min(92dvh,960px);box-shadow:0 19px 56px #071b1729;overflow-wrap:anywhere}
+#opDesk[open] {display:flex;flex-direction:column}
+#opDesk [hidden] {display:none}
+.op-top {display:flex;flex:none;gap:16px;padding:17px var(--g);border-bottom:1px solid var(--rule);align-items:center}
+#opMeter {font-size:12px;color:var(--sub);letter-spacing:.02em}
+#opTitle {outline:none;font-size:20px}
+#opClose {font-size:24px;line-height:1;width:42px;height:42px;margin-left:auto;flex:none}
+#opBack {font-size:13px;color:var(--primary);padding:8px 5px;white-space:nowrap}
+#opError {padding:12px var(--g);color:var(--red);background:var(--peach);font-weight:600}
+#opBody {padding:20px var(--g) 24px;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable}
+#opBody[aria-busy=true] {opacity:.65;cursor:progress}
+#opDesk :is(input,select,textarea) {min-height:42px;max-width:100%}
+#opDesk textarea {min-height:72px}
+#opDesk label {min-width:0;display:block;font-size:14px}
+#opDesk :is(form,fieldset) {display:grid;gap:14px;min-width:0;padding:0;margin:0;border:0;grid-template-columns:minmax(0,1fr)}
+#opDesk fieldset.op-data {gap:8px;margin-top:12px;border:1px solid var(--rule);padding:12px 15px;border-radius:8px}
+.op-data legend {font-weight:650;padding-inline:6px}
+.op-data a {text-decoration:underline;text-underline-offset:3px;justify-self:start}
+.op-data p,#opDesk details p,.op-hint,.op-empty p {font-size:13px;color:var(--sub);line-height:1.7}
+.op-hint {margin:7px 0 10px}
+#opDesk .op-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.op-intro,.op-submit,.op-plan,.op-controls {display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.op-intro {font-size:13px;color:var(--sub)}
+.op-intro :is(strong,b) {color:var(--ink)}
+.op-intro strong {font-size:16px;margin-right:auto}
+.op-intro time {margin-left:auto;font-size:12px}
+.op-submit {justify-content:flex-end}
+.op-controls {margin:12px 0 18px}
+.op-cancel {color:var(--red);margin-left:auto}
+.op-plan {background:var(--tint);padding:13px 16px;margin-bottom:16px;justify-content:space-between;border-radius:8px}
+.op-plan span {white-space:nowrap}
+#opDesk .op-warning {color:var(--warn);font-size:13px;margin:0 0 12px}
+.op-plan strong {color:var(--primary);font-size:17px}
+.op-action {margin-top:9px;font-size:17px;white-space:pre-wrap}
+.op-state {color:var(--primary);background:var(--tint);border-radius:5px;font-weight:650;padding:3px 8px}
+.op-state[data-state="implemented"] {color:var(--warn);background:var(--peach)}
+.op-state[data-state="cancelled"] {background:var(--paper);color:var(--sub)}
+.op-benefits,.op-deltas {margin:17px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 0;
+  padding:16px 0;border-block:1px solid var(--rule);color:var(--sub);font-size:13px}
+.op-benefits>div,.op-deltas>div {padding-left:16px;border-left:1px solid var(--rule)}
+.op-benefits>div:first-child,.op-deltas>div:first-child {padding-left:0;border:0}
+.op-benefits strong,.op-deltas strong {display:block;color:var(--ink);font-size:clamp(19px,3.5vw,24px);letter-spacing:-.015em}
+#opActual {color:var(--primary)}
+#opActual.op-loss {color:var(--warn)}
+.op-deltas {grid-template-columns:1.35fr 1fr 1fr 1fr;border:0;margin:8px 0;padding:8px 0}
+.op-deltas strong {font-size:15px}
+#opDesk .op-review {margin:12px 0}
+#opDesk .op-review .point-note {color:var(--ink);white-space:pre-wrap}
+#opDesk table {font-size:13px}
+#opDesk :is(td,th) {padding:9px 10px}
+#opDesk .op-totals tbody th {background:transparent;color:var(--ink);font-weight:400;white-space:normal}
+#opDesk tr:last-child th[scope="row"] {border-bottom:none}
+#opDesk details {padding:10px 0;border-top:1px solid var(--rule);margin:4px 0}
+#opDesk summary {padding:5px 0}
+#opDesk .op-filter {display:flex;align-items:center;gap:12px;margin:12px 0}
+#opDesk .op-filter select {width:auto;margin:0}
+.op-list button {flex-direction:column;width:100%;text-align:left;align-items:flex-start;
+  font-size:13px;color:var(--sub);gap:5px;font-weight:400;border-top:1px solid var(--rule);padding:16px 10px}
+.op-list b {font-size:16px;color:var(--ink)}
+.op-list button>* {max-width:100%}
+.op-empty {margin:25px 0;padding:20px;background:var(--paper);border-radius:8px}
+.op-empty p {margin-top:5px}
+#opLog ol {margin:9px 0 0 6px;list-style:none;border-left:1px solid var(--rule);padding:0 0 0 19px}
+#opLog li {position:relative;padding-bottom:16px}
+#opLog li:last-child {padding-bottom:0}
+#opLog li::before {content:"";width:9px;height:9px;position:absolute;top:6px;left:-24px;background:var(--accent);
+  border-radius:50%;box-shadow:0 0 0 4px var(--surface)}
+#opLog li p {white-space:pre-wrap}
+@media(max-width:650px) {
+  .meter-views {column-gap:13px}
+  .meter-views #opTasks {padding-inline:9px}
+  #opDesk {width:100%;max-width:100%;max-height:96dvh;border-radius:12px}
+  #opDesk .op-pair {grid-template-columns:minmax(0,1fr);gap:10px}
+  .op-top {padding:11px var(--g);gap:9px}
+  #opTitle {font-size:17px}
+  #opMeter {font-size:11px}
+  #opBody {padding-top:14px;scrollbar-gutter:auto}
+  #opDesk :is(input,select,textarea) {font-size:16px}
+  #opDesk .op-data input[type=file] {font-size:13px}
+  .op-deltas {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .op-deltas>div:nth-child(odd) {border:none;padding:0 8px 0 0}
+  .op-benefits>div:nth-child(2),.op-deltas>div:nth-child(even) {padding-left:9px}
+  .op-intro time,.op-cancel {margin-left:0}
+  .op-submit button {width:100%}
+  #opDesk :is(.primary,.secondary) {white-space:normal;padding:9px 12px}
+  #opAssign {padding:7px 10px;min-height:39px;font-size:13px}
+  #opDesk table,#opDesk th {font-size:12px}
+  #opDesk .op-totals th:first-child {min-width:5.8em}
+  #opDesk :is(td,th) {padding:8px 6px}
+}
+@media(prefers-reduced-motion:reduce) {
+  #opDesk button {transition:none;transform:none}
+}

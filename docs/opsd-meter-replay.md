@@ -38,7 +38,7 @@ python -m pip install -e ".[extensions]"
 python -m apps.platform --demo
 ```
 
-在[本地工作台](http://127.0.0.1:8020/decisions)顶部切换到[真实工厂](http://127.0.0.1:8020/decisions?source=opsd&mode=baseline&site=industrial1&date=2016-07-21)，切回模拟工厂可以试做移峰排程和整改复核。公开电表只读，不会写入工单。公开网页保留购电分析和模拟报告，工单只在本地运行。
+在[本地工作台](http://127.0.0.1:8020/decisions)顶部切换到[真实工厂](http://127.0.0.1:8020/decisions?source=opsd&mode=baseline&site=industrial1&date=2016-07-21)，进入「移峰节电」就能[分派任务和复核效果](opsd-actions.md)。公开电表始终只读，台账保存在本地服务。
 
 - `GET /api/v2/decisions/opsd/{site}` 支持 [industrial1](http://127.0.0.1:8020/api/v2/decisions/opsd/industrial1)、[industrial2](http://127.0.0.1:8020/api/v2/decisions/opsd/industrial2)、[industrial3](http://127.0.0.1:8020/api/v2/decisions/opsd/industrial3)。`summary` 是全时段误差和筛查统计，`days` 里有每天的读数、预测、阈值、质量标记和小时对比。
 - 页面「导出逐日数据」下载当前工厂的完整逐日记录。命令行回测可一次生成三家工厂的 `daily.csv`、按绝对偏差降序的 `alerts.csv` 和 `summary.csv`。每次运行选新目录。
@@ -59,7 +59,7 @@ python -m tools.verify_opsd_browser
 
 Select *Baseline* to reproduce these results. The default [weekly model selection and meter evidence](opsd-models.md#english) has its own forecast errors and flags.
 
-[Open Site 1 on July 21, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&mode=baseline&site=industrial1&date=2016-07-21) or use the [local English view](http://127.0.0.1:8020/decisions?source=opsd&lang=en&mode=baseline&site=industrial1&date=2016-07-21) after running the setup commands above. The local app also lets you switch to the simulated factory for scheduling and task reviews. Public meters are read-only.
+[Open Site 1 on July 21, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&mode=baseline&site=industrial1&date=2016-07-21) or use the [local English view](http://127.0.0.1:8020/decisions?source=opsd&lang=en&mode=baseline&site=industrial1&date=2016-07-21) after running the setup commands above. The local app supports [assignment and outcome reviews](opsd-actions.md#english) on meter plans. Public readings remain read-only. Task history stays on the local server.
 
 The daily chart compares **2,125.844 kWh** of grid imports with a **359.000 kWh** forecast. Open *Forecast inputs* to see that two of the four Thursdays included estimates. The hourly chart compares actual imports with the previous Thursday, when the site imported **1,768.437 kWh**. The largest increase was **56.555 kWh from 18:00 to 19:00 UTC**. This is a week-over-week change. The forecast is daily.
 

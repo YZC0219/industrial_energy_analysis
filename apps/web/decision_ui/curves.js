@@ -122,3 +122,13 @@ export function hourlyCurve(box, day, weekAgo) {
       (day.estimated[i] ? `　${day.estimated[i]} ${t('个分钟区间涉及插补','estimated intervals')}` : ''),
     null, day.estimated, day.attribution?.window);
 }
+
+// Highlight the largest change by default, but preserve a selected hour after a resize.
+export function comparisonCurve(box, before, after) {
+  const changes = after.map((value,h)=>Math.abs(value-before[h]));
+  const focus = box.hasAttribute('aria-valuenow') ? Number(box.getAttribute('aria-valuenow')) :
+    changes.indexOf(Math.max(...changes));
+  draw(box, after, before, after.map((_,h)=>hour(h)), focus,
+    h=>`${hour(h)} UTC　${t('前','Before')} ${fmt(before[h])} → ${t('后','After')} ${fmt(after[h])} kWh`,
+    null, []);
+}

@@ -109,6 +109,19 @@ function comparison(p) {
     `${label} at 10% would save ¥${num(amount)}${checked}.`)}</p>`;
 }
 
+function replay(p) {
+  const r = p.replay;
+  const heading = t('上周同日对比','Same weekday last week');
+  if (!r) return `<p class="shift-alternative" id="shiftReplay">${heading} · ${t('有缺失或插补，暂不比较。','Missing or estimated readings. Comparison unavailable.')}</p>`;
+  const energy = r.difference_kwh === 0 ? t('电量差','Energy difference') : r.difference_kwh < 0 ? t('多购','More energy') : t('少购','Less energy');
+  const cost = r.difference_yuan === 0 ? t('电费差','Bill difference') : r.difference_yuan < 0 ? t('多付','Higher cost') : t('少付','Lower cost');
+  return `<details id="shiftReplay">
+    <summary>${heading} · ${energy} ${num(Math.abs(r.difference_kwh),3)} kWh · ${cost} ¥${num(Math.abs(r.difference_yuan))}</summary>
+    <p>${esc(r.prior)} · ${num(r.before_kwh,3)} kWh → ${esc(p.date_utc)} · ${num(r.after_kwh,3)} kWh</p>
+    <p>${t('两天都按方案的 24 个电价计算。公开读数缺少执行记录，这个差额不计入实际收益。','Both bills use the same 24 scenario rates. The public readings have no execution log, so this difference earns no savings credit.')}</p>
+  </details>`;
+}
+
 function details(p) {
   const prices = p.prices_yuan_per_kwh;
   const transfers = p.moves.map(([a,b,v])=>[windowLabel(a),windowLabel(b),num(v,6),rate(prices[a]),rate(prices[b])]);
@@ -128,6 +141,7 @@ function details(p) {
       ${reason}
     </details>
     ${comparison(p)}
+    ${replay(p)}
     ${transfers.length?`<details><summary>${t('逐笔移峰','Transfers')} · ${transfers.length}</summary>
       ${table([t('移出时段','From')+' UTC', t('移入时段','To')+' UTC','kWh',t('移出价','From')+' /kWh',t('移入价','To')+' /kWh'],transfers,'shiftMoves')}</details>`:''}
     <details><summary>${t('24 小时用电计划与复核','24-hour schedule and checks')}</summary>
@@ -169,7 +183,7 @@ export function renderPlan(container, p) {
     </div>
     <div class="shift-body">
       <div class="spread"><h2>${t('逐时购电与电价','Hourly imports and prices')}</h2>
-        <button type="button" class="secondary" id="shiftExport">${t('导出方案 ↓','Export CSV ↓')}</button></div>
+        <div class="shift-tools"><button type="button" class="secondary" id="shiftExport">${t('导出方案 ↓','Export CSV ↓')}</button></div></div>
       <p class="shift-action">${action} ${t('全天','Day')} ${num(p.forecast_kwh,3)} → ${num(p.adjusted_total_kwh,3)} kWh</p>
       <div class="plot-key"><span class="ref">${t('预测','Forecast')}</span><span class="actual">${t('调整后','Planned')}</span>
         <span class="shift-price">${t('电价','Price')}</span><span>${t('竖虚线为分段边界','Vertical lines separate windows')}</span></div>

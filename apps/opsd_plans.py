@@ -7,6 +7,7 @@ import hashlib
 import json
 
 from apps import opsd
+from domain.energy.grid_review import replay_pair, replay_summary
 from domain.energy.load_profile import KWH_SCALE, PlanGap, matching_hours, profile
 from domain.energy.opsd_tariff import PRICE_COLUMN, read_tariffs
 from intelligence.optimization.grid_shift import Limits, replay_check, schedule
@@ -85,7 +86,13 @@ def plan(site: str, date_utc: str, mode: str, limits: Limits,
     }
 
 
-def _preset_day(history, row, prices):
+def comparison_days(plan: dict):
+    site = plan["site"]
+    history = _history(opsd.site_json(site))
+    return replay_pair(history, site, plan["date_utc"], plan["prices_yuan_per_kwh"])
+
+
+def _preset_day(history, site, row, prices):
     result = {"prices_yuan_per_kwh": prices}
     try:
         past = _prior(history, row)
@@ -112,6 +119,7 @@ def _preset_day(history, row, prices):
             result[mode] = {"hourly_kwh": [v / KWH_SCALE for v in forecast], "base": common, "cases": cases}
     except PlanGap as exc:
         return {"error": str(exc)}
+    result["replay"] = replay_summary(replay_pair(history, site, row["date_utc"], prices))
     return result
 
 
@@ -123,7 +131,7 @@ def _presets(site: str, raw: bytes, tariff: bytes) -> dict[str, bytes]:
     history = _history(raw)
     months = {}
     for day, row in history.items():
-        months.setdefault(day[:7], {})[day] = _preset_day(history, row, rates.get(day))
+        months.setdefault(day[:7], {})[day] = _preset_day(history, site, row, rates.get(day))
     meta = {"site": site, "price_source": PRICE_COLUMN,
             "presets": {key: asdict(lim) for key, lim in PRESETS.items()}}
     return {

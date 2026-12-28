@@ -7,7 +7,7 @@
   <a href="README.md"><strong>中文版</strong></a>
 </p>
 
-**EnergyTrace** is an industrial energy decision support platform. When a plant buys less power than expected, which hours changed? Did equipment draw less power, or did solar generation increase? Compare the forecast with grid imports and individual meters. Try moving demand between hours on a real meter. Use the simulated plant to assign a task and review the outcome.
+**EnergyTrace** is an industrial energy decision support platform. When a plant buys less power than expected, which hours changed? Did equipment draw less power, or did solar generation increase? Compare the forecast with grid imports and individual meters. Try moving demand between hours on a real meter. In the local app, assign a plan, record the work and compare readings before and after the change.
 
 ## Explore a dataset
 
@@ -26,6 +26,12 @@ Switch datasets at the top right of any report. These reports are in Chinese. Co
 [Try Site 3 on November 29, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-11-29&mode=auto&view=shift). The weekly model forecast 1,997.722 kWh. Allowing 10% flexibility within each six-hour window moves **75.377 kWh** and cuts the estimated bill from **CNY 2,228.03 to CNY 2,222.20**. The CNY 5.83 difference comes from timing. Daily energy stays constant.
 
 Checking the plan against that day's readings flags 21 hours. The [buffered plan](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-11-29&mode=auto&view=shift&scenario=reserve) would save CNY 3.28 with 11 hours to review. This historical scenario pairs German meter data with Austrian day-ahead reference prices. The local app accepts your own 24 rates and a load that can be switched off. [Method and replay results](docs/opsd-shift.md#english)
+
+## Did Site 3 actually save CNY 5.83?
+
+On November 29, Site 3 bought **424 kWh more** than on the previous Tuesday. At the same hourly rates, that would cost **CNY 486.16 more**. The archive has no record of anyone implementing the plan. The comparison stays in the historical view and actual savings remain blank.
+
+The local app lets you [assign a shift plan, log work and review the outcome](docs/opsd-actions.md#english). With field records, lock the baseline readings, enter the implementation date and work order, then supply the later readings. Once a reviewer confirms comparable production and shifts, the workbench reports savings at constant rates and shows the tariff effect separately.
 
 ## Imports fell 1,514.810 kWh short of the forecast. Where would you look first?
 
@@ -109,6 +115,7 @@ The [application](apps/) runs as one Python process. [Pipelines](pipelines/) pre
 | From a raw reading to a reported figure | [Clean](pipelines/cleaning/clean_data.py) → [Load](pipelines/warehouse/import_mysql.py) → [Run SQL](infrastructure/mysql) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
 | From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/web/decision_ui/electricity.js) |
+| Projected and observed savings | [Meter tasks](apps/opsd_tasks.py) → [Same-rate review](domain/energy/grid_review.py) → [Ledger](apps/decision_store.py) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
 The original `python src/make_report.py` and `src.api:app` entry points still work. Add functionality under [apps/report](apps/report/) or [API routes](apps/api/routers/).

@@ -2,21 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 
+from domain.energy.grid_cost import PRICE_SCALE, cost_cents as _cost_cents, scaled as _scaled
 from domain.energy.load_profile import KWH_SCALE, PlanGap, micro_kwh
 
-PRICE_SCALE = 10_000
+
 WINDOWS = (3, 6, 8, 12, 24)
-
-
-def _scaled(value: float, scale: int, maximum: int) -> int:
-    if type(value) not in (int, float) or not 0 <= value <= maximum:
-        raise ValueError("Value out of range")
-    units = Decimal(str(value)) * scale
-    if units != int(units):
-        raise ValueError("Excess decimal places")
-    return int(units)
 
 
 @dataclass(frozen=True)
@@ -38,12 +29,6 @@ class Limits:
         if self.limit_kw is not None and not _scaled(self.limit_kw, KWH_SCALE, 10**9):
             raise ValueError("Expected a positive site limit")
         _scaled(self.idle_kw, KWH_SCALE, 10**9)
-
-
-def _cost_cents(load: list[int], rates: list[int]) -> int:
-    units = sum(k * p for k, p in zip(load, rates, strict=True))
-    divisor = KWH_SCALE * PRICE_SCALE // 100
-    return (units + divisor // 2) // divisor
 
 
 def _allocate(hours, rates, base, result, upper) -> None:

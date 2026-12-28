@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from apps.api.routers.decisions import router
+from apps.api.routers.opsd_tasks import router as meter_tasks
 from apps.decisions import is_demo
 from apps.api.app import app as legacy, entry_page as application_entry_page
 
@@ -21,6 +22,7 @@ app = FastAPI(
     redoc_url=None, swagger_ui_oauth2_redirect_url=None,
 )
 app.include_router(router)
+app.include_router(meter_tasks)
 
 
 @app.get("/applications", include_in_schema=False)
@@ -57,6 +59,8 @@ def asset(asset: str):
              "boot.js": "text/javascript", "locale.js": "text/javascript", "electricity.js": "text/javascript",
              "shift.js": "text/javascript", "shift_view.js": "text/javascript", "shift.css": "text/css",
              "model_review.js": "text/javascript",
+             "opsd_tasks.js": "text/javascript", "task_view.js": "text/javascript",
+             "opsd_tasks.css": "text/css",
              "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:
         return JSONResponse({"detail": "资源不存在"}, 404)

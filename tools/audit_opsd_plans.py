@@ -49,6 +49,24 @@ def verify_case(p, hourly, rates, limits):
         raise ValueError("Bill does not reconcile")
 
 
+def verify_replay(before, after, rates, published):
+    """Independently price the two observed days, never the two forecast curves."""
+    if not after["hours"] or any(after["estimated"]):
+        if published is not None:
+            raise ValueError("Invalid replay evidence")
+        return
+
+    def bill(row):
+        cost = sum(dec(v) * dec(p) for v, p in zip(row["hours"], rates, strict=True))
+        return cost.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    a, b = (sum(map(dec, row["hours"])) for row in (before, after))
+    expected = {"prior": before["date_utc"], "before_kwh": float(a), "after_kwh": float(b),
+                "difference_kwh": float(a - b), "difference_yuan": float(bill(before) - bill(after))}
+    if expected != published:
+        raise ValueError("Replay comparison does not match measured loads and rates")
+
+
 def audit(meters, plans):
     if meters["site"] != plans["site"] or {r["date_utc"] for r in meters["days"]} != plans["days"].keys():
         raise ValueError("Site or calendar mismatch")
@@ -69,6 +87,7 @@ def audit(meters, plans):
             continue
         if published["prices_yuan_per_kwh"] != rates[stamp]:
             raise ValueError(f"{stamp} tariff mismatch")
+        verify_replay(prior[0], row, rates[stamp], published["replay"])
         totals["eligible_days"] += 1
         for mode in ("baseline", "auto"):
             if mode not in published:

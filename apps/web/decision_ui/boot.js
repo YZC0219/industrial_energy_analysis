@@ -16,7 +16,15 @@ const online = document.body.hasAttribute('data-static');
 const publicView = online || new URLSearchParams(location.search).get('source') === 'opsd';
 $(publicView ? 'publicLink' : 'plantLink').setAttribute('aria-current', 'page');
 if (publicView) {
-  if ($('multiPlant')) $('multiPlant').href = '/opsd/?pillar=replay';
+  // A user can follow this link before the meter response sets the selected day.
+  if ($('multiPlant')) {
+    const selected = new URLSearchParams(location.search);
+    const next = new URLSearchParams({pillar:'replay', forecast:selected.get('mode')==='baseline'?'baseline':'auto'});
+    for (const key of ['site','date','view','scenario','lang']) {
+      if (selected.has(key)) next.set(key,selected.get(key));
+    }
+    $('multiPlant').href = '/opsd/?'+next;
+  }
   $('plant')?.remove();
   $('assign')?.remove();
   const {setupLanguage} = await import('./locale.js');

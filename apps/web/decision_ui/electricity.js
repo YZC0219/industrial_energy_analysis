@@ -1,6 +1,6 @@
 import {t, hh, windowLabel} from './locale.js';
 import {esc, num} from './evidence.js';
-import {shiftPlanner} from './shift.js';
+import {live, shiftPlanner} from './shift.js';
 import {dailyCurve, hourlyCurve} from './curves.js';
 import {selection, models, basisText, backtestPanel, evidencePanel} from './model_review.js';
 
@@ -64,6 +64,7 @@ view.innerHTML = `
       <div class="meter-views" role="group" aria-label="${t('购电工作区','Grid workspace')}">
         <button type="button" id="viewAnalysis" aria-controls="readingPanel meterEvidence">${t('购电分析','Meter analysis')}</button>
         <button type="button" id="viewShift" aria-controls="shiftPanel">${t('移峰节电','Load shifting')}</button>
+        ${live ? `<button type="button" id="opTasks" aria-haspopup="dialog">${t('整改台账','Tasks')}</button>` : ''}
       </div>
       <div class="power-sheet">
         <div class="forecast-head">
@@ -133,7 +134,8 @@ view.innerHTML = `
           <details><summary>${t('数据来源与计算方法','Data and methods')}</summary>
             <p>${t('预测只使用本站的电网购电总表。光伏、储能和设备分表只用于核对变化，不累加到购电总量。数据按 UTC 自然日统计，原始数据含发布方插补值。橙色短线表示该小时有分钟区间使用了插补读数。', 'Forecasts use only the site\'s grid imports. Solar, battery and equipment meters are checked separately for corroboration. Dates use UTC. Orange underlines mark hours where a minute interval uses an estimate from the source.')}</p>
             <p>${t('每周日为本厂选定下周的模型，也可固定使用四周中位数。两种模式按各自的历史误差判断异常。每天结束后，把当日绝对误差与此前 56 天内绝对误差的第 95 百分位比较。至少需要 28 个有效误差。偏差只是排查线索，故障需要另找证据。', 'Each site selects a model on Sunday for the next week. The fixed baseline uses the four preceding matching weekdays. Each policy uses its own error history. Daily absolute errors above the 95th percentile of the prior 56 days are flagged, with at least 28 valid errors. A flag is a lead to investigate.')}</p>
-            <p>${t('本页为只读历史回放。整改任务与节能核验在本地工作台单独处理。','Read-only historical replay. The local app handles tasks and savings reviews separately.')}</p>
+            <p>${live ? t('在移峰节电中分派任务，切换电表可查看各自的整改记录。','Assign a plan under Load shifting. Each meter has its own task history.') :
+              t('本页为只读历史回放。整改任务与节能核验在本地工作台单独处理。','Read-only historical replay. The local app handles tasks and savings reviews separately.')}</p>
             <p><a href="https://data.open-power-system-data.org/household_data/2020-04-15/" target="_blank" rel="noopener noreferrer">Open Power System Data · Household Data 2020-04-15 ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a> · ${t('能迹按小时汇总并计算预测偏差','Hourly aggregation and forecast errors by EnergyTrace')}</p>
           </details>
         </section>
@@ -141,7 +143,27 @@ view.innerHTML = `
     </article>
   </section>`;
 
-const planner = shiftPlanner($('shiftPanel'), date => choose(registry.get(date), true), syncSelection);
+let taskDesk;
+async function openTasks(plan) {
+  const meter = data, ticket = generation;
+  if (!live || !meter) return;
+  try {
+    taskDesk ??= await import('/decisions/opsd_tasks.js');
+    if (ticket !== generation || meter !== data) return;
+    taskDesk.open(meter.site, meter.meter, plan);
+  } catch {
+    $('loadState').hidden = false;
+    $('loadState').textContent = t('台账未能加载，请刷新重试。','Could not load tasks. Refresh to retry.');
+  }
+}
+if (live) {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = '/decisions/opsd_tasks.css';
+  document.head.append(css);
+  $('opTasks').onclick = () => openTasks();
+}
+const planner = shiftPlanner($('shiftPanel'), date => choose(registry.get(date), true), syncSelection, openTasks);
 $('viewShift').onclick = () => switchView(true);
 $('viewAnalysis').onclick = () => switchView(false);
 
@@ -402,6 +424,7 @@ function setPolicy(date) {
 
 async function load(site, date) {
   const ticket = ++generation;
+  taskDesk?.close();
   planner.clear(ticket === 1 && shifting ? params.get('scenario') : null);
   data = days = null;
   expand(false);
