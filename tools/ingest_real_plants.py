@@ -34,6 +34,7 @@ if str(BASE_DIR) not in sys.path:
 
 from domain.energy.meter_attribution import CHANNELS
 from domain.energy.meter_replay import METERS
+from domain.energy.opsd_tariff import EUR_TO_CNY_REF, PRICE_COLUMN, reference_rates
 from pipelines.ingestion.factory_windows import FLYNN_WORKSHOP_MAP, factory_days
 from tools.migrate_db import apply_migrations
 from tools.opsd_meter_audit import complete_meter_days
@@ -42,7 +43,6 @@ DEFAULT_REAL_ROOT = Path(os.getenv("ENERGY_REAL_ROOT") or BASE_DIR / "data/real"
 DEFAULT_OPSD_ROOT = Path(os.getenv("ENERGY_OPSD_ROOT") or BASE_DIR / "experiments/bigdata_benchmark/data")
 
 WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-EUR_TO_CNY_REF = 7.80  # Illustrative fixed reference FX rate for cross-plant CNY comparison
 KRW_IND_TARIFF_CNY_REF = 0.65  # Illustrative Korea industrial electricity reference tariff (CNY/kWh)
 UK_IND_TARIFF_CNY_REF = 1.15   # Reference tariff used for the Irish manufacturing dataset (CNY/kWh)
 STEAM_KWH_PER_TON_REF = 700.0  # Physical latent+sensible thermal energy (~0.70 MWh_th per ton steam)
@@ -139,14 +139,14 @@ def _complete_intervals(frame, timestamps, slots, required):
 
 def _opsd_prices(path: Path) -> dict[str, float]:
     """Match the published daily mean and rounding. A missing quote is not a default tariff."""
-    raw = pd.read_csv(path, usecols=["utc_timestamp", "AT_price_day_ahead"])
+    raw = pd.read_csv(path, usecols=["utc_timestamp", PRICE_COLUMN])
     ts = pd.to_datetime(raw["utc_timestamp"], utc=True, errors="raise")
     if ts.duplicated().any():
         raise ValueError("Duplicate OPSD price timestamp")
-    price = pd.to_numeric(raw["AT_price_day_ahead"], errors="coerce")
+    price = pd.to_numeric(raw[PRICE_COLUMN], errors="coerce")
     daily = price.where(np.isfinite(price)).groupby(ts.dt.strftime("%Y-%m-%d")).mean().dropna()
     daily = daily.loc["2016-01-01":"2017-03-31"]
-    return ((daily / 1000.0 + 0.10).clip(lower=0.02) * EUR_TO_CNY_REF).round(4).to_dict()
+    return reference_rates(daily).to_dict()
 
 
 def _steam_days(csv_path: Path):
@@ -437,7 +437,7 @@ def ingest_real_factory_25(conn, real_root: Path, carbon_factors: dict) -> dict[
 
 
 def ingest_real_opsd_de(conn, real_root: Path, opsd_root: Path, carbon_factors: dict) -> dict[str, Any]:
-    """Ingest OPSD Germany 3 industrial facilities (2016-2017 cross-year) + submeters + Konstanz weather + DE-AT-LU prices."""
+    """Ingest OPSD Germany 3 industrial facilities (2016-2017 cross-year) + submeters + Konstanz weather + Austrian reference prices."""
     plant_id = "REAL_OPSD_DE"
     opsd_csv = opsd_root / "household_data_1min_singleindex.csv"
     price_csv = opsd_root / "time_series_60min_singleindex.csv"

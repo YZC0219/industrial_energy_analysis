@@ -9,7 +9,7 @@
 
 **能迹 EnergyTrace——工业能源智能决策平台**
 
-工厂今天少买了电，哪些时段降得最多？是设备少用了电，还是光伏多发了电？能迹把预测、购电曲线和分表读数放在一起，方便逐项核对。想再往前走一步，可以用模拟工厂试算移峰电费、派发整改任务，再回来看效果。
+工厂今天少买了电，哪些时段降得最多？是设备少用了电，还是光伏多发了电？能迹把预测、购电曲线和分表读数放在一起，方便逐项核对。选一块真实电表，换几个用电时段，看看电费能省多少。模拟工厂还可以派发整改任务，回来核对效果。
 
 ## 选一组数据试试
 
@@ -22,6 +22,12 @@
 | [欧洲蒸汽研究样本](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_HYBRID_24.html) | 结合逐时蒸汽需求和电价，估算电锅炉成本。数据来自公开研究的模型输入。 |
 
 在线报告右上角可以切换样本。费用按各组数据的参考价估算。[数据来源、采样规则和复现方法](data/real_diagnostics/README.md)
+
+## 同一天的电，换个时间买能省多少？
+
+[在工厂 3 试算 2016 年 11 月 29 日](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift)。按当周模型预测，全天要购电 1,997.722 kWh。假设每小时能调整 10%，且只能在同一个 6 小时段内挪动，预计能转移 **75.377 kWh**，电费从 **2,228.03 元降到 2,222.20 元**。这 5.83 元来自时段价差，全天购电量没有减少。
+
+拿当天的实测读数复核，常规方案有 21 个小时需要调整。改用[留余量方案](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift&scenario=reserve)，预计少付 3.28 元，需复核的时段降到 11 个。这里用德国电表和奥地利日前参考价做历史试算。可以在本地填入自己的 24 个电价和可停负荷，再看少买多少电。[计算方法与复核结果](docs/opsd-shift.md)
 
 ## 一天比预测少买了 1,514.810 kWh，先看哪儿？
 
@@ -74,7 +80,7 @@ python -m apps.platform --demo --open
 
 Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd)。一个服务里有三个常用入口。
 
-- [决策工作台](http://127.0.0.1:8020/decisions)可以试跑模拟工厂的任务流程，也可以看德国工厂的预测回放。
+- [决策工作台](http://127.0.0.1:8020/decisions)可以试跑模拟工厂的任务流程，也可以[对德国电表自定义电价与移峰条件](http://127.0.0.1:8020/decisions?source=opsd&site=industrial3&date=2016-11-29&view=shift)。
 - [多厂工作台](http://127.0.0.1:8020/opsd/)可以切换工厂，查看异常证据、体检报告和数据大屏。
 - [应用导航](http://127.0.0.1:8020/applications)汇总所有入口，包括运行看板、数据探索、[基础 API](http://127.0.0.1:8020/docs)和[决策 API](http://127.0.0.1:8020/decisions/docs)。
 

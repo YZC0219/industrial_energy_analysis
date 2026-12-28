@@ -1,5 +1,6 @@
 import {t, hh, windowLabel} from './locale.js';
 import {esc, num} from './evidence.js';
+import {shiftPlanner} from './shift.js';
 import {dailyCurve, hourlyCurve} from './curves.js';
 import {selection, models, basisText, backtestPanel, evidencePanel} from './model_review.js';
 
@@ -21,6 +22,7 @@ const slider = (id, label) => `<div id="${id}" class="meter-plot" tabindex="0" r
 let data, days, chosen, start, generation = 0;
 let registry = new Map();
 const cache = new Map();
+let shifting = params.get('view') === 'shift';
 const inWorkspace = document.body.hasAttribute('data-plant-workspace');
 let auto = inWorkspace ? params.get('forecast') === 'auto' : params.get('mode') !== 'baseline';
 
@@ -59,6 +61,10 @@ view.innerHTML = `
           <button id="nextDay" aria-label="${t('后一天','Next day')}">›</button>
         </div>
       </div>
+      <div class="meter-views" role="group" aria-label="${t('购电工作区','Grid workspace')}">
+        <button type="button" id="viewAnalysis" aria-controls="readingPanel meterEvidence">${t('购电分析','Meter analysis')}</button>
+        <button type="button" id="viewShift" aria-controls="shiftPanel">${t('移峰节电','Load shifting')}</button>
+      </div>
       <div class="power-sheet">
         <div class="forecast-head">
           <div class="policies" role="group" aria-label="${t('选择预测和异常判断方式','Forecast and alert policy')}">
@@ -70,65 +76,80 @@ view.innerHTML = `
           </button>
         </div>
         <section id="issuePanel" hidden></section>
-        <div class="meter-numbers" id="numbers" aria-live="polite"></div>
-        <section class="chart-section">
-          <div class="spread curve-actions">
-            <h2>${t('日购电量','Daily imports')} <small>kWh</small></h2>
-            <div class="line">
-              <select id="compare" aria-label="${t('选择对照曲线','Comparison series')}">
-                <option value="forecast_kwh">${t('当前预测','Active forecast')}</option>
-                <option value="last_week_kwh">${models.last_week}</option>
-                <option value="median4">${models.median4}</option>
-                <option value="weighted4">${models.weighted4}</option>
-                <option value="ridge">${models.ridge}</option>
-              </select>
-              <select id="span" aria-label="${t('显示天数','Visible days')}">
-                <option value="14">${t('14 天','14 days')}</option><option value="30" selected>${t('30 天','30 days')}</option>
-                <option value="90">${t('90 天','90 days')}</option><option value="all">${t('完整历史','Full history')}</option>
-              </select>
+        <section id="shiftPanel" hidden aria-label="${t('移峰与节电试算','Shift and curtailment planner')}"></section>
+        <div id="readingPanel">
+          <div class="meter-numbers" id="numbers" aria-live="polite"></div>
+          <section class="chart-section">
+            <div class="spread curve-actions">
+              <h2>${t('日购电量','Daily imports')} <small>kWh</small></h2>
+              <div class="line">
+                <select id="compare" aria-label="${t('选择对照曲线','Comparison series')}">
+                  <option value="forecast_kwh">${t('当前预测','Active forecast')}</option>
+                  <option value="last_week_kwh">${models.last_week}</option>
+                  <option value="median4">${models.median4}</option>
+                  <option value="weighted4">${models.weighted4}</option>
+                  <option value="ridge">${models.ridge}</option>
+                </select>
+                <select id="span" aria-label="${t('显示天数','Visible days')}">
+                  <option value="14">${t('14 天','14 days')}</option><option value="30" selected>${t('30 天','30 days')}</option>
+                  <option value="90">${t('90 天','90 days')}</option><option value="all">${t('完整历史','Full history')}</option>
+                </select>
+              </div>
             </div>
-          </div>
-          <div class="plot-key"><span class="actual">${t('实际购电','Actual')}</span><span class="ref" id="reference"></span>
-            <span class="up">○ ${t('偏高','High')}</span><span class="down">◆ ${t('偏低','Low')}</span><span id="gapKey">× ${t('停用','Excluded')}</span></div>
-          ${slider('trend', t('日购电量，方向键预览，回车选择日期','Daily imports. Arrow keys to preview, Enter to select.'))}
-          <div class="spread plot-controls">
-            <button id="older" aria-label="${t('上一段日期','Previous period')}">←</button><span id="period"></span>
-            <button id="newer" aria-label="${t('下一段日期','Next period')}">→</button>
-          </div>
-          <p class="muted" id="plot-help">${t('点选日期查看小时数据，方向键预览、回车选中。切换对照曲线不改变顶部选定的异常判断方式。','Select a day or use arrow keys and Enter. Changing the comparison line keeps the alert policy selected above.')}</p>
+            <div class="plot-key"><span class="actual">${t('实际购电','Actual')}</span><span class="ref" id="reference"></span>
+              <span class="up">○ ${t('偏高','High')}</span><span class="down">◆ ${t('偏低','Low')}</span><span id="gapKey">× ${t('停用','Excluded')}</span></div>
+            ${slider('trend', t('日购电量，方向键预览，回车选择日期','Daily imports. Arrow keys to preview, Enter to select.'))}
+            <div class="spread plot-controls">
+              <button id="older" aria-label="${t('上一段日期','Previous period')}">←</button><span id="period"></span>
+              <button id="newer" aria-label="${t('下一段日期','Next period')}">→</button>
+            </div>
+            <p class="muted" id="plot-help">${t('点选日期查看小时数据，方向键预览、回车选中。切换对照曲线不改变顶部选定的异常判断方式。','Select a day or use arrow keys and Enter. Changing the comparison line keeps the alert policy selected above.')}</p>
+          </section>
+        </div>
+      </div>
+      <div id="meterEvidence">
+        <section id="attribution" class="power-sheet" hidden></section>
+        <div class="meter-pair">
+          <section class="power-sheet hour-panel">
+            <div class="spread"><h2>${t('小时购电量','Hourly imports')} <small>kWh</small></h2><span class="muted" id="hourDate"></span></div>
+            <div id="hourDetail">
+              <div class="plot-key"><span class="actual">${t('当日','Selected day')}</span><span class="ref" id="prior"></span>
+                <span class="up" id="estKey">▬ ${t('涉及插补','Estimates')}</span></div>
+              ${slider('hourly', t('小时购电量，方向键查看每小时读数','Hourly imports. Use arrow keys to inspect hours.'))}
+              <p class="muted" id="hourNote"></p>
+            </div>
+            <p id="noHours" class="notice alert" hidden></p>
+          </section>
+          <section class="power-sheet case-detail" id="why"></section>
+        </div>
+        <section class="power-sheet review-panel">
+          <div class="spread"><h2>${t('多模型回测','Forecast backtest')}</h2><button class="secondary" id="csv">${t('导出逐日数据 ↓','Export daily CSV ↓')}</button></div>
+          <div id="backtestPanel"></div>
+          <p id="screenSummary" class="muted"></p>
+          <details id="legacyCheck">
+            <summary>${t('四周基准与上周同期的原始对比','Original baseline comparison')}</summary>
+            <div id="comparison"></div>
+          </details>
+          <details><summary>${t('数据来源与计算方法','Data and methods')}</summary>
+            <p>${t('预测只使用本站的电网购电总表。光伏、储能和设备分表只用于核对变化，不累加到购电总量。数据按 UTC 自然日统计，原始数据含发布方插补值。橙色短线表示该小时有分钟区间使用了插补读数。', 'Forecasts use only the site\'s grid imports. Solar, battery and equipment meters are checked separately for corroboration. Dates use UTC. Orange underlines mark hours where a minute interval uses an estimate from the source.')}</p>
+            <p>${t('每周日为本厂选定下周的模型，也可固定使用四周中位数。两种模式按各自的历史误差判断异常。每天结束后，把当日绝对误差与此前 56 天内绝对误差的第 95 百分位比较。至少需要 28 个有效误差。偏差只是排查线索，故障需要另找证据。', 'Each site selects a model on Sunday for the next week. The fixed baseline uses the four preceding matching weekdays. Each policy uses its own error history. Daily absolute errors above the 95th percentile of the prior 56 days are flagged, with at least 28 valid errors. A flag is a lead to investigate.')}</p>
+            <p>${t('本页为只读历史回放。整改任务与节能核验在本地工作台单独处理。','Read-only historical replay. The local app handles tasks and savings reviews separately.')}</p>
+            <p><a href="https://data.open-power-system-data.org/household_data/2020-04-15/" target="_blank" rel="noopener noreferrer">Open Power System Data · Household Data 2020-04-15 ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a> · ${t('能迹按小时汇总并计算预测偏差','Hourly aggregation and forecast errors by EnergyTrace')}</p>
+          </details>
         </section>
       </div>
-      <section id="attribution" class="power-sheet" hidden></section>
-      <div class="meter-pair">
-        <section class="power-sheet hour-panel">
-          <div class="spread"><h2>${t('小时购电量','Hourly imports')} <small>kWh</small></h2><span class="muted" id="hourDate"></span></div>
-          <div id="hourDetail">
-            <div class="plot-key"><span class="actual">${t('当日','Selected day')}</span><span class="ref" id="prior"></span>
-              <span class="up" id="estKey">▬ ${t('涉及插补','Estimates')}</span></div>
-            ${slider('hourly', t('小时购电量，方向键查看每小时读数','Hourly imports. Use arrow keys to inspect hours.'))}
-            <p class="muted" id="hourNote"></p>
-          </div>
-          <p id="noHours" class="notice alert" hidden></p>
-        </section>
-        <section class="power-sheet case-detail" id="why"></section>
-      </div>
-      <section class="power-sheet review-panel">
-        <div class="spread"><h2>${t('多模型回测','Forecast backtest')}</h2><button class="secondary" id="csv">${t('导出逐日数据 ↓','Export daily CSV ↓')}</button></div>
-        <div id="backtestPanel"></div>
-        <p id="screenSummary" class="muted"></p>
-        <details id="legacyCheck">
-          <summary>${t('四周基准与上周同期的原始对比','Original baseline comparison')}</summary>
-          <div id="comparison"></div>
-        </details>
-        <details><summary>${t('数据来源与计算方法','Data and methods')}</summary>
-          <p>${t('预测只使用本站的电网购电总表。光伏、储能和设备分表只用于核对变化，不累加到购电总量。数据按 UTC 自然日统计，原始数据含发布方插补值。橙色短线表示该小时有分钟区间使用了插补读数。', 'Forecasts use only the site\'s grid imports. Solar, battery and equipment meters are checked separately for corroboration. Dates use UTC. Orange underlines mark hours where a minute interval uses an estimate from the source.')}</p>
-          <p>${t('每周日为本厂选定下周的模型，也可固定使用四周中位数。两种模式按各自的历史误差判断异常。每天结束后，把当日绝对误差与此前 56 天内绝对误差的第 95 百分位比较。至少需要 28 个有效误差。偏差只是排查线索，故障需要另找证据。', 'Each site selects a model on Sunday for the next week. The fixed baseline uses the four preceding matching weekdays. Each policy uses its own error history. Daily absolute errors above the 95th percentile of the prior 56 days are flagged, with at least 28 valid errors. A flag is a lead to investigate.')}</p>
-          <p>${t('本页为只读历史回放。整改任务与节能核验在本地工作台单独处理。','Read-only historical replay. The local app handles tasks and savings reviews separately.')}</p>
-          <p><a href="https://data.open-power-system-data.org/household_data/2020-04-15/" target="_blank" rel="noopener noreferrer">Open Power System Data · Household Data 2020-04-15 ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0 ↗</a> · ${t('能迹按小时汇总并计算预测偏差','Hourly aggregation and forecast errors by EnergyTrace')}</p>
-        </details>
-      </section>
     </article>
   </section>`;
+
+const planner = shiftPlanner($('shiftPanel'), date => choose(registry.get(date), true), syncSelection);
+$('viewShift').onclick = () => switchView(true);
+$('viewAnalysis').onclick = () => switchView(false);
+
+function switchView(open) {
+  if (shifting === open) return;
+  shifting = open;
+  choose(chosen);
+}
 
 function expand(open) {
   $('meterRail').classList.toggle('show-cases', open);
@@ -240,7 +261,7 @@ function windowLength() {
   return $('span').value === 'all' ? days.length : Math.min(Number($('span').value), days.length);
 }
 function drawCurves() {
-  if (!data || $('meterArticle').hidden) return;
+  if (!data || shifting || $('meterArticle').hidden) return;
   const rows = days.slice(start, start + windowLength());
   const day = days[chosen], weekAgo = days[chosen-7];
   $('period').textContent = rows[0].date_utc+' — '+rows.at(-1).date_utc;
@@ -252,19 +273,19 @@ function drawCurves() {
   if (day.hours) hourlyCurve($('hourly'), day, weekAgo);
 }
 
-function choose(index, recenter=false) {
-  if (!data || !Number.isInteger(index) || index < 0 || index >= days.length) return;
-  chosen = index;
-  $('loadState').hidden = true;
-  const day = days[chosen], count = windowLength();
-  if (recenter || !(chosen >= start && chosen < start+count))
-    start = Math.max(0, Math.min(days.length-count, chosen-Math.floor(count/2)));
+function syncSelection(day) {
   // A late meter response must not rewrite a different plant's URL.
   const replayState = {forecast: auto ? 'auto' : 'baseline', site: data.site, date: day.date_utc};
+  if (shifting) replayState.view = 'shift';
+  if (shifting && planner.preset) replayState.scenario = planner.preset;
   if (inWorkspace) {
     window.dispatchEvent(new CustomEvent('opsd-selection', {detail: replayState}));
   } else {
     const url = new URL(location.href);
+    if (shifting) url.searchParams.set('view', 'shift');
+    else url.searchParams.delete('view');
+    if (replayState.scenario) url.searchParams.set('scenario', replayState.scenario);
+    else url.searchParams.delete('scenario');
     url.searchParams.set('mode', replayState.forecast);
     url.searchParams.set('site', replayState.site);
     url.searchParams.set('date', replayState.date);
@@ -275,6 +296,17 @@ function choose(index, recenter=false) {
       $('multiPlant').href = '/opsd/?' + query;
     }
   }
+  return replayState;
+}
+
+function choose(index, recenter=false) {
+  if (!data || !Number.isInteger(index) || index < 0 || index >= days.length) return;
+  chosen = index;
+  $('loadState').hidden = true;
+  const day = days[chosen], count = windowLength();
+  if (recenter || !(chosen >= start && chosen < start+count))
+    start = Math.max(0, Math.min(days.length-count, chosen-Math.floor(count/2)));
+  const replayState = syncSelection(day);
   $('date').value = $('hourDate').textContent = day.date_utc;
   $('prevDay').disabled = chosen === 0;
   $('nextDay').disabled = chosen === days.length-1;
@@ -307,7 +339,15 @@ function choose(index, recenter=false) {
     $('hourly').nextElementSibling.textContent = '';
   }
   explanation(day);
-  drawCurves();
+  $('viewAnalysis').setAttribute('aria-pressed', String(!shifting));
+  $('viewShift').setAttribute('aria-pressed', String(shifting));
+  $('readingPanel').hidden = $('meterEvidence').hidden = shifting;
+  $('shiftPanel').hidden = !shifting;
+  if (shifting) planner.show(replayState, day);
+  else {
+    planner.clear();
+    drawCurves();
+  }
 }
 
 function pageBy(sign) {
@@ -362,6 +402,7 @@ function setPolicy(date) {
 
 async function load(site, date) {
   const ticket = ++generation;
+  planner.clear(ticket === 1 && shifting ? params.get('scenario') : null);
   data = days = null;
   expand(false);
   $('kind').value = 'flags';

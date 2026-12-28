@@ -26,6 +26,24 @@ EnergyTrace aggregated 24 auxiliary channels from the same minute file. These su
 - `h00_wh` … `h23_wh` 为 24 个小时的整数瓦时，除以 1,000 得 kWh。Values are integer Wh. Divide by 1,000 to obtain kWh.
 - `estimated_intervals` 是读数端点涉及插补的分钟区间总数。只保留通过总表相同完整性检查的日期。未收录的日期不作零处理。This counts one-minute intervals with an estimated endpoint. Excluded days remain absent.
 
+## 逐时参考价 / Hourly reference rates
+
+[移峰试算与实测复核 / Shift scenarios and checks](../../docs/opsd-shift.md) · [reference_hourly_cny.csv](reference_hourly_cny.csv)
+
+Open Power System Data. 2020. [Data Package Time series, version 2020-10-06](https://doi.org/10.25832/time_series/2020-10-06). Primary data from ENTSO-E Transparency. [Source fields and attribution](https://data.open-power-system-data.org/time_series/2020-10-06/).
+
+能迹将 `AT_price_day_ahead` 的奥地利日前报价按 UTC 小时对齐德国电表。电表所在时段缺少 `DE_LU_price_day_ahead` 报价。按 `max(0.02, EUR/MWh ÷ 1000 + 0.10) × 7.80` 换算为元/kWh。这个情景沿用已有费用表的加价、下限和汇率假设，逐小时换算，独立于按日均价计算的历史报表。685 个自然日中有 683 天报价齐全，缺失小时留空。
+
+The 685 UTC dates match the meter calendar. The reference rates use Austrian day-ahead quotes, the existing illustrative adder, floor and conversion rate. The 24 columns `h00_cny_kwh` to `h23_cny_kwh` hold four-decimal hourly prices. Two days have missing quotes, left blank. The existing daily ledger still applies the conversion to daily means. These prices are a comparison scenario. The actual factory tariff is unknown.
+
+- [原始逐时文件 / Source CSV](https://data.open-power-system-data.org/time_series/2020-10-06/time_series_60min_singleindex.csv) SHA-256 · `6a7f2bc571314cbf9c321cc03437691cd4be95c3a6f075e60ff99e8035c704c8`
+- 派生价格 / Derived reference CSV SHA-256 · `4e4bf17cd9f6bdc54a9667adf77fb6be87434f00dc1c3b2e0a301434d4d1add3`
+
+```powershell
+python -m tools.opsd_tariffs --input experiments/bigdata_benchmark/data/time_series_60min_singleindex.csv --output tmp/opsd-01/reference_hourly_cny.csv
+Get-FileHash -Algorithm SHA256 tmp/opsd-01/reference_hourly_cny.csv
+```
+
 ## 从原始读数重算 / Rebuild from source
 
 只在重算时需要[原始分钟文件](https://data.open-power-system-data.org/household_data/2020-04-15/household_data_1min_singleindex.csv)。将它放到 `bigdata_benchmark/data/`，也可用 `--input` 指定其他位置。在仓库根目录运行，选择不存在的输出文件。

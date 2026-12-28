@@ -1,0 +1,84 @@
+/* Meter workbench, under the common plant, date and forecast controls. */
+.meter-views {display:flex;gap:21px;margin:-6px 0 13px;align-items:center}
+.meter-views button {border-radius:0;padding:8px 2px;font-size:15px;color:var(--sub);border-bottom:3px solid transparent}
+.meter-views button[aria-pressed=true] {color:var(--primary);border-color:currentColor}
+#shiftPanel {--pad:clamp(16px,1.6vw,32px);font-variant-numeric:tabular-nums}
+#shiftPanel .spread {gap:9px 14px;flex-wrap:wrap}
+.shift-picker {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:14px var(--pad) 10px}
+.shift-picker b {font-size:13px;margin-right:8px;color:var(--sub)}
+.shift-picker button {border:1px solid var(--rule);font-size:13px;min-height:37px;padding:6px 13px}
+.shift-picker button[aria-pressed=true] {color:var(--primary);background:var(--tint);border-color:var(--primary)}
+.shift-picker button[data-scenario=custom] {margin-left:auto}
+#shiftForm {padding:16px var(--pad);background:var(--paper);margin-top:4px;border-block:1px solid var(--rule)}
+.shift-fields {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:end;gap:12px}
+#shiftForm p {font-size:13px;color:var(--sub);max-width:75ch}
+#shiftForm .primary {font-size:14px;min-width:120px}
+#shiftStatus:not(:empty) {padding:17px var(--pad) 24px;color:var(--sub)}
+#shiftStatus button {color:var(--primary);text-decoration:underline}
+.shift-assumptions {font-size:13px;color:var(--sub);padding:0 var(--pad) 14px;line-height:1.8}
+#shiftForm:not([hidden])~#shiftOutput .shift-assumptions {padding-top:14px}
+.shift-totals {display:grid;grid-template-columns:1.24fr 1fr 1fr 1fr;border-block:1px solid var(--rule);padding:16px 0}
+.shift-totals div {min-width:0;padding:0 var(--pad)}
+.shift-totals div+div {border-left:1px solid var(--rule)}
+.shift-totals span,.shift-totals small {display:block;color:var(--sub);font-size:13px;overflow-wrap:anywhere}
+.shift-totals b {display:block;color:var(--ink);font-size:clamp(21px,1.9vw,32px);font-weight:640;line-height:1.5;letter-spacing:-.025em}
+.shift-totals b em {font-size:12px;font-weight:500;font-style:normal;letter-spacing:0;color:var(--sub)}
+#shiftSaving {color:var(--primary)}
+#shiftSaving.extra {color:var(--warn)}
+.shift-body {padding:17px var(--pad) 22px}
+.shift-body .secondary {font-size:13px}
+.shift-action {margin-top:6px}
+.shift-body .plot-key .shift-price::before {content:"";display:inline-block;width:10px;height:10px;background:var(--warn);opacity:.75;margin-right:6px;border-radius:2px}
+#shiftPlot {min-height:235px}
+#shiftPlot+.point-note {white-space:pre-wrap;line-height:1.7;min-height:34px}
+#shiftPanel details p {margin-top:9px;line-height:1.8;color:var(--sub)}
+#shiftPanel #shiftCheck {padding:10px 13px;border:0;border-radius:7px;margin-top:12px}
+#shiftCheck.ok {background:var(--tint)}
+#shiftCheck.check {background:var(--peach)}
+#shiftPanel #shiftCheck.check summary {color:var(--warn)}
+#shiftCheck p {overflow-wrap:anywhere}
+#shiftPanel .table-wrap {scrollbar-width:thin;max-width:100%}
+#shiftPanel table {font-size:13px}
+@media(max-width:1320px) {
+  .shift-fields {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shift-totals small {font-size:12px}
+  .shift-totals div {padding:0 14px}
+}
+@media(min-width:881px) and (max-width:1110px), (max-width:760px) {
+  .shift-totals {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+  .shift-totals div:nth-child(3) {border-left:none}
+}
+@media(max-width:620px) {
+  .meter-views {margin:0 0 11px}
+  .meter-views button {min-height:42px;font-size:14px}
+  .shift-picker b {width:100%;margin-right:0}
+  .shift-picker button {padding:6px 11px;min-height:40px}
+  .shift-picker button[data-scenario=custom] {margin-left:0}
+  .shift-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #shiftForm :is(input,select,textarea) {font-size:16px}
+  #shiftForm .primary {width:100%;min-height:42px}
+  .shift-body .secondary {padding:6px 9px;min-height:39px}
+  #shiftPanel {--pad:13px}
+  #shiftPanel h2 {font-size:15px}
+  #shiftPlot+.point-note {white-space:normal}
+  .shift-totals div {padding:0 12px}
+}
+@media(max-width:400px) {
+  .shift-picker {gap:5px}
+  .shift-picker button {padding-inline:8px}
+  .shift-totals b {font-size:19px}
+  .shift-totals div {padding:0 9px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .meter-views button,#shiftPanel button {transition:none;transform:none}
+}
+
+#shiftForm .reserve-check {display:flex;align-items:center;gap:5px}
+#shiftForm .reserve-check input {flex:none;margin:0}
+.shift-totals small span {display:inline;white-space:nowrap;font-size:inherit}
+.shift-alternative {margin:8px 12px 0;font-size:13px;color:var(--sub)}
+@media(max-width:430px) {
+  :lang(en) #site {font-size:12px;min-width:0;padding-inline:4px}
+  #shiftPanel .shift-picker button {min-height:42px}
+  #shiftPanel .shift-assumptions {text-wrap:pretty}
+}

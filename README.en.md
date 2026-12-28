@@ -7,7 +7,7 @@
   <a href="README.md"><strong>中文版</strong></a>
 </p>
 
-**EnergyTrace** is an industrial energy decision support platform. When a plant buys less power than expected, which hours changed? Did equipment draw less power, or did solar generation increase? Compare the forecast with grid imports and individual meters. Use the simulated plant to estimate load shifting costs, assign a task and review the outcome.
+**EnergyTrace** is an industrial energy decision support platform. When a plant buys less power than expected, which hours changed? Did equipment draw less power, or did solar generation increase? Compare the forecast with grid imports and individual meters. Try moving demand between hours on a real meter. Use the simulated plant to assign a task and review the outcome.
 
 ## Explore a dataset
 
@@ -20,6 +20,12 @@
 | [European steam study](https://yzc0219.github.io/industrial_energy_analysis/plants/REAL_HYBRID_24.html) | Estimate electric boiler costs from the study's hourly steam demand and electricity prices. The demand series is a model input. |
 
 Switch datasets at the top right of any report. These reports are in Chinese. Costs use reference prices. [Sources, sampling rules and reproduction steps](data/real_diagnostics/README.md)
+
+## How much can timing alone save?
+
+[Try Site 3 on November 29, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-11-29&mode=auto&view=shift). The weekly model forecast 1,997.722 kWh. Allowing 10% flexibility within each six-hour window moves **75.377 kWh** and cuts the estimated bill from **CNY 2,228.03 to CNY 2,222.20**. The CNY 5.83 difference comes from timing. Daily energy stays constant.
+
+Checking the plan against that day's readings flags 21 hours. The [buffered plan](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-11-29&mode=auto&view=shift&scenario=reserve) would save CNY 3.28 with 11 hours to review. This historical scenario pairs German meter data with Austrian day-ahead reference prices. The local app accepts your own 24 rates and a load that can be switched off. [Method and replay results](docs/opsd-shift.md#english)
 
 ## Imports fell 1,514.810 kWh short of the forecast. Where would you look first?
 
@@ -72,7 +78,7 @@ python -m apps.platform --demo --open
 
 On Windows, you can also run [start_decisions.cmd](start_decisions.cmd) after installing dependencies. One process serves all three entry points.
 
-- [Decision workspace](http://127.0.0.1:8020/decisions) for simulated actions and [German meter replay in English](http://127.0.0.1:8020/decisions?source=opsd&lang=en).
+- [Decision workspace](http://127.0.0.1:8020/decisions) for simulated actions and [custom pricing on the German meter replay](http://127.0.0.1:8020/decisions?source=opsd&lang=en&site=industrial3&date=2016-11-29&view=shift).
 - [Plant workspace](http://127.0.0.1:8020/opsd/) for plant selection, anomaly evidence, reports and dashboards.
 - [Application directory](http://127.0.0.1:8020/applications) for the pipeline monitor, data explorer, [v1 API](http://127.0.0.1:8020/docs) and [decision API](http://127.0.0.1:8020/decisions/docs).
 

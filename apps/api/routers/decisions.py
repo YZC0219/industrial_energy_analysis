@@ -16,6 +16,7 @@ from domain.assets.models import DEFAULT_PLANT_ID
 from domain.energy.decision_analysis import EvidenceGap
 from domain.energy.remediation import Conflict
 from intelligence.optimization.decision_plan import template
+from intelligence.optimization.grid_shift import WINDOWS, Limits
 
 
 class DecisionRoute(APIRoute):
@@ -162,8 +163,25 @@ def record(task_id: str, body: Event, principal: Writer):
     return decisions.record(task_id, body.model_dump(mode="json"), principal=principal)
 
 
+Site = Literal["industrial1", "industrial2", "industrial3"]
+Rate = Annotated[float, Field(ge=0, le=1000, strict=True, allow_inf_nan=False)]
+
+
+class ShiftScenario(Input):
+    date_utc: Day
+    mode: Literal["auto", "baseline"] = "auto"
+    flex_pct: int = Field(10, ge=0, le=100, strict=True)
+    reserve: bool = Field(False, strict=True)
+    block_hours: int = Field(6, strict=True, json_schema_extra={"enum": list(WINDOWS)})
+    limit_kw: float | None = Field(None, gt=0, le=1e9, strict=True)
+    idle_kw: float = Field(0, ge=0, le=1e9, strict=True)
+    idle_start: int = Field(18, ge=0, lt=24, strict=True)
+    idle_end: int = Field(21, gt=0, le=24, strict=True)
+    prices_yuan_per_kwh: list[Rate] | None = Field(None, min_length=24, max_length=24)
+
+
 @router.get("/opsd/{site}", tags=["OPSD"])
-def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"],
+def public_electricity(site: Site,
                        principal: Principal = Depends(get_current_principal)):
     """Historical UTC grid imports, hourly readings, forecasts and candidate anomalies."""
     from apps.opsd import site_json
@@ -173,3 +191,17 @@ def public_electricity(site: Literal["industrial1", "industrial2", "industrial3"
         return Response(content=site_json(site), media_type="application/json")
     except (OSError, ValueError, KeyError) as exc:
         raise HTTPException(503, "公开电表快照缺失或校验失败，请检查 examples/opsd 数据文件") from exc
+
+
+@router.post("/opsd/{site}/plan", tags=["OPSD"])
+def electricity_plan(site: Site, body: ShiftScenario, principal: Principal = Depends(get_current_principal)):
+    """Simulate a UTC day using a frozen forecast and 24 CNY/kWh prices. No writes."""
+    from apps.opsd_plans import plan
+    from domain.energy.load_profile import PlanGap
+
+    authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
+    options = body.model_dump(exclude={"date_utc", "mode", "prices_yuan_per_kwh"})
+    try:
+        return plan(site, body.date_utc.isoformat(), body.mode, Limits(**options), body.prices_yuan_per_kwh)
+    except PlanGap as exc:
+        raise HTTPException(409, str(exc)) from exc

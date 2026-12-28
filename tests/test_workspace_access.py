@@ -43,7 +43,7 @@ DECISIONS = "/api/v2/decisions"
 
 
 def test_replay_warehouse_alias_and_no_p01_counts(session):
-    for path in (DIAG + "?plant_id=OPSD_DE", "/opsd/industrial1.json",
+    for path in (DIAG + "?plant_id=OPSD_DE", "/opsd/industrial1.json", "/opsd/industrial1.2016-11.plans.json",
                  "/real-report/OPSD_DE", DECISIONS + "/opsd/industrial1"):
         assert session.get(path).status_code == 401
         assert session.get(path, headers=LOCAL).status_code == 403
@@ -85,3 +85,12 @@ def test_legacy_p01_task_access_and_write_permissions(session):
     assert session.get(detail, headers=DE).status_code == 403
     assert session.post(detail + "/tasks", json={}, headers=LOCAL).status_code == 403
     assert session.post(DECISIONS + "/tasks/1/events", json={}, headers=LOCAL).status_code == 403
+
+
+def test_read_only_plan_uses_meter_permissions(session):
+    url = DECISIONS + "/opsd/industrial3/plan"
+    inputs = {"date_utc": "2016-11-29"}
+    assert session.post(url, json=inputs).status_code == 401
+    for headers in (LOCAL, KR):
+        assert session.post(url, json=inputs, headers=headers).status_code == 403
+    assert session.post(url, json=inputs, headers=DE).status_code == 200

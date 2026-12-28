@@ -108,13 +108,20 @@ def test_public_export_is_identical_to_api_and_contains_no_plant_data(tmp_path):
     target = tmp_path / "opsd"
     export(target)
     client = TestClient(app)
-    assert {f.name for f in target.iterdir()} == {
-        "index.html", *ASSETS, *(site + ".json" for site in SITES),
-    }
+    files = {"index.html", *ASSETS, *(site + ".json" for site in SITES)}
     for site in SITES:
         raw = (target / (site+".json")).read_bytes()
+        for month in {row["date_utc"][:7] for row in json.loads(raw)["days"]}:
+            name = f"{site}.{month}.plans.json"
+            files.add(name)
+            plans = (target / name).read_bytes()
+            assert len(plans) < 300_000
+            assert all(day.startswith(month + "-") for day in json.loads(plans)["days"])
+            assert plans == client.get("/opsd/" + name).content
+            assert set(json.loads(plans)) == {"site", "month", "price_source", "days", "presets"}
         assert raw == client.get(API + site).content
         assert not {"tasks", "token", "actor", "workshop"} & json.loads(raw).keys()
+    assert {f.name for f in target.iterdir()} == files
     for name in ASSETS:
         assert client.get("/decisions/"+name).content == (target/name).read_bytes()
     with pytest.raises(FileExistsError):

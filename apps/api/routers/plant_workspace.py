@@ -1,11 +1,11 @@
 """Read-only, same-origin plant workspace shared by both API entry points."""
-from pathlib import Path
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
-from apps import opsd
+from apps import opsd, opsd_plans
 from apps.api.auth import Principal, authorize_plant, get_current_principal, workspace_plant
 from apps.api.dependencies import ROOT
 from apps.report.industrial import SOURCES, report
@@ -15,6 +15,7 @@ SHELL = ROOT / "apps/web/opsd_replay"
 SHARED = ROOT / "apps/web/decision_ui"
 TYPES = {
     "boot.js": "text/javascript", "locale.js": "text/javascript", "mark.svg": "image/svg+xml",
+    "shift.js": "text/javascript", "shift_view.js": "text/javascript", "shift.css": "text/css",
     "workspace.css": "text/css", "electricity.css": "text/css", "curves.js": "text/javascript",
     "electricity.js": "text/javascript", "model_review.js": "text/javascript", "evidence.js": "text/javascript",
 }
@@ -31,17 +32,24 @@ def opsd_page(request: Request):
     page = (SHELL / "index.html").read_text(encoding="utf-8")
     # Standalone apps.api.app has no decisions router. Only show reachable destinations.
     platform = request.scope.get("app_root_path") is not None
+    if platform:
+        page = page.replace("data-plant-workspace", "data-plant-workspace data-live-plans", 1)
     return HTMLResponse(page.replace("__WORKSPACE__", "/decisions" if platform else "/")
                         .replace("__APPS__", "/applications" if platform else "/"), headers=NO_STORE)
 
 
 @router.get("/opsd/{asset}")
 def opsd_asset(asset: str, request: Request):
-    if asset in ("industrial1.json", "industrial2.json", "industrial3.json"):
+    site, _, extension = asset.partition(".")
+    plans = re.fullmatch(r"([0-9]{4}-[0-9]{2})\.plans\.json", extension)
+    if site in ("industrial1", "industrial2", "industrial3") and (extension == "json" or plans):
         principal = get_current_principal(request)
         authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
         try:
-            return Response(opsd.site_json(Path(asset).stem), media_type="application/json", headers=NO_STORE)
+            raw = opsd_plans.monthly_plans(site).get(plans[1]) if plans else opsd.site_json(site)
+            if raw is None:
+                raise HTTPException(404, "无此月份的试算方案")
+            return Response(raw, media_type="application/json", headers=NO_STORE)
         except (OSError, ValueError) as exc:
             raise HTTPException(503, "电表快照缺失或校验失败") from exc
     if asset not in TYPES:

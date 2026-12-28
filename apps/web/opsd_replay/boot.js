@@ -12,7 +12,8 @@ let currentTheme = localStorage.getItem('energy-theme') || (matchMedia('(prefers
 let currentMode = qp.get('mode') === 'sim' ? 'sim' : 'real';
 let currentRealPlant = Object.hasOwn(REAL_PLANTS, qp.get('plant')) ? qp.get('plant') : 'OPSD_DE';
 let currentForecast = (qp.get('forecast') || qp.get('mode')) === 'auto' ? 'auto' : 'baseline';
-let replaySelection = {site: qp.get('site'), date: qp.get('date')};
+let replaySelection = {site: qp.get('site'), date: qp.get('date'), view: qp.get('view') === 'shift' ? 'shift' : null,
+  scenario: qp.get('view') === 'shift' ? qp.get('scenario') : null};
 let currentPillar = qp.get('pillar') || qp.get('sim') || (qp.get('site') ? 'replay' : 'diagnostics');
 if (!['diagnostics', 'report', 'dash', 'replay'].includes(currentPillar)) currentPillar = 'diagnostics';
 if (currentMode === 'sim' && currentPillar === 'replay') currentPillar = 'diagnostics';
@@ -98,7 +99,7 @@ async function ensureOpsdLoaded() {
 }
 
 window.addEventListener('opsd-selection', ({detail}) => {
-  replaySelection = {site: detail.site, date: detail.date};
+  replaySelection = {site: detail.site, date: detail.date, view: detail.view, scenario: detail.scenario};
   if (currentPillar !== 'replay') return;
   currentForecast = detail.forecast;
   $('forecastSelect').value = currentForecast;
