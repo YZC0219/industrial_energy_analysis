@@ -157,3 +157,6 @@
 #opDesk .op-del-proj {padding:4px 8px;font-size:12px}
 #opDesk a.op-jump {color:var(--primary);font-weight:600;white-space:nowrap;text-decoration:none}
 #opDesk a.op-jump:hover {text-decoration:underline}
+#opDesk .op-export-btns,#opDesk .op-csv-bar {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+#opDesk .op-csv-upload {display:inline-flex;flex-direction:column;gap:4px;font-size:12px;margin:0}
+#opDesk .op-token {display:inline-block;margin-left:6px;font-family:monospace;font-size:12px;padding:1px 6px;border-radius:4px;background:var(--tint);color:var(--primary)}

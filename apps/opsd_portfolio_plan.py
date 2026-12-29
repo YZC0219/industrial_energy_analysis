@@ -1,12 +1,21 @@
 """Cross-plant investment portfolio optimization over frozen OPSD forecasts or custom projects."""
 from __future__ import annotations
 
+import csv
+import io
+import math
+
 from apps import opsd_priorities
 from apps.opsd_portfolio import SITES
+from domain.energy.grid_cost import scaled
 from domain.energy.remediation import Conflict
 from intelligence.optimization.portfolio_optimizer import optimize_portfolio, portfolio_frontier
 
 VERSION = "opsd-portfolio-opt-v1"
+CSV_COLUMNS = (
+    "id", "site", "group", "title", "upfront_yuan", "net_yuan", "saving_yuan",
+    "staff", "lead_days", "risk_hours", "payback_runs", "requires_idle_confirm", "confirm_idle",
+)
 
 # Illustrative per-option implementation effort & investment assumptions for real OPSD sites.
 EXAMPLE_OPTION_PARAMS: dict[str, dict] = {
@@ -80,6 +89,128 @@ OPTION_LABELS = {
     "reserve": ("10% 留余量移峰", "10% buffered shift"),
     "idle": ("10% 加停机 1 kW", "10% + 1 kW idle shutdown"),
 }
+
+
+def _portfolio_token(payload: dict) -> str:
+    from apps.decisions import fingerprint
+
+    return fingerprint({
+        "version": payload["version"],
+        "source": payload["source"],
+        "date_utc": payload.get("date_utc"),
+        "mode": payload.get("mode"),
+        "runs": payload.get("runs"),
+        "policy": payload["policy"],
+        "summary": payload["summary"],
+        "selected": payload["selected"],
+        "candidates": payload["candidates"],
+        "frontier": payload["frontier"],
+    })
+
+
+def projects_csv_template(sample: bool = False) -> str:
+    """Return a UTF-8 CSV template (blank or prefilled with the CNY 100k enterprise demo)."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\r\n")
+    writer.writerow(CSV_COLUMNS)
+    if sample:
+        for p in ENTERPRISE_DEMO["projects"]:
+            writer.writerow([
+                p["id"], p["site"], p.get("group", p["site"]), p["title"],
+                f"{p['upfront_yuan']:.2f}", f"{p['net_yuan']:.2f}",
+                "" if p.get("saving_yuan") is None else f"{p['saving_yuan']:.2f}",
+                p["staff"], p["lead_days"], p["risk_hours"],
+                "" if p.get("payback_runs") is None else p["payback_runs"],
+                "true" if p.get("requires_idle_confirm") else "false",
+                "true" if p.get("confirm_idle") else "false",
+            ])
+    return buf.getvalue()
+
+
+def _parse_bool(raw: str) -> bool:
+    text = raw.strip().lower()
+    if text in ("", "false", "0", "no"):
+        return False
+    if text in ("true", "1", "yes"):
+        return True
+    raise ValueError("invalid_portfolio_csv")
+
+
+def _parse_nonneg_int(raw: str, upper: int, *, optional: bool = False) -> int | None:
+    text = raw.strip()
+    if not text:
+        if optional:
+            return None
+        raise ValueError("invalid_portfolio_csv")
+    if not text.isdigit():
+        raise ValueError("invalid_portfolio_csv")
+    val = int(text)
+    if not 0 <= val <= upper:
+        raise ValueError("invalid_portfolio_csv")
+    return val
+
+
+def _parse_money(raw: str, *, allow_negative: bool = False, optional: bool = False) -> float | None:
+    text = raw.strip()
+    if not text:
+        if optional:
+            return None
+        raise ValueError("invalid_portfolio_csv")
+    try:
+        val = float(text)
+    except ValueError as exc:
+        raise ValueError("invalid_portfolio_csv") from exc
+    if not math.isfinite(val) or (not allow_negative and val < 0):
+        raise ValueError("invalid_portfolio_csv")
+    scaled(abs(val), 100, 10**12)
+    return val
+
+
+def parse_projects_csv(raw_csv: str) -> list[dict]:
+    """Strictly parse a UTF-8 CSV of multi-plant candidate projects (1..100 rows)."""
+    if not isinstance(raw_csv, str) or not raw_csv.strip():
+        raise ValueError("invalid_portfolio_csv")
+    text = raw_csv.lstrip("\ufeff")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or tuple(f.strip() for f in reader.fieldnames) != CSV_COLUMNS:
+        raise ValueError("invalid_portfolio_csv_headers")
+    projects = []
+    seen_ids = set()
+    for row in reader:
+        if None in row or any(v is None for v in row.values()):
+            raise ValueError("invalid_portfolio_csv")
+        if all(not str(v).strip() for v in row.values()):
+            continue
+        pid = row["id"].strip()
+        site = row["site"].strip()
+        group = row["group"].strip() or site
+        title = row["title"].strip()
+        if not pid or not site or not title or len(pid) > 64 or len(site) > 64 or len(group) > 64 or len(title) > 1200:
+            raise ValueError("invalid_portfolio_csv")
+        if pid in seen_ids:
+            raise ValueError("duplicate_candidate_id")
+        seen_ids.add(pid)
+        projects.append({
+            "id": pid,
+            "site": site,
+            "group": group,
+            "title": title,
+            "title_en": title,
+            "upfront_yuan": _parse_money(row["upfront_yuan"], allow_negative=False),
+            "net_yuan": _parse_money(row["net_yuan"], allow_negative=True),
+            "saving_yuan": _parse_money(row["saving_yuan"], allow_negative=True, optional=True),
+            "staff": _parse_nonneg_int(row["staff"], 10000),
+            "lead_days": _parse_nonneg_int(row["lead_days"], 3650),
+            "risk_hours": _parse_nonneg_int(row["risk_hours"], 10000),
+            "payback_runs": _parse_nonneg_int(row["payback_runs"], 10000, optional=True),
+            "requires_idle_confirm": _parse_bool(row["requires_idle_confirm"]),
+            "confirm_idle": _parse_bool(row["confirm_idle"]),
+        })
+        if len(projects) > 100:
+            raise ValueError("too_many_portfolio_projects")
+    if not projects:
+        raise ValueError("empty_portfolio_csv")
+    return projects
 
 
 def optimize_opsd(request: dict) -> dict:
@@ -192,7 +323,7 @@ def optimize_opsd(request: dict) -> dict:
         max_payback_runs=request.get("max_payback_runs"),
         risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
     )
-    return {
+    payload = {
         "version": VERSION,
         "source": "opsd",
         "date_utc": date_utc,
@@ -209,6 +340,7 @@ def optimize_opsd(request: dict) -> dict:
         "frontier": frontier,
         **solved,
     }
+    return {**payload, "portfolio_token": _portfolio_token(payload)}
 
 
 def optimize_custom(request: dict) -> dict:
@@ -235,7 +367,7 @@ def optimize_custom(request: dict) -> dict:
         max_payback_runs=request.get("max_payback_runs"),
         risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
     )
-    return {
+    payload = {
         "version": VERSION,
         "source": "custom",
         "assumption_source": "entered",
@@ -246,3 +378,4 @@ def optimize_custom(request: dict) -> dict:
         "frontier": frontier,
         **solved,
     }
+    return {**payload, "portfolio_token": _portfolio_token(payload)}

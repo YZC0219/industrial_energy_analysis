@@ -11,6 +11,8 @@ from apps.platform import app
 
 OPT = "/api/v2/decisions/opsd/portfolio/optimize"
 DEFAULTS = OPT + "/defaults"
+TEMPLATE = "/api/v2/decisions/opsd/portfolio/template.csv"
+IMPORT_CSV = "/api/v2/decisions/opsd/portfolio/import-csv"
 
 
 @pytest.fixture
@@ -85,6 +87,54 @@ def test_custom_100k_enterprise_portfolio(client):
     assert data["summary"]["total_staff"] == 8
     assert len(data["frontier"]) == 7
     assert [p["budget_yuan"] for p in data["frontier"]] == [0.0, 25000.0, 50000.0, 75000.0, 100000.0, 125000.0, 150000.0]
+    assert len(data["portfolio_token"]) == 64
+    # Deterministic SHA-256 fingerprint matches across identical calls and changes when policy changes.
+    assert client.post(OPT, json=payload).json()["portfolio_token"] == data["portfolio_token"]
+    assert client.post(OPT, json={**payload, "budget_yuan": 80000.0}).json()["portfolio_token"] != data["portfolio_token"]
+
+
+def test_csv_template_and_batch_import_round_trip(client, monkeypatch):
+    blank = client.get(TEMPLATE)
+    assert blank.status_code == 200 and blank.headers["cache-control"] == "no-store"
+    assert blank.content.startswith(b"\xef\xbb\xbfid,site,group,title,")
+
+    sample = client.get(TEMPLATE + "?sample=true")
+    assert sample.status_code == 200
+    csv_text = sample.content.decode("utf-8-sig")
+    imported = client.post(IMPORT_CSV, json={
+        "csv": csv_text,
+        **ENTERPRISE_DEMO["policy"],
+    })
+    assert imported.status_code == 200
+    data = imported.json()
+    assert len(data["projects"]) == 8
+    assert data["summary"]["total_net_yuan"] == pytest.approx(154500.0)
+    assert data["summary"]["total_upfront_yuan"] == pytest.approx(97000.0)
+    assert len(data["portfolio_token"]) == 64
+
+    # Reject bad headers, fractional cents, bad booleans, duplicate IDs, and blank CSV.
+    for bad_csv in (
+        "wrong,header\n1,2\n",
+        "id,site,group,title,upfront_yuan,net_yuan,saving_yuan,staff,lead_days,risk_hours,payback_runs,requires_idle_confirm,confirm_idle\n",
+        "id,site,group,title,upfront_yuan,net_yuan,saving_yuan,staff,lead_days,risk_hours,payback_runs,requires_idle_confirm,confirm_idle\nA,P1,G1,T,10.123,20,,1,5,1,2,false,false\n",
+        "id,site,group,title,upfront_yuan,net_yuan,saving_yuan,staff,lead_days,risk_hours,payback_runs,requires_idle_confirm,confirm_idle\nA,P1,G1,T,10,20,,1,5,1,2,maybe,false\n",
+        "id,site,group,title,upfront_yuan,net_yuan,saving_yuan,staff,lead_days,risk_hours,payback_runs,requires_idle_confirm,confirm_idle\nA,P1,G1,T1,10,20,,1,5,1,2,false,false\nA,P2,G2,T2,10,20,,1,5,1,2,false,false\n",
+    ):
+        assert client.post(IMPORT_CSV, json={"csv": bad_csv, **ENTERPRISE_DEMO["policy"]}).status_code == 422
+
+    # Auth isolation on template & import endpoints.
+    monkeypatch.setenv("ENERGY_AUTH_MODE", "token")
+    monkeypatch.setenv("ENERGY_AUTH_TOKENS_JSON", json.dumps({
+        "p01_only": {"subject": "p01", "role": "plant_viewer", "allowed_plant_ids": ["P01"]},
+        "opsd_reader": {"subject": "opsd", "role": "plant_viewer", "allowed_plant_ids": ["REAL_OPSD_DE"]},
+    }))
+    assert client.get(TEMPLATE).status_code == 401
+    assert client.get(TEMPLATE, headers={"Authorization": "Bearer p01_only"}).status_code == 403
+    assert client.post(IMPORT_CSV, json={"csv": csv_text, **ENTERPRISE_DEMO["policy"]},
+                       headers={"Authorization": "Bearer p01_only"}).status_code == 403
+    assert client.get(TEMPLATE, headers={"Authorization": "Bearer opsd_reader"}).status_code == 200
+    assert client.post(IMPORT_CSV, json={"csv": csv_text, **ENTERPRISE_DEMO["policy"]},
+                       headers={"Authorization": "Bearer opsd_reader"}).status_code == 200
 
 
 def test_validation_transport_and_auth_isolation(client, monkeypatch):
@@ -118,6 +168,8 @@ def test_openapi_v1_frozen_and_v2_scoped(client):
     assert all(p.startswith("/api/v2/decisions/") for p in v2)
     assert set(v2[DEFAULTS]) == {"get"}
     assert set(v2[OPT]) == {"post"}
+    assert set(v2[TEMPLATE]) == {"get"}
+    assert set(v2[IMPORT_CSV]) == {"post"}
     asset = client.get("/decisions/portfolio_opt_view.js")
     assert asset.status_code == 200 and asset.headers["content-type"].split(";")[0] == "text/javascript"
     assert asset.headers["cache-control"] == "no-cache"

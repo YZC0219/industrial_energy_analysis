@@ -92,6 +92,11 @@ function customEditor(projects) {
     <td><button type="button" class="secondary op-del-proj" data-del-project="${idx}"${projects.length <= 1 ? ' disabled' : ''}>${t('移除', 'Remove')}</button></td>
   </tr>`).join('');
   return `<details id="opOptEditor"><summary>${t('编辑自定义候选项目', 'Edit custom candidate projects')} · ${projects.length}</summary>
+    <div class="op-csv-bar">
+      <a id="opOptBlankCsv" class="op-jump" href="/api/v2/decisions/opsd/portfolio/template.csv" download>${t('下载空白模板 CSV ↓', 'Blank CSV template ↓')}</a>
+      <a id="opOptSampleCsv" class="op-jump" href="/api/v2/decisions/opsd/portfolio/template.csv?sample=true" download>${t('下载 10 万示例 CSV ↓', 'Sample 100k CSV ↓')}</a>
+      <label class="op-csv-upload">${t('批量导入项目 CSV', 'Import projects CSV')}<input type="file" id="opOptCsvFile" accept=".csv"></label>
+    </div>
     <div class="table-wrap"><table id="opOptProjectList">
       <thead><tr><th>${t('工厂', 'Site')}</th><th>${t('互斥组', 'Group')}</th><th>${t('项目名称', 'Project')}</th>
         <th>${t('投入', 'Upfront')}</th><th>${t('预计净收益', 'Net')}</th><th>${t('人员', 'Staff')}</th>
@@ -224,9 +229,13 @@ export function portfolioOptView(result, defaults, customProjects = []) {
         ${esc(fmtBinding(s.binding_constraints))}</div>
     </div>
     <p class="op-hint">${t('仅用于投资决策试算，不控制现场设备；预计收益不计入已核验台账。',
-      'Decision support only (no device control). Projected estimates are kept separate from verified actuals.')}</p>
+      'Decision support only (no device control). Projected estimates are kept separate from verified actuals.')}
+      ${result.portfolio_token ? `<span id="opOptToken" class="op-token">${t('快照指纹 ', 'Snapshot ')}${esc(result.portfolio_token.slice(0, 12))}</span>` : ''}</p>
     <div class="op-intro"><strong>${t('推荐入选方案组合', 'Recommended portfolio')}</strong>
-      <button type="button" id="opOptExportCsv" class="secondary">${t('导出方案 CSV ↓', 'Export CSV ↓')}</button></div>
+      <span class="op-export-btns">
+        <button type="button" id="opOptExportCsv" class="secondary">${t('导出方案 CSV ↓', 'Export CSV ↓')}</button>
+        <button type="button" id="opOptExportJson" class="secondary">${t('导出审批快照 JSON ↓', 'Approval JSON ↓')}</button>
+      </span></div>
     ${selectedRowsCount(result)}
     ${result.frontier && result.frontier.length > 1 ? `<div class="op-intro"><strong>${t('预算敏感性与有效前沿', 'Budget sensitivity frontier')}</strong>
       <span>${t('点击预算档位快速重算', 'Click any budget tier to recalculate')}</span></div>${frontierSvg(result.frontier)}` : ''}
@@ -252,6 +261,32 @@ function csvCell(value) {
   let text = value == null ? '' : String(value);
   if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function exportPortfolioJson(result) {
+  const snapshot = {
+    version: result.version,
+    portfolio_token: result.portfolio_token,
+    source: result.source,
+    date_utc: result.date_utc ?? null,
+    mode: result.mode ?? null,
+    assumption_source: result.assumption_source,
+    device_control: false,
+    is_estimate: true,
+    note: result.note,
+    note_en: result.note_en,
+    policy: result.policy,
+    summary: result.summary,
+    selected: result.selected,
+    frontier: result.frontier,
+    candidates: result.candidates,
+  };
+  const stamp = result.date_utc || 'custom';
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], {type: 'application/json;charset=utf-8'}));
+  link.download = `EnergyTrace-portfolio-snapshot-${result.source}-${stamp}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 
 export function exportPortfolioCsv(result) {

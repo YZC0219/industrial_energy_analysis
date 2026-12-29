@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 
 from tools.verify_decision_browser import run_browser
 
@@ -70,6 +71,17 @@ def exercise(page, url, folder):
     assert sum(1 for r in rows if r["selected"] == "true") == 4
     assert all(r["is_estimate"] == "true" for r in rows)
 
+    # 4b. Export approval snapshot JSON and verify SHA-256 portfolio_token & structure
+    with page.expect_download() as jdl:
+        page.click("#opOptExportJson")
+    json_path = folder / "portfolio-snapshot.json"
+    jdl.value.save_as(json_path)
+    snap = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(snap["portfolio_token"]) == 64
+    assert snap["device_control"] is False and snap["is_estimate"] is True
+    assert snap["summary"]["total_net_yuan"] == 154500.0 and len(snap["frontier"]) == 7
+    assert snap["portfolio_token"][:12] in page.inner_text("#opOptToken")
+
     # 5. Add a high-value custom project inside the editor -> immediately re-optimizes and beats 154,500!
     page.click("#opOptEditor summary")
     page.fill('#opOptAddForm [name="site"]', "P04")
@@ -84,6 +96,21 @@ def exercise(page, url, folder):
     expect(page.locator("#opOptNet")).not_to_contain_text("154,500.00")
     assert "四厂屋顶光伏" in page.inner_text("#opOptSelected")
     inspect("enterprise-100k-edited", 1440, 960)
+
+    # 5b. Batch import a fresh multi-plant CSV file -> replaces projects and solves immediately
+    page.click("#opOptEditor summary")
+    batch_csv = (
+        "id,site,group,title,upfront_yuan,net_yuan,saving_yuan,staff,lead_days,risk_hours,payback_runs,requires_idle_confirm,confirm_idle\r\n"
+        "CSV-A,P05,P05:led,五厂智能照明改造,20000.00,45000.00,5416.67,2,10,3,4,false,false\r\n"
+        "CSV-B,P06,P06:heat,六厂空压余热回收,35000.00,82000.00,9750.00,3,20,5,5,false,false\r\n"
+    )
+    page.set_input_files("#opOptCsvFile", {
+        "name": "batch-plants.csv", "mimeType": "text/csv", "buffer": batch_csv.encode("utf-8-sig"),
+    })
+    expect(page.locator("#opOptNet")).to_contain_text("127,000.00")
+    assert "五厂智能照明改造" in page.inner_text("#opOptSelected")
+    assert "六厂空压余热回收" in page.inner_text("#opOptSelected")
+    inspect("batch-csv-imported", 1440, 960)
 
     # 6. Reset defaults restores original 8 projects and 154,500.00
     page.click("#opOptReset")

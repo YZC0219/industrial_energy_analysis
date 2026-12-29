@@ -2,7 +2,7 @@
 import {t} from './locale.js';
 import {configureEvidence} from './window_view.js';
 import {portfolioView, exportObservations} from './portfolio_view.js';
-import {portfolioOptView, exportPortfolioCsv} from './portfolio_opt_view.js';
+import {portfolioOptView, exportPortfolioCsv, exportPortfolioJson} from './portfolio_opt_view.js';
 import {comparisonCurve} from './curves.js';
 import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_view.js';
 
@@ -36,6 +36,11 @@ const messages = {
   bad_temperature:t('请核对日均温度，范围为 −90 至 60 °C，最多三位小数。','Check daily mean temperatures from −90 to 60 °C, up to three decimals.'),
   window_gap:t('日期不连续，请核对缺失日。','Check for missing calendar days.'),
   unreliable_adjustment:t('这段记录无法可靠校正，只能保留对比。','Adjustment is unreliable. Keep the observations without credit.'),
+  invalid_portfolio_csv_headers:t('CSV 表头不匹配，请先下载标准候选模板再填写。','CSV headers do not match. Download the template first.'),
+  invalid_portfolio_csv:t('CSV 字段格式有误，请核对金额（最多两位小数）、整数项和布尔值。','Invalid CSV fields. Check amounts (<=2 decimals), integers and booleans.'),
+  empty_portfolio_csv:t('CSV 中没有有效项目行。','The uploaded CSV has no project rows.'),
+  duplicate_candidate_id:t('CSV 中存在重复的项目编号（id），请确保唯一。','Duplicate project ID found in CSV.'),
+  too_many_portfolio_projects:t('单次最多导入 100 个候选项目。','At most 100 candidate projects can be imported at once.'),
   invalid:t('请检查填写内容，必填项不能只含空格。','Check the required fields. Blank entries are invalid.')
 };
 
@@ -170,7 +175,11 @@ export function open(site, meter, plan) {
       ...optDefaults.opsd_policy,
       ...(plan?.date_utc ? {date_utc:plan.date_utc, mode:plan.mode || 'auto'} : {})
     };
-    const result = await request('', reqBody, '/api/v2/decisions/opsd/portfolio/optimize');
+    const isImport = Boolean(reqBody._csvImport);
+    const endpoint = isImport ? '/api/v2/decisions/opsd/portfolio/import-csv' : '/api/v2/decisions/opsd/portfolio/optimize';
+    const sendBody = isImport ? (({ _csvImport, ...rest }) => rest)(reqBody) : reqBody;
+    const result = await request('', sendBody, endpoint);
+    if (isImport && Array.isArray(result.projects)) customProjects = result.projects;
     page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects),list);
     $('opMeter').textContent = result.source === 'custom'
       ? t('10 万元多厂预算演练 · 0-1 MILP 全局最优','CNY 100k multi-plant demo · Exact 0-1 MILP')
@@ -222,6 +231,22 @@ export function open(site, meter, plan) {
     };
     $('opOptForm').onsubmit = e=>{ e.preventDefault(); run(()=>portfolioOpt(readForm())); };
     if ($('opOptExportCsv')) $('opOptExportCsv').onclick = ()=>exportPortfolioCsv(result);
+    if ($('opOptExportJson')) $('opOptExportJson').onclick = ()=>exportPortfolioJson(result);
+    if ($('opOptCsvFile')) {
+      $('opOptCsvFile').onchange = async e=>{
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 131072) {
+          error.textContent = messages.invalid_portfolio_csv;
+          error.hidden = false;
+          return;
+        }
+        const csvText = await file.text();
+        const formVals = readForm();
+        const { source, projects, ...caps } = formVals;
+        run(()=>portfolioOpt({ _csvImport: true, csv: csvText, ...caps }));
+      };
+    }
     body.querySelectorAll('[data-frontier-budget]').forEach(btn=>{
       btn.onclick = ()=>run(()=>portfolioOpt(readForm(Number(btn.dataset.frontierBudget))));
     });

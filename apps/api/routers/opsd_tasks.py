@@ -228,6 +228,42 @@ def portfolio_optimize_defaults(principal: Reader):
     }
 
 
+class PortfolioCsvImportQuery(Input):
+    csv: str = Field(min_length=1, max_length=131072)
+    budget_yuan: Amount = 100000.0
+    staff_limit: int = Field(8, ge=0, le=10000, strict=True)
+    max_lead_days: int = Field(45, ge=0, le=3650, strict=True)
+    max_risk_hours: int = Field(24, ge=0, le=10000, strict=True)
+    max_total_risk_hours: int | None = Field(45, ge=0, le=100000, strict=True)
+    max_projects: int | None = Field(5, ge=1, le=100, strict=True)
+    max_payback_runs: int | None = Field(18, ge=0, le=10000, strict=True)
+    risk_penalty_yuan: Amount = 0.0
+
+    @field_validator("budget_yuan", "risk_penalty_yuan")
+    @classmethod
+    def whole_cents(cls, value):
+        scaled(value, 100, 10**12)
+        return value
+
+
+@router.get("/portfolio/template.csv", tags=["OPSD"])
+def portfolio_template_csv(principal: Reader, sample: bool = False):
+    """Download UTF-8 CSV template for batch importing multi-plant candidate projects."""
+    content = opsd_portfolio_plan.projects_csv_template(sample=sample)
+    name = "EnergyTrace-portfolio-sample.csv" if sample else "EnergyTrace-portfolio-template.csv"
+    return Response(content.encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/portfolio/import-csv", tags=["OPSD"])
+def portfolio_import_csv(body: PortfolioCsvImportQuery, principal: Reader):
+    """Parse a UTF-8 CSV of cross-plant projects and solve the exact optimal portfolio."""
+    projects = opsd_portfolio_plan.parse_projects_csv(body.csv)
+    payload = {**body.model_dump(mode="json", exclude={"csv"}), "projects": projects}
+    result = opsd_portfolio_plan.optimize_custom(payload)
+    return {**result, "projects": projects}
+
+
 @router.post("/portfolio/optimize", tags=["OPSD"])
 def portfolio_optimize(body: PortfolioOptimizeQuery, principal: Reader):
     """Select the exact optimal cross-plant portfolio under budget, staff, lead-time and risk limits."""
