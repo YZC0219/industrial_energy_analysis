@@ -160,3 +160,6 @@
 #opDesk .op-export-btns,#opDesk .op-csv-bar {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 #opDesk .op-csv-upload {display:inline-flex;flex-direction:column;gap:4px;font-size:12px;margin:0}
 #opDesk .op-token {display:inline-block;margin-left:6px;font-family:monospace;font-size:12px;padding:1px 6px;border-radius:4px;background:var(--tint);color:var(--primary)}
+#opDesk .op-proposals {margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+#opDesk .op-prop-card {border:1px solid var(--rule);border-radius:9px;padding:10px 12px;margin-top:8px;background:var(--surface)}
+#opDesk .op-prop-form {margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}

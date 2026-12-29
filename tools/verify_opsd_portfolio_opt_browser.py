@@ -112,6 +112,20 @@ def exercise(page, url, folder):
     assert "六厂空压余热回收" in page.inner_text("#opOptSelected")
     inspect("batch-csv-imported", 1440, 960)
 
+    # 5c. Submit imported portfolio for approval -> persists in SQLite -> approve v1 -> v2!
+    page.click("#opOptProposeBox summary")
+    page.fill('#opOptProposeForm [name="title"]', "五六厂批量导入组合立项")
+    page.fill('#opOptProposeForm [name="actor"]', "能源总监")
+    page.fill('#opOptProposeForm [name="rationale"]', "总投入 5.5 万元，预计净收益 12.7 万元")
+    page.click("#opOptProposeBtn")
+    expect(page.locator("#opOptProposals")).to_contain_text("五六厂批量导入组合立项")
+    expect(page.locator("#opOptProposals")).to_contain_text("待审批 · v1")
+    page.fill('.op-prop-form [name="actor"]', "分管副总")
+    page.fill('.op-prop-form [name="note"]', "核验指纹无误，批准实施")
+    page.click('.op-prop-form button[value="approve"]')
+    expect(page.locator("#opOptProposals")).to_contain_text("已批准 · v2")
+    inspect("proposal-approved", 1440, 960)
+
     # 6. Reset defaults restores original 8 projects and 154,500.00
     page.click("#opOptReset")
     expect(page.locator("#opOptNet")).to_contain_text("154,500.00")

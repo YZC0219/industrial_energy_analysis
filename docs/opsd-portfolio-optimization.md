@@ -29,7 +29,8 @@
 2. 点击「整改台账 → 跨厂投资组合优化」，即可在「德国三厂实测数据」与「10 万元多厂预算演练」之间切换，调节预算、人员、周期与风险上限实时求解。
 3. **预算敏感性与有效前沿**：页面自动按 `0%–150%` 预算阶梯（7 个档位）求解全局最优净收益并绘制原生 SVG 有效前沿曲线；点击任意预算档位按钮即可一键重算对比边际拐点。
 4. **自定义多厂编辑、CSV 批量导入与审批快照导出**：在自定义模式下可展开「编辑自定义候选项目」直接新增/移除项目，也可通过「下载空白模板 CSV ↓」「下载 10 万示例 CSV ↓」在 Excel 批量整理多厂候选项目后「批量导入项目 CSV」一键求解（最多 100 项，严格校验表头、整数分和重复编号）；点击「导出方案 CSV ↓」下载 Excel 明细表，点击「导出审批快照 JSON ↓」下载附带 64 位 SHA-256 不可篡改指纹（`portfolio_token`）、完整约束、有效前沿与筛除原因的审批归档快照；德国三厂模式下每个入选方案行提供「查看逐时与分派 ↗」直达入口。
-5. 本功能严格保持**设备侧只读**，不会向现场设备下发控制指令，也不把预计收益记入[已核验实际收益台账](opsd-periods.md)。
+5. **立项审批台账与状态机**：具有写入权限的管理员可在页面直接提交当前最优组合立项审批（服务端重算并校验 64 位 SHA-256 `portfolio_token` 防止篡改，拒绝空组合），在 SQLite 审批台账中按乐观锁版本完成 `待审批 → 批准 / 退回 / 撤回` 全流程留痕；只读访客仅可查看审批台账与历史。
+6. 本功能严格保持**设备侧只读**，不会向现场设备下发控制指令，也不把预计收益记入[已核验实际收益台账](opsd-periods.md)。
 
 ## English
 
@@ -50,6 +51,7 @@ EnergyTrace solves a two-pass exact 0-1 MILP (`intelligence/optimization/portfol
 - `GET /api/v2/decisions/opsd/portfolio/template.csv` — download a blank or sample (`?sample=true`) UTF-8 BOM CSV template for batch project entry.
 - `POST /api/v2/decisions/opsd/portfolio/import-csv` — strictly validate up to 100 multi-plant projects from UTF-8 CSV and solve the exact MILP optimum and 7-point frontier.
 - `POST /api/v2/decisions/opsd/portfolio/optimize` — read-only optimization (`source: "opsd"` or `"custom"`), returning the optimal portfolio, monotonic 7-point budget sensitivity `frontier`, and deterministic SHA-256 `portfolio_token`, protected by OPSD plant reader authorization.
+- `GET/POST /api/v2/decisions/opsd/portfolio/proposals` and `POST .../proposals/{id}/events` — persistent local SQLite portfolio approval ledger (`proposed → approved / rejected / withdrawn`) with server-side `portfolio_token` tamper verification, optimistic concurrency revisions, and writer authorization / token subject binding.
 - In the local workbench (**Tasks → Portfolio optimizer**), operators can click any budget tier on the SVG frontier chart to recalculate, add/remove or batch-import custom multi-plant projects from CSV, export the full candidate audit table as UTF-8 CSV (`is_estimate=true`) or signed approval snapshot JSON, and jump directly from selected German sites to hourly schedules and task assignment.
 
 ```powershell

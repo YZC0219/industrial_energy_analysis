@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Response
 from pydantic import Field, StrictBool, field_validator
 
-from apps import opsd_portfolio, opsd_portfolio_plan, opsd_priorities, opsd_tasks as service
+from apps import opsd_portfolio, opsd_portfolio_plan, opsd_priorities, opsd_tasks as service, portfolio_ledger
 from apps.api.auth import (
     Principal, auth_mode, authorize_plant, get_current_principal, require_writer, workspace_plant,
 )
@@ -262,6 +262,56 @@ def portfolio_import_csv(body: PortfolioCsvImportQuery, principal: Reader):
     payload = {**body.model_dump(mode="json", exclude={"csv"}), "projects": projects}
     result = opsd_portfolio_plan.optimize_custom(payload)
     return {**result, "projects": projects}
+
+
+class PortfolioProposalCreate(Input):
+    title: Name
+    actor: Name
+    rationale: Text
+    request: PortfolioOptimizeQuery
+    portfolio_token: Token
+
+
+class PortfolioProposalEvent(Input):
+    operation: Literal["approve", "reject", "withdraw"]
+    revision: int = Field(ge=1, strict=True)
+    actor: Name
+    note: Text
+
+
+@router.get("/portfolio/proposals", tags=["OPSD"])
+def list_portfolio_proposals(principal: Reader):
+    """List saved cross-plant investment portfolio approval proposals."""
+    return {
+        "items": portfolio_ledger.store().list(),
+        "can_write": principal.can_write,
+        "subject": _subject(principal),
+    }
+
+
+@router.post("/portfolio/proposals", status_code=201, tags=["OPSD"])
+def create_portfolio_proposal(body: PortfolioProposalCreate, principal: Writer):
+    """Verify SHA-256 portfolio_token on server and submit an immutable portfolio for approval."""
+    payload = body.model_dump(mode="json")
+    return portfolio_ledger.submit_proposal(payload, _subject(principal) or body.actor)
+
+
+@router.get("/portfolio/proposals/{proposal_id}", tags=["OPSD"])
+def get_portfolio_proposal(proposal_id: str, principal: Reader):
+    """Retrieve a saved portfolio approval proposal and its full audit history."""
+    return portfolio_ledger.store().get(proposal_id)
+
+
+@router.post("/portfolio/proposals/{proposal_id}/events", tags=["OPSD"])
+def record_portfolio_proposal_event(proposal_id: str, body: PortfolioProposalEvent, principal: Writer):
+    """Approve, reject or withdraw a portfolio proposal with optimistic concurrency."""
+    return portfolio_ledger.store().transition(
+        proposal_id,
+        operation=body.operation,
+        revision=body.revision,
+        actor=_subject(principal) or body.actor,
+        note=body.note,
+    )
 
 
 @router.post("/portfolio/optimize", tags=["OPSD"])

@@ -150,7 +150,68 @@ function selectedTable(result) {
   </table></div>`;
 }
 
-export function portfolioOptView(result, defaults, customProjects = []) {
+const propStatusLabels = {
+  proposed: () => t('待审批', 'Proposed'),
+  approved: () => t('已批准', 'Approved'),
+  rejected: () => t('已退回', 'Rejected'),
+  withdrawn: () => t('已撤回', 'Withdrawn'),
+};
+
+function approvalSection(result, proposalsState) {
+  const items = proposalsState?.items || [];
+  const canWrite = proposalsState?.can_write !== false;
+  const subject = proposalsState?.subject || '';
+  const defaultTitle = result.source === 'custom'
+    ? t('多厂节能组合立项', 'Multi-plant portfolio proposal')
+    : t(`${result.date_utc} 三厂组合立项`, `${result.date_utc} 3-site portfolio`);
+
+  const submitForm = canWrite && result.summary.selected_count > 0 ? `<details id="opOptProposeBox">
+    <summary>${t('提交当前最优组合立项审批', 'Submit optimal portfolio for approval')}</summary>
+    <form id="opOptProposeForm" class="op-add-form">
+      <div class="op-pair">
+        <label>${t('立项标题', 'Proposal title')}<input name="title" maxlength="64" value="${esc(defaultTitle)}" required></label>
+        <label>${t('提交人', 'Proposer')}<input name="actor" maxlength="64" required ${subject ? `readonly value="${esc(subject)}"` : `placeholder="${t('姓名或班组', 'Name or team')}"`}></label>
+      </div>
+      <label>${t('立项依据与说明', 'Rationale')}<textarea name="rationale" maxlength="1200" rows="2" required placeholder="${t('说明预算依据、实施排期与风险确认情况', 'Summarize budget, schedule and risk checks')}"></textarea></label>
+      <div class="op-submit"><button type="submit" id="opOptProposeBtn" class="primary">${t('提交审批并锁存指纹', 'Submit & lock snapshot')}</button></div>
+    </form>
+  </details>` : '';
+
+  const cards = items.map(item => {
+    const canApprove = canWrite && item.status === 'proposed';
+    const canWithdraw = canWrite && (item.status === 'proposed' || item.status === 'approved');
+    const actions = (canApprove || canWithdraw) ? `<form class="op-prop-form" data-prop-id="${esc(item.id)}" data-prop-rev="${item.revision}">
+      <div class="op-pair">
+        <label>${t('审批人', 'Reviewer')}<input name="actor" maxlength="64" required ${subject ? `readonly value="${esc(subject)}"` : `placeholder="${t('审批人姓名', 'Reviewer')}"`}></label>
+        <label>${t('审批意见', 'Note')}<input name="note" maxlength="200" required placeholder="${t('填写审批或撤回说明', 'Decision note')}"></label>
+      </div>
+      <div class="op-frontier-pills">
+        ${canApprove ? `<button type="submit" name="operation" value="approve" class="primary">${t('批准', 'Approve')}</button>
+          <button type="submit" name="operation" value="reject" class="secondary">${t('退回', 'Reject')}</button>` : ''}
+        ${canWithdraw ? `<button type="submit" name="operation" value="withdraw" class="secondary">${t('撤回', 'Withdraw')}</button>` : ''}
+      </div>
+    </form>` : '';
+    return `<div class="op-prop-card" data-proposal="${esc(item.id)}" data-status="${esc(item.status)}">
+      <div class="op-intro">
+        <strong>${esc(item.title)}</strong>
+        <span class="op-state" data-state="${esc(item.status)}">${esc(propStatusLabels[item.status] ? propStatusLabels[item.status]() : item.status)} · v${item.revision}</span>
+      </div>
+      <p class="op-hint">${esc(item.actor)} · ${t(`入选 ${item.selected_count} 项`, `${item.selected_count} selected`)} ·
+        ${t('投入 ', 'Upfront ')}${esc(money(item.total_upfront_yuan))} · ${t('预计净收益 ', 'Net ')}${esc(money(item.total_net_yuan))} ·
+        ${t('人员 ', 'Staff ')}${item.total_staff} · <span class="op-token">${esc(item.portfolio_token.slice(0, 10))}</span></p>
+      ${actions}
+    </div>`;
+  }).join('');
+
+  return `${submitForm}
+  <section id="opOptProposals" class="op-proposals" aria-label="${t('投资组合审批台账', 'Portfolio approval ledger')}">
+    <div class="op-intro"><strong>${t('投资组合审批台账', 'Portfolio approval ledger')} · ${items.length}</strong>
+      <span>${canWrite ? t('本地 SQLite 留痕', 'Local SQLite ledger') : t('只读', 'Read only')}</span></div>
+    ${items.length ? cards : `<p class="op-hint">${t('尚未提交跨厂组合立项。求解满意后可展开上方表单提交审批。', 'No portfolio proposals yet. Submit the optimal portfolio above for approval.')}</p>`}
+  </section>`;
+}
+
+export function portfolioOptView(result, defaults, customProjects = [], proposalsState = null) {
   const isCustom = result.source === 'custom';
   const p = result.policy;
   const s = result.summary;
@@ -247,6 +308,7 @@ export function portfolioOptView(result, defaults, customProjects = []) {
         'opOptCandidates'
       )}
     </details>
+    ${approvalSection(result, proposalsState)}
   </section>`;
 }
 

@@ -41,6 +41,11 @@ const messages = {
   empty_portfolio_csv:t('CSV 中没有有效项目行。','The uploaded CSV has no project rows.'),
   duplicate_candidate_id:t('CSV 中存在重复的项目编号（id），请确保唯一。','Duplicate project ID found in CSV.'),
   too_many_portfolio_projects:t('单次最多导入 100 个候选项目。','At most 100 candidate projects can be imported at once.'),
+  changed_portfolio:t('组合条件或计算结果已变化，请重新求解后再提交审批。','Portfolio inputs or results changed. Recalculate before submitting.'),
+  empty_portfolio:t('当前组合没有入选项目，无法提交立项审批。','Cannot submit an empty portfolio with zero selected projects.'),
+  stale_revision:t('该审批记录已被他人更新，请刷新后重试。','This proposal was updated elsewhere. Refresh and try again.'),
+  invalid_transition:t('当前状态不允许执行此审批操作。','This approval action is not allowed in the current state.'),
+  proposal_not_found:t('未找到该组合审批记录。','Portfolio proposal not found.'),
   invalid:t('请检查填写内容，必填项不能只含空格。','Check the required fields. Blank entries are invalid.')
 };
 
@@ -178,9 +183,15 @@ export function open(site, meter, plan) {
     const isImport = Boolean(reqBody._csvImport);
     const endpoint = isImport ? '/api/v2/decisions/opsd/portfolio/import-csv' : '/api/v2/decisions/opsd/portfolio/optimize';
     const sendBody = isImport ? (({ _csvImport, ...rest }) => rest)(reqBody) : reqBody;
-    const result = await request('', sendBody, endpoint);
+    const [result, proposalsState] = await Promise.all([
+      request('', sendBody, endpoint),
+      request('', null, '/api/v2/decisions/opsd/portfolio/proposals')
+    ]);
     if (isImport && Array.isArray(result.projects)) customProjects = result.projects;
-    page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects),list);
+    const savedRequest = isImport
+      ? { source: 'custom', ...(({ csv, ...rest }) => rest)(sendBody), projects: customProjects }
+      : sendBody;
+    page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects,proposalsState),list);
     $('opMeter').textContent = result.source === 'custom'
       ? t('10 万元多厂预算演练 · 0-1 MILP 全局最优','CNY 100k multi-plant demo · Exact 0-1 MILP')
       : t('德国工业电表 1–3 · 预算/人员/周期/风险组合优化','German meters 1–3 · Budget/staff/lead/risk MILP');
@@ -279,6 +290,41 @@ export function open(site, meter, plan) {
         run(()=>portfolioOpt(readForm()));
       };
     }
+    if ($('opOptProposeForm')) {
+      $('opOptProposeForm').onsubmit = e=>{
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        run(async ()=>{
+          await request('', {
+            title: String(fd.get('title') || '').trim(),
+            actor: String(fd.get('actor') || '').trim(),
+            rationale: String(fd.get('rationale') || '').trim(),
+            request: savedRequest,
+            portfolio_token: result.portfolio_token
+          }, '/api/v2/decisions/opsd/portfolio/proposals');
+          await portfolioOpt(savedRequest);
+        });
+      };
+    }
+    body.querySelectorAll('.op-prop-form').forEach(form=>{
+      form.onsubmit = e=>{
+        e.preventDefault();
+        const op = e.submitter?.value;
+        if (!op) return;
+        const fd = new FormData(form);
+        const pid = form.dataset.propId;
+        const rev = Number(form.dataset.propRev);
+        run(async ()=>{
+          await request('', {
+            operation: op,
+            revision: rev,
+            actor: String(fd.get('actor') || '').trim(),
+            note: String(fd.get('note') || '').trim()
+          }, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(pid)}/events`);
+          await portfolioOpt(savedRequest);
+        });
+      };
+    });
   }
 
   async function list(offerPlan=false) {
