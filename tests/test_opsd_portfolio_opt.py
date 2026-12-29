@@ -1,0 +1,119 @@
+"""API, authorization, real 3-site reconciliation, and OpenAPI contract tests for portfolio optimization."""
+import copy
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from apps.api.app import app as legacy
+from apps.opsd_portfolio_plan import DEFAULT_OPSD_POLICY, ENTERPRISE_DEMO
+from apps.platform import app
+
+OPT = "/api/v2/decisions/opsd/portfolio/optimize"
+DEFAULTS = OPT + "/defaults"
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENERGY_AUTH_MODE", "disabled")
+    ledger = tmp_path / "decisions.sqlite3"
+    monkeypatch.setenv("ENERGY_DECISIONS_DB", str(ledger))
+    with TestClient(app) as session:
+        yield session
+    assert not ledger.exists()
+
+
+def test_real_three_site_opsd_portfolio_and_sensitivity(client):
+    d = client.get(DEFAULTS)
+    assert d.status_code == 200 and d.headers["cache-control"] == "no-store"
+    assert d.json()["device_control"] is False and d.json()["is_estimate"] is True
+
+    # Default policy on 2016-11-29: picks industrial1:reserve (10.44) + industrial3:reserve (27.36) = 37.80.
+    r = client.post(OPT, json=DEFAULT_OPSD_POLICY)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    data = r.json()
+    assert data["version"] == "opsd-portfolio-opt-v1"
+    assert data["source"] == "opsd" and data["assumption_source"] == "example"
+    assert data["device_control"] is False and data["is_estimate"] is True
+    assert data["summary"]["reconciled"] is True
+    assert {item["id"] for item in data["selected"]} == {"industrial1:reserve", "industrial3:reserve"}
+    assert data["summary"]["total_upfront_yuan"] == pytest.approx(12.0)
+    assert data["summary"]["total_net_yuan"] == pytest.approx(37.8)
+    assert data["summary"]["total_staff"] == 2
+    assert data["summary"]["total_risk_hours"] == 11
+
+    # Tightening budget to 8 CNY forces choice of higher-net industrial3:reserve (27.36) over industrial1:reserve (10.44).
+    tight_budget = {**DEFAULT_OPSD_POLICY, "budget_yuan": 8.0}
+    rb = client.post(OPT, json=tight_budget).json()
+    assert [item["id"] for item in rb["selected"]] == ["industrial3:reserve"]
+    assert rb["summary"]["total_net_yuan"] == pytest.approx(27.36)
+    by_id = {c["id"]: c for c in rb["candidates"]}
+    assert by_id["industrial1:reserve"]["status"] == "resource_constrained"
+    assert "budget" in by_id["industrial1:reserve"]["reasons"]
+
+    # Tightening staff to 1 also selects industrial3:reserve and flags staff as binding.
+    tight_staff = {**DEFAULT_OPSD_POLICY, "staff_limit": 1}
+    rs = client.post(OPT, json=tight_staff).json()
+    assert [item["id"] for item in rs["selected"]] == ["industrial3:reserve"]
+    assert "staff" in rs["summary"]["binding_constraints"]
+
+    # Relaxing risk & budget/staff unlocks industrial3:20 (102.56 net with upfront=10) + industrial1:reserve (10.44) = 113.00.
+    relaxed = {
+        **DEFAULT_OPSD_POLICY,
+        "budget_yuan": 20.0, "staff_limit": 3, "max_review_hours": 64, "max_total_risk_hours": 70,
+    }
+    rr = client.post(OPT, json=relaxed).json()
+    assert {item["id"] for item in rr["selected"]} == {"industrial3:20", "industrial1:reserve"}
+    rr_by_id = {c["id"]: c for c in rr["candidates"]}
+    assert rr_by_id["industrial3:reserve"]["status"] == "replaced_by_group"
+
+
+def test_custom_100k_enterprise_portfolio(client):
+    payload = {
+        "source": "custom",
+        **ENTERPRISE_DEMO["policy"],
+        "projects": copy.deepcopy(ENTERPRISE_DEMO["projects"]),
+    }
+    r = client.post(OPT, json=payload)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["source"] == "custom" and data["assumption_source"] == "entered"
+    assert data["summary"]["total_net_yuan"] == pytest.approx(154500.0)
+    assert data["summary"]["total_upfront_yuan"] == pytest.approx(97000.0)
+    assert data["summary"]["total_staff"] == 8
+
+
+def test_validation_transport_and_auth_isolation(client, monkeypatch):
+    # Invalid transport
+    assert client.post(OPT, json=DEFAULT_OPSD_POLICY, headers={"Origin": "https://evil.invalid"}).status_code == 403
+    assert client.post(OPT, content="{}", headers={"Content-Type": "text/plain"}).status_code == 415
+    # Invalid payloads
+    assert client.post(OPT, json={**DEFAULT_OPSD_POLICY, "extra_field": 1}).status_code == 422
+    assert client.post(OPT, json={"source": "custom", "budget_yuan": 100.0}).status_code == 422
+    assert client.post(OPT, json={**DEFAULT_OPSD_POLICY, "budget_yuan": 10.123}).status_code == 422
+    assert client.post(OPT, json={**DEFAULT_OPSD_POLICY, "sites": ["industrial1", "industrial1"]}).status_code == 422
+
+    # Auth isolation: only OPSD plant readers may access.
+    monkeypatch.setenv("ENERGY_AUTH_MODE", "token")
+    monkeypatch.setenv("ENERGY_AUTH_TOKENS_JSON", json.dumps({
+        "p01_only": {"subject": "p01", "role": "plant_viewer", "allowed_plant_ids": ["P01"]},
+        "opsd_reader": {"subject": "opsd", "role": "plant_viewer", "allowed_plant_ids": ["REAL_OPSD_DE"]},
+    }))
+    assert client.get(DEFAULTS).status_code == 401
+    assert client.post(OPT, json=DEFAULT_OPSD_POLICY).status_code == 401
+    assert client.get(DEFAULTS, headers={"Authorization": "Bearer p01_only"}).status_code == 403
+    assert client.post(OPT, json=DEFAULT_OPSD_POLICY, headers={"Authorization": "Bearer p01_only"}).status_code == 403
+    assert client.get(DEFAULTS, headers={"Authorization": "Bearer opsd_reader"}).status_code == 200
+    assert client.post(OPT, json=DEFAULT_OPSD_POLICY, headers={"Authorization": "Bearer opsd_reader"}).status_code == 200
+
+
+def test_openapi_v1_frozen_and_v2_scoped(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    assert len(paths) == 33 and paths == legacy.openapi()["paths"]
+    v2 = client.get("/decisions/openapi.json").json()["paths"]
+    assert all(p.startswith("/api/v2/decisions/") for p in v2)
+    assert set(v2[DEFAULTS]) == {"get"}
+    assert set(v2[OPT]) == {"post"}
+    asset = client.get("/decisions/portfolio_opt_view.js")
+    assert asset.status_code == 200 and asset.headers["content-type"].split(";")[0] == "text/javascript"
+    assert asset.headers["cache-control"] == "no-cache"

@@ -146,3 +146,7 @@
 
 #opDesk :is(p.period-error,p.period-warning) {font-size:13px;color:var(--sub);line-height:1.65;margin:7px 0}
 #opDesk p.period-warning {color:var(--warn);padding:10px 14px;background:var(--peach);border-radius:7px}
+#opDesk .op-nav-row,#opDesk .op-opt-switch {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+#opDesk .op-opt-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#opDesk .op-check {display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:8px 0}
+#opDesk .op-check input {width:auto;margin-top:3px;flex:none}

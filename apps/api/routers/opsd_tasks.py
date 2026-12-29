@@ -1,10 +1,11 @@
 """Meter-scoped task routes available only on the local decision platform."""
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import Field, StrictBool, field_validator
 
-from apps import opsd_portfolio, opsd_priorities, opsd_tasks as service
+from apps import opsd_portfolio, opsd_portfolio_plan, opsd_priorities, opsd_tasks as service
 from apps.api.auth import (
     Principal, auth_mode, authorize_plant, get_current_principal, require_writer, workspace_plant,
 )
@@ -140,10 +141,108 @@ def drivers(site: Site, principal: Reader, days: int = 28, start: Day | None = N
                     headers={"Content-Disposition": f'attachment; filename="{site}-drivers.csv"'})
 
 
+class PortfolioOptionOverride(Input):
+    upfront_yuan: Amount | None = None
+    per_run_yuan: Amount | None = None
+    staff: int | None = Field(None, ge=0, le=1000, strict=True)
+    lead_days: int | None = Field(None, ge=0, le=3650, strict=True)
+    confirm_idle: StrictBool | None = None
+
+    @field_validator("upfront_yuan", "per_run_yuan")
+    @classmethod
+    def whole_cents(cls, value):
+        if value is not None:
+            scaled(value, 100, 10**9)
+        return value
+
+
+class CustomPortfolioProject(Input):
+    id: Name
+    site: Name
+    group: Name | None = None
+    title: Text
+    title_en: Text | None = None
+    upfront_yuan: Amount
+    net_yuan: float = Field(ge=-1e9, le=1e9, strict=True, allow_inf_nan=False)
+    saving_yuan: float | None = Field(None, ge=-1e9, le=1e9, strict=True, allow_inf_nan=False)
+    staff: int = Field(0, ge=0, le=10000, strict=True)
+    lead_days: int = Field(0, ge=0, le=3650, strict=True)
+    risk_hours: int = Field(0, ge=0, le=10000, strict=True)
+    payback_runs: int | None = Field(None, ge=0, le=10000, strict=True)
+    requires_idle_confirm: StrictBool = False
+    confirm_idle: StrictBool = False
+
+    @field_validator("upfront_yuan", "net_yuan", "saving_yuan")
+    @classmethod
+    def whole_cents(cls, value):
+        if value is not None:
+            scaled(abs(value), 100, 10**12)
+        return value
+
+
+PresetKey = Literal["5", "10", "20", "reserve", "idle"]
+
+
+class PortfolioOptimizeQuery(Input):
+    source: Literal["opsd", "custom"] = "opsd"
+    date_utc: Day = date(2016, 11, 29)
+    mode: Literal["auto", "baseline"] = "auto"
+    sites: list[Site] | None = Field(None, min_length=1, max_length=3)
+    runs: int = Field(12, ge=1, le=10000, strict=True)
+    budget_yuan: Amount = 15.0
+    staff_limit: int = Field(2, ge=0, le=10000, strict=True)
+    max_lead_days: int = Field(14, ge=0, le=3650, strict=True)
+    max_payback_runs: int | None = Field(6, ge=0, le=10000, strict=True)
+    max_review_hours: int = Field(24, ge=0, le=REVIEW_HOURS, strict=True)
+    max_risk_hours: int | None = Field(None, ge=0, le=10000, strict=True)
+    max_total_risk_hours: int | None = Field(24, ge=0, le=100000, strict=True)
+    max_projects: int | None = Field(3, ge=1, le=100, strict=True)
+    risk_penalty_yuan: Amount = 0.0
+    confirm_idle: StrictBool = False
+    option_overrides: dict[PresetKey, PortfolioOptionOverride] | None = None
+    projects: list[CustomPortfolioProject] | None = Field(None, min_length=1, max_length=100)
+
+    @field_validator("budget_yuan", "risk_penalty_yuan")
+    @classmethod
+    def whole_cents(cls, value):
+        scaled(value, 100, 10**12)
+        return value
+
+
 @router.get("/portfolio/summary")
 def portfolio(principal: Reader, start: Day | None = None, end: Day | None = None):
     """Signed actuals in the selected observation dates and all-time single-day plan estimates."""
     return opsd_portfolio.summary(start, end)
+
+
+@router.get("/portfolio/optimize/defaults", tags=["OPSD"])
+def portfolio_optimize_defaults(principal: Reader):
+    """Illustrative default policies for German 3-site optimization and a 100k CNY enterprise example."""
+    return {
+        "version": opsd_portfolio_plan.VERSION,
+        "opsd_policy": opsd_portfolio_plan.DEFAULT_OPSD_POLICY,
+        "example_option_params": opsd_portfolio_plan.EXAMPLE_OPTION_PARAMS,
+        "enterprise_demo": opsd_portfolio_plan.ENTERPRISE_DEMO,
+        "device_control": False,
+        "is_estimate": True,
+    }
+
+
+@router.post("/portfolio/optimize", tags=["OPSD"])
+def portfolio_optimize(body: PortfolioOptimizeQuery, principal: Reader):
+    """Select the exact optimal cross-plant portfolio under budget, staff, lead-time and risk limits."""
+    payload = body.model_dump(mode="json")
+    if body.source == "custom":
+        if not body.projects:
+            raise ValueError("missing_projects")
+        if payload.get("max_risk_hours") is None:
+            payload["max_risk_hours"] = payload["max_review_hours"]
+        return opsd_portfolio_plan.optimize_custom(payload)
+    if body.projects is not None:
+        raise ValueError("unexpected_projects")
+    if body.sites is not None and len(set(body.sites)) != len(body.sites):
+        raise ValueError("duplicate_site")
+    return opsd_portfolio_plan.optimize_opsd(payload)
 
 
 @router.get("/{site}/tasks")

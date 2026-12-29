@@ -2,6 +2,7 @@
 import {t} from './locale.js';
 import {configureEvidence} from './window_view.js';
 import {portfolioView, exportObservations} from './portfolio_view.js';
+import {portfolioOptView} from './portfolio_opt_view.js';
 import {comparisonCurve} from './curves.js';
 import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_view.js';
 
@@ -159,11 +160,65 @@ export function open(site, meter, plan) {
     if ($('opDownload')) $('opDownload').onclick = ()=>exportObservations(result);
   }
 
+  let optDefaults;
+  async function portfolioOpt(payload=null) {
+    if (!optDefaults) optDefaults = await request('', null, '/api/v2/decisions/opsd/portfolio/optimize/defaults');
+    const body = payload || {
+      ...optDefaults.opsd_policy,
+      ...(plan?.date_utc ? {date_utc:plan.date_utc, mode:plan.mode || 'auto'} : {})
+    };
+    const result = await request('', body, '/api/v2/decisions/opsd/portfolio/optimize');
+    page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults),list);
+    $('opMeter').textContent = result.source === 'custom'
+      ? t('10 万元多厂预算演练 · 0-1 MILP 全局最优','CNY 100k multi-plant demo · Exact 0-1 MILP')
+      : t('德国工业电表 1–3 · 预算/人员/周期/风险组合优化','German meters 1–3 · Budget/staff/lead/risk MILP');
+    $('opOptModeOpsd').onclick = ()=>run(()=>portfolioOpt({...optDefaults.opsd_policy}));
+    $('opOptModeCustom').onclick = ()=>run(()=>portfolioOpt({
+      source:'custom', ...optDefaults.enterprise_demo.policy, projects:optDefaults.enterprise_demo.projects
+    }));
+    $('opOptReset').onclick = ()=>run(()=>portfolioOpt(result.source === 'custom'
+      ? {source:'custom', ...optDefaults.enterprise_demo.policy, projects:optDefaults.enterprise_demo.projects}
+      : {...optDefaults.opsd_policy}));
+    $('opOptForm').onsubmit = e=>{
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const numVal = k => fd.get(k) === '' || fd.get(k) == null ? null : Number(fd.get(k));
+      const intVal = k => fd.get(k) === '' || fd.get(k) == null ? null : parseInt(String(fd.get(k)), 10);
+      const src = fd.get('source');
+      const next = src === 'custom' ? {
+        source:'custom',
+        budget_yuan:numVal('budget_yuan'),
+        staff_limit:intVal('staff_limit'),
+        max_lead_days:intVal('max_lead_days'),
+        max_risk_hours:intVal('max_risk_hours'),
+        max_total_risk_hours:intVal('max_total_risk_hours'),
+        max_projects:intVal('max_projects'),
+        max_payback_runs:optDefaults.enterprise_demo.policy.max_payback_runs,
+        projects:optDefaults.enterprise_demo.projects
+      } : {
+        source:'opsd',
+        date_utc:String(fd.get('date_utc')),
+        mode:String(fd.get('mode')),
+        runs:intVal('runs'),
+        budget_yuan:numVal('budget_yuan'),
+        staff_limit:intVal('staff_limit'),
+        max_lead_days:intVal('max_lead_days'),
+        max_payback_runs:intVal('max_payback_runs'),
+        max_review_hours:intVal('max_risk_hours'),
+        max_total_risk_hours:intVal('max_total_risk_hours'),
+        max_projects:intVal('max_projects'),
+        confirm_idle:fd.has('confirm_idle')
+      };
+      run(()=>portfolioOpt(next));
+    };
+  }
+
   async function list(offerPlan=false) {
     desk = await request();
     if (offerPlan && plan && desk.can_write) return assign();
     page(t('整改台账','Meter tasks'),taskList(desk.items,desk.can_write));
     $('opPortfolio').onclick = ()=>run(()=>portfolio());
+    $('opPortfolioOpt').onclick = ()=>run(()=>portfolioOpt());
     const entries = body.querySelectorAll('[data-task]');
     entries.forEach(button=>button.onclick = ()=>run(async()=>detail(await request('/'+button.dataset.task))));
     if ($('opFilter')) $('opFilter').onchange = e=>{

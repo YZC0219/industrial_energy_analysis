@@ -35,7 +35,10 @@ export function taskList(items, canWrite) {
   const count = items.filter(x => !['reviewed','cancelled'].includes(x.status)).length;
   return `<div class="op-intro"><strong>${t(`${items.length} 项任务，${count} 项待处理`,`${items.length} tasks · ${count} open`)}</strong>
     <span>${canWrite?t('本地台账','Local records'):t('只读','Read only')}</span></div>
-    <button type="button" id="opPortfolio" class="secondary">${t('跨厂收益汇总','Savings across sites')} →</button>
+    <div class="op-nav-row">
+      <button type="button" id="opPortfolio" class="secondary">${t('跨厂收益汇总','Savings across sites')} →</button>
+      <button type="button" id="opPortfolioOpt" class="secondary">${t('跨厂投资组合优化','Portfolio optimizer')} →</button>
+    </div>
     ${items.length ? `<label class="op-filter">${t('状态','Status')}
       <select id="opFilter"><option value="">${t('全部状态','All statuses')}</option>
         ${Object.entries(status).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
