@@ -130,3 +130,14 @@ def test_portfolio_frontier_is_monotonic_and_marks_current_budget():
     assert pts[-1]["total_net_yuan"] >= current["total_net_yuan"]
     with pytest.raises(ValueError, match="budget_points"):
         portfolio_frontier(ENTERPRISE_DEMO["projects"], **policy, budget_points=[])
+
+
+def test_independent_exhaustive_decimal_audit_passes():
+    from tools.verify_portfolio_runtime import audit
+
+    report = audit()
+    assert report["success"] is True
+    assert report["opsd_frontier_points_verified"] == 7
+    assert report["enterprise_frontier_points_verified"] == 7
+    assert report["csv_round_trip_verified"] is True
+    assert report["ledger_tamper_and_transition_verified"] is True

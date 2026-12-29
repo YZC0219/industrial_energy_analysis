@@ -203,7 +203,7 @@ def store() -> PortfolioLedger:
 def submit_proposal(body: dict, actor: str) -> dict:
     """Recompute the portfolio from request, verify SHA-256 portfolio_token, and persist."""
     req = body["request"]
-    if req["source"] == "custom":
+    if req.get("source", "opsd") == "custom":
         if not req.get("projects"):
             raise ValueError("missing_projects")
         if req.get("max_risk_hours") is None:
