@@ -93,8 +93,13 @@ def exercise(page, url, folder):
     visit(SITE, "2016-03-12")
     page.click("#shiftPeriods summary")
     expect(page.locator("#periodDelta")).to_have_text("562.192 kWh")
+    expect(page.locator("#shiftPeriods .period-error")).to_contain_text("80.313 kWh")
+    expect(page.locator("#shiftPeriods .period-error")).to_contain_text("108.313 kWh")
+    assert page.is_visible("#shiftPeriods .period-warning")
     page.click("#shiftPeriods [data-days='14']")
     expect(page.locator("#periodDelta")).to_have_text("1,554.891 kWh")
+    expect(page.locator("#shiftPeriods .period-error")).to_contain_text("111.064 kWh")
+    assert page.locator("#shiftPeriods .period-warning").count() == 0
     page.locator("#shiftPeriods").scroll_into_view_if_needed()
     inspect("public-comparison")
     page.click("#shiftPeriods [data-days='28']")
@@ -107,6 +112,8 @@ def exercise(page, url, folder):
     page.click("#opPreview")
     page.wait_for_selector("#opResult #opCurve")
     assert page.locator("[name=comparable]").count() == 0
+    expect(page.locator("#opResult .period-error")).to_contain_text("80.313 kWh")
+    assert page.is_visible("#opResult .period-warning")
     page.click("#opModel summary")
     inspect("historical", 768)
     save()

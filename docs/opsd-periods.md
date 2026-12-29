@@ -16,7 +16,7 @@
 | 校正后基准 | 13,213.067437 | 按观察期的开工强度和气温估计购电量 |
 | 校正后差额 | 562.192437 | 校正后基准减实测 |
 
-三项相加可以对账，`−488.409660 + 185.717223 + 562.192437 = 259.500`。把同一起点改为 28 天，有些天的负荷和气温超出了基准期的范围，界面会保留原始对比，校正值显示为横线。
+三项相加可以对账，`−488.409660 + 185.717223 + 562.192437 = 259.500`。不过该 7 天窗口的日均净差额绝对值为 `80.313 kWh`，低于基准留出周日均绝对误差（MAE）`108.313 kWh`，页面会直接提示核对班次和设备记录（不能仅凭该差额认定节电）；切到 14 天时日均差额为 `111.064 kWh` 超过历史误差；改为 28 天时负荷和气温超出了基准期范围，界面会保留原始对比，校正值显示为横线。
 
 工厂 3 只有五路机器分表的电量可用来估计开工强度。工厂 1、2 没有可用的生产记录，只做气温校正。三家都使用康斯坦茨的 [Open-Meteo ERA5 日均气温](../examples/opsd/README.md#utc-weather)，日期按 UTC 对齐。公开数据没有对应工单，**演练一律不计实际收益**。现场核验使用上传的真实产量、当地日均气温和电价，不自动套用这些公开数据。
 
@@ -39,7 +39,7 @@
 ## 计算与入账
 
 - **只用基准期拟合。** [模型](../domain/energy/grid_adjustment.py)按星期几分别估计日购电基准。在组内用线性最小二乘估计产量、采暖度日 `max(18 − T, 0)`、制冷度日 `max(T − 18, 0)` 的影响。用观察日工况相对基准期同一星期几均值的变化量做校正。18 °C 是当前模型的固定假设。
-- **先检验能否用。** 基准期最后 7 天单独验证。WAPE 为绝对误差之和除以实测购电总量，要不高于 20%，也不能比仅按星期匹配更差。通过对照后使用整个基准期的系数。验证周全零、因素无法分离、标准化矩阵条件数超过 100、产量系数显著为负、未能验证的变化都禁止计入。任一观察日越界、缺少可用系数或产生无效基准，整期不出校正值。
+- **先检验能否用，再对比日均误差。** 基准期最后 7 天单独验证。WAPE 为绝对误差之和除以实测购电总量，要不高于 20%，也不能比仅按星期匹配更差。通过对照后使用整个基准期的系数，并把校正后日均净差额绝对值（`|Δ| / N`）与留出周日均绝对误差（MAE）并排展示：当 `0 < MAE` 且日均差额不超过 MAE 时给出复查提示（纯移峰省钱、电量不变时提醒另看逐时电价）。验证周全零、因素无法分离、标准化矩阵条件数超过 100、产量系数显著为负、未能验证的变化都禁止计入。任一观察日越界、缺少可用系数或产生无效基准，整期不出校正值。
 - **按日分解电费。** [计算器](../domain/energy/grid_window.py)先取同星期几的基准平均账单 B，再按观察日逐时价格重算为 R，依次调整产量得到 P、调整气温得到 C，实测费用为 A。校正保持基准小时占比，分配到百万分之一 kWh，逐日合计电费后取到分。`B − A = (B − R) + (R − P) + (P − C) + (C − A)`，右侧依次是电价、产量、气温和校正后差额。
 - **核验人决定能否认定。** 现场确认后按 `Σ(C − A)` 记录购电费收益。少购电量按校正基准与实测的差计算。移峰可能只省钱，电量不变。口径不含需量费、改造成本和其他能源。现场班次或负荷形状变化很大时，要检查逐时记录，必要时只保留对比。
 
@@ -53,7 +53,7 @@
 
 Open **Load shifting → Multi-day review**. The four weeks from February 12 through March 10, 2016 supply the weekday averages. March 11 is a simulated changeover. From March 12 through March 18 the meter recorded 12,650.875 kWh against 12,910.375 kWh on the matched baseline. The raw gap is 259.500 kWh.
 
-Higher machine activity contributed −488.409660 kWh to that gap and temperature contributed +185.717223 kWh. The resulting baseline of 13,213.067437 kWh leaves an adjusted gap of **562.192437 kWh**. Switch to 28 days and both activity and temperature leave the training range. Only the unadjusted readings remain available.
+Higher machine activity contributed −488.409660 kWh to that gap and temperature contributed +185.717223 kWh. The resulting baseline of 13,213.067437 kWh leaves an adjusted gap of **562.192437 kWh**. Its daily magnitude (`80.313 kWh`) still falls within the holdout week's mean absolute error (`108.313 kWh`), so the workbench flags it for shift and equipment checks rather than treating it as proof of savings. Switching to 14 days yields `111.064 kWh/day`, above the holdout MAE, while switching to 28 days pushes both activity and temperature outside the training range so only unadjusted readings remain available.
 
 Five machine meters serve as an activity proxy at Site 3. Sites 1 and 2 have weather-only comparisons. UTC mean temperatures come from Open-Meteo ERA5 near Konstanz. The public archive has no implementation records. **Rehearsals never earn savings credit.**
 
@@ -68,7 +68,7 @@ Meter CSV columns are `site,meter,date_utc,hour_utc,import_kwh,price_yuan_per_kw
 
 ### Reconcile the result
 
-The [baseline model](../domain/energy/grid_adjustment.py) fits separate weekday intercepts and linear effects for output, heating degrees `max(18 − T, 0)` and cooling degrees `max(T − 18, 0)`. The 18 °C balance point is a modeling assumption. The last seven baseline days test the fit before refitting on the full baseline. WAPE divides total absolute error by total observed imports. It must be at most 20% and no worse than weekday means alone. Zero holdout imports, confounded or untested drivers, a scaled condition number over 100, a negative production slope beyond numerical tolerance, out-of-range conditions or invalid profiles block credit for the entire period.
+The [baseline model](../domain/energy/grid_adjustment.py) fits separate weekday intercepts and linear effects for output, heating degrees `max(18 − T, 0)` and cooling degrees `max(T − 18, 0)`. The 18 °C balance point is a modeling assumption. The last seven baseline days test the fit before refitting on the full baseline. WAPE divides total absolute error by total observed imports. It must be at most 20% and no worse than weekday means alone. Valid reviews also display the absolute adjusted net gap per day alongside the holdout MAE (`holdout_mae_kwh`) and flag `within_error` whenever `0 < MAE` and the daily gap does not exceed MAE, while keeping hourly tariff-shift savings separate from kWh changes. Zero holdout imports, confounded or untested drivers, a scaled condition number over 100, a negative production slope beyond numerical tolerance, out-of-range conditions or invalid profiles block credit for the entire period.
 
 For each observed day, [the calculator](../domain/energy/grid_window.py) starts with the weekday mean bill B. It applies observed hourly rates to get R, adjusts output to get P, then adjusts temperature to get C. A is the metered bill. The baseline hourly shape is preserved to one millionth of a kWh and each daily bill rounds to cents.
 

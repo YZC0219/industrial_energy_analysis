@@ -102,6 +102,11 @@ def audit(folder: Path):
                 errors = np.abs(holdout[:,-1] - holdout[:,:-1] @ beta)
                 wape = 100 * errors.sum() / holdout[:,-1].sum()
                 _check(base["holdout_wape_pct"], wape, label)
+                _check(base["holdout_mae_kwh"], errors.mean(), label)
+                _check(actual["mean_gap_kwh"], abs(actual["adjusted_difference_kwh"])/n, label)
+                within_error = 0 < base["holdout_mae_kwh"] and actual["mean_gap_kwh"] <= base["holdout_mae_kwh"]
+                if actual["within_error"] != within_error:
+                    raise ValueError(f"Incorrect error comparison: {label}")
                 if wape > 20.000001:
                     raise ValueError(f"Unreliable fit: {label}")
                 beta = np.linalg.lstsq(full[:,:-1], full[:,-1], rcond=None)[0]
@@ -112,7 +117,7 @@ def audit(folder: Path):
                 activity = (full[:, 7].mean()*n - future[:, 7].sum()) * beta[7]
                 if site == "industrial3":
                     _check(actual["production_effect_kwh"], activity, label, n*0.00000051)
-                elif actual["production_effect_kwh"] is not None:
+                elif actual.get("production_effect_kwh") is not None:
                     raise ValueError(f"Unknown production influence: {label}")
                 weather = full[:, -1].mean()*n - activity - corrected
                 _check(actual["weather_effect_kwh"], weather, label, n*0.00000051)

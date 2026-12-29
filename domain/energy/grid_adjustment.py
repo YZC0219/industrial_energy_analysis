@@ -62,6 +62,7 @@ def fit(days: list[dict]) -> dict:
         "baseline_days": len(days), "trained_through": days[-1]["date_utc"],
         "holdout_start": days[stop]["date_utc"], "holdout_days": HOLDOUT_DAYS,
         "max_wape_pct": MAX_WAPE_PCT, "holdout_wape_pct": None, "weekday_wape_pct": None,
+        "holdout_mae_kwh": None,
         "production_range": [min(x[:, 0]), max(x[:, 0])] if days[0]["production"] is not None else None,
         "temperature_range_c": [min(d["temp_c"] for d in days), max(d["temp_c"] for d in days)],
         "coefficients": None, "issues": [],
@@ -94,10 +95,20 @@ def fit(days: list[dict]) -> dict:
             return round(float(100 * np.abs(observed - values).sum() / observed.sum()), 6)
 
         score, reference = wape(predicted), wape(plain)
-        info.update(holdout_wape_pct=score, weekday_wape_pct=reference)
+        info.update(holdout_wape_pct=score, weekday_wape_pct=reference,
+                    holdout_mae_kwh=round(float(np.mean(np.abs(observed - predicted))), 6))
         if score > MAX_WAPE_PCT or score > reference:
             issues.append("weak_holdout")
     return info
+
+
+def signal(model, net_import_gap, count):
+    """Compare like units. This scale check neither tests significance nor evaluates cost shifting."""
+    mae = model.get("holdout_mae_kwh")
+    if net_import_gap is None or mae is None:
+        return {}
+    magnitude = round(abs(net_import_gap) / count, 6)
+    return {"mean_gap_kwh": magnitude, "within_error": 0 < mae and magnitude <= mae}
 
 
 def effects(model, day):

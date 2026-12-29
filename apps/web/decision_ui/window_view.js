@@ -1,7 +1,7 @@
 // Private evidence and verification views, served only by the local decision platform.
 import {t} from './locale.js';
 import {esc, num} from './evidence.js';
-import {basis, horizon, reason, sourceNote} from './period_view.js';
+import {accuracy, basis, horizon, reason, sourceNote} from './period_view.js';
 
 export const money = v => v == null ? '—' : v < 0 ? '−¥'+num(-v) : '¥'+num(v);
 export const quantity = v => v == null ? '—' : v.toLocaleString('en-US',{maximumFractionDigits:6});
@@ -100,6 +100,7 @@ export function comparisonPeriod(r, base, observed) {
     <h3 id="opCompare">${title} · ${horizon(r.window_days)}</h3>
     <p class="op-hint">${t('基准期','Baseline')} ${range(base)} · ${t('观察期','Observed')} ${range(observed)} UTC</p>
     ${!good ? `<p class="op-warning" role="status">${reason(r.issues)} ${t('保留原始对比，本次不计收益。','Original comparison only. No credit for this period.')}</p>` : ''}
+    ${accuracy(r,base.model)}
     ${base.kind==='replay'?`<p class="op-hint">${basis(base.production_basis)}
       ${t('两期沿用方案日的分时电价，演练不计实际收益。','Both periods use the plan-day rates. A rehearsal earns no credit.')}</p>`:''}
     ${table([t('期间','Period'),t('购电量','Imports')+' (kWh)',t('电费','Bill')+' (CNY)'],[

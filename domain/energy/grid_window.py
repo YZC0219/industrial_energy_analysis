@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from domain.energy.grid_adjustment import effects, weekday
+from domain.energy.grid_adjustment import effects, signal, weekday
 from domain.energy.grid_cost import PRICE_SCALE, cost_cents, scaled
 from domain.energy.load_profile import KWH_SCALE, micro_kwh
 
@@ -123,4 +123,5 @@ def compare(baseline, observation, implemented_on: date):
         "production_basis": baseline["production_basis"], "unit": baseline["unit"],
         "issues": issues, "adjusted_difference_kwh": None, "adjusted_difference_yuan": None,
         "actual_saving_yuan": None, "actual_saved_kwh": None, **result,
+        **signal(model, result.get("adjusted_difference_kwh"), len(days)),
     }

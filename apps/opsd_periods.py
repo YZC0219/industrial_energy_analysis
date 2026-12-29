@@ -121,16 +121,19 @@ def _archive(site, raw, weather, channels):
             }
             if changes:
                 intermediate = sum(x[0] for x in changes)
-                entry[str(length)].update(
-                    corrected_baseline_kwh=corrected / KWH_SCALE,
-                    weather_effect_kwh=(intermediate - corrected) / KWH_SCALE,
-                    production_effect_kwh=(base - intermediate) / KWH_SCALE if site == "industrial3" else None,
-                )
+                item = entry[str(length)]
+                item.update(corrected_baseline_kwh=corrected / KWH_SCALE,
+                            weather_effect_kwh=(intermediate - corrected) / KWH_SCALE)
+                if site == "industrial3":
+                    item["production_effect_kwh"] = (base - intermediate) / KWH_SCALE
+                item.update(grid_adjustment.signal(model, item["adjusted_difference_kwh"], length))
         if entry:
             calendar[first.isoformat()] = {
                 "start": prior["start_utc"], "end": prior["date_utc"],
                 "holdout_wape_pct": model["holdout_wape_pct"], "periods": entry,
             }
+            if any(not row["issues"] for row in entry.values()):
+                calendar[first.isoformat()]["holdout_mae_kwh"] = model["holdout_mae_kwh"]
     return json.dumps({"site": site, "baseline_days": BASELINE, "days": calendar,
                        "production_basis": "machine_proxy" if site == "industrial3" else "unavailable"},
                       separators=(",", ":"), allow_nan=False).encode()

@@ -143,3 +143,6 @@
   #opDesk :is(#opSiteTotals td:not(:first-of-type),#opPlanBySite td,#opCompareTable td)::before {
     content:attr(data-label);display:block;color:var(--sub);font-size:12px;font-weight:400}
 }
+
+#opDesk :is(p.period-error,p.period-warning) {font-size:13px;color:var(--sub);line-height:1.65;margin:7px 0}
+#opDesk p.period-warning {color:var(--warn);padding:10px 14px;background:var(--peach);border-radius:7px}

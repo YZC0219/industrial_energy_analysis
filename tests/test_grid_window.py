@@ -29,9 +29,11 @@ def test_exact_law_conserves_energy_and_money(training, window):
     assert model["issues"] == []
     assert model["coefficients"] == pytest.approx({"production": 48, "heating": 24, "cooling": 72})
     assert model["holdout_wape_pct"] == 0 < model["weekday_wape_pct"]
+    assert model["holdout_mae_kwh"] == 0
     result = grid_window.compare(first, observed(window), CHANGE)
     assert result["adjusted_difference_kwh"] == 24 * window
     assert result["adjusted_difference_yuan"] == 30 * window
+    assert result["mean_gap_kwh"] == 24 and result["within_error"] is False
     assert result["actual_saving_yuan"] is result["actual_saved_kwh"] is None
     assert result["before"]["days"] == training and len(result["daily"]) == window
     for row in [*result["daily"], result]:
@@ -61,6 +63,39 @@ def test_shift_preserves_kwh_and_uses_each_days_own_rates():
     assert result["adjusted_difference_kwh"] == 0
     assert [d["adjusted_difference_yuan"] for d in result["daily"]] == [i + 0.5 for i in range(7)]
     assert result["adjusted_difference_yuan"] == 24.5
+
+
+def test_error_band_flags_small_gap_without_hiding_pure_shift():
+    prior = baseline()
+    # Add deterministic holdout noise (~12 kWh/day) so holdout MAE > 0 while WAPE stays well under 20%.
+    for i, day in enumerate(prior["days"]):
+        if i >= 21:
+            bump = 0.5 if i % 2 == 0 else -0.5
+            day["hourly_kwh"] = [v + bump for v in day["hourly_kwh"]]
+    frozen = inputs.freeze(prior)
+    mae = frozen["model"]["holdout_mae_kwh"]
+    assert frozen["model"]["issues"] == [] and mae == pytest.approx(12.0, abs=0.5)
+
+    small = grid_window.compare(frozen, observed(saving=0.25), CHANGE)
+    assert small["mean_gap_kwh"] <= mae and small["within_error"] is True
+
+    large = grid_window.compare(frozen, observed(saving=2.0), CHANGE)
+    assert large["mean_gap_kwh"] > mae and large["within_error"] is False
+
+    unshifted = grid_window.compare(frozen, observed(saving=0, price=1.0), CHANGE)
+    shifted = observed(saving=0)
+    for day in shifted["days"]:
+        day["prices_yuan_per_kwh"] = [2.0, 0.5] + [1.0] * 22
+        day["hourly_kwh"][0] -= 2
+        day["hourly_kwh"][1] += 2
+    unshifted_tou = observed(saving=0)
+    for day in unshifted_tou["days"]:
+        day["prices_yuan_per_kwh"] = [2.0, 0.5] + [1.0] * 22
+    base_tou = grid_window.compare(frozen, unshifted_tou, CHANGE)
+    pure_shift = grid_window.compare(frozen, shifted, CHANGE)
+    assert pure_shift["within_error"] is True
+    assert pure_shift["adjusted_difference_kwh"] == base_tou["adjusted_difference_kwh"]
+    assert round(pure_shift["adjusted_difference_yuan"] - base_tou["adjusted_difference_yuan"], 2) == 21.0
 
 
 @pytest.mark.parametrize("key,old,new,issue", [

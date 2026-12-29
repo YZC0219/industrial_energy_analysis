@@ -199,8 +199,11 @@ def test_public_windows_match_saved_replay_without_any_field_claim(client, site,
         assert row["observed_kwh"] == result["observed_kwh"]
         assert row["reference_kwh"] == result["baseline_kwh"]
         assert row["adjusted_difference_kwh"] == result["adjusted_difference_kwh"]
-        for key in ("corrected_baseline_kwh", "production_effect_kwh", "weather_effect_kwh"):
+        for key in ("corrected_baseline_kwh", "production_effect_kwh", "weather_effect_kwh",
+                    "mean_gap_kwh", "within_error"):
             assert row.get(key) == result.get(key)
+        if not row["issues"]:
+            assert periods["days"][start]["holdout_mae_kwh"] == task["snapshot"]["baseline"]["model"]["holdout_mae_kwh"]
         if basis == "unavailable":
             assert result["production_effect_yuan"] is None
             assert all(d["production_effect_kwh"] is None for d in result["daily"])
@@ -208,8 +211,13 @@ def test_public_windows_match_saved_replay_without_any_field_claim(client, site,
         assert (result["daily"][0]["production"] is None) == (basis == "unavailable")
         if site == SITE and n == 7:
             assert row["adjusted_difference_kwh"] == 562.192437
+            assert row["mean_gap_kwh"] == 80.313205 and row["within_error"] is True
+            assert periods["days"][start]["holdout_mae_kwh"] == 108.312791
+        if site == SITE and n == 14:
+            assert row["mean_gap_kwh"] == 111.063626 and row["within_error"] is False
         if site == SITE and n == 28:
             assert row["issues"] and row["adjusted_difference_kwh"] is None
+            assert "within_error" not in row
         event(client, task, "review", 422, comparable=True, review_token=info["review_token"])
         final = event(client, task, "review", review_token=info["review_token"])
         assert final["actual_saving_yuan"] is None

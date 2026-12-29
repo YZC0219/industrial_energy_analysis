@@ -35,6 +35,15 @@ async function load(site, signal) {
   return data;
 }
 
+export function accuracy(row, model) {
+  if (row.mean_gap_kwh==null || model.holdout_mae_kwh==null) return '';
+  const numbers = t('校正后日均净差额的绝对值','Absolute net gap per day')+' '+num(row.mean_gap_kwh,3)+' kWh · '+
+    t('留出周日均绝对误差','Holdout MAE')+' '+num(model.holdout_mae_kwh,3)+' kWh';
+  const reminder = t('差额没有超过历史误差，先核对班次和设备记录。移峰省下的电费请另看逐时电价。',
+    'The gap is within the historical error. Check shifts and equipment logs. Review hourly rates separately for load shifting.');
+  return `<p class="period-error">${numbers}</p>${row.within_error?`<p class="period-warning">${reminder}</p>`:''}`;
+}
+
 function components(row) {
   const parts = row.production_effect_kwh==null ? [] : [
     t('开工强度','Activity')+' '+num(row.production_effect_kwh,3,true)+' kWh'
@@ -60,7 +69,7 @@ function result(data, stamp, days) {
     <div>${t('实测购电','Metered imports')}<b>${num(window.observed_kwh,3)} <small>kWh</small></b></div>
     <div>${description}<b id="periodDelta" class="${value<0?'more':''}">${value == null?'—':num(Math.abs(value),3)+' <small>kWh</small>'}</b></div>
   </div>
-  ${window.issues.length ? `<p class="period-warning">${reason(window.issues)}</p>` : components(window)}
+  ${window.issues.length ? `<p class="period-warning">${reason(window.issues)}</p>` : components(window)+accuracy(window,base)}
   <p>${t('观察期均温','Mean temperature')} ${num(window.mean_temp_c)} °C ·
     ${t('留出周误差 WAPE','Holdout WAPE')} ${base.holdout_wape_pct == null?'—':num(base.holdout_wape_pct)+'%'} ·
     ${basis(data.production_basis)}</p>`;
