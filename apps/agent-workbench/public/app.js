@@ -1,7 +1,8 @@
 const $ = selector => document.querySelector(selector);
 const names = { gemini: 'Gemini', codex: 'Codex', deepseek: 'DeepSeek' };
 const statuses = { queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', cancelled: '已取消', pending: '待执行', interrupted: '已中断' };
-const presets = { full: ['requirements', 'architecture', 'implementation', 'testing', 'review', 'documentation'], plan: ['requirements', 'research', 'architecture'], build: ['implementation', 'testing', 'review'], review: ['review', 'documentation'] };
+const presets = { full: ['requirements', 'architecture', 'implementation', 'testing', 'review', 'documentation'], plan: ['requirements', 'research', 'architecture'], build: ['implementation', 'testing', 'review'], review: ['review', 'documentation'], experiment: ['architecture', 'implementation', 'review'] };
+const presetProviders = { experiment: { architecture: 'gemini', implementation: 'deepseek', review: 'codex' } };
 let state, selectedJob = null, selectedProject = '', initialized = false, timer, toastTimer;
 function element(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
 function toast(text, bad = false) { const node = $('#toast'); node.textContent = text; node.classList.toggle('error', bad); node.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => node.hidden = true, 6000); }
@@ -100,7 +101,7 @@ async function refresh() {
 }
 document.querySelectorAll('.nav').forEach(node => node.onclick = () => { if (node.dataset.view === 'settings') fillSettings(); view(node.dataset.view); });
 $('#project-select').onchange = () => { selectedProject = $('#project-select').value; renderProjects(); };
-$('#preset').onchange = () => { const preset = presets[$('#preset').value]; if (preset) { document.querySelectorAll('.role-row').forEach(row => row.querySelector('input').checked = preset.includes(row.dataset.role)); updateRoleSummary(); } };
+$('#preset').onchange = () => { const key = $('#preset').value, preset = presets[key], overrides = presetProviders[key] || {}; if (preset) { document.querySelectorAll('.role-row').forEach(row => { const roleId = row.dataset.role; row.querySelector('input').checked = preset.includes(roleId); const def = state.roles.find(r => r.id === roleId)?.provider; row.querySelector('select').value = overrides[roleId] || def; }); updateRoleSummary(); } };
 for (const id of ['#new-project', '#new-project-small']) $(id).onclick = () => $('#project-dialog').showModal();
 $('#close-dialog').onclick = () => $('#project-dialog').close();
 $('#project-form').onsubmit = async event => {

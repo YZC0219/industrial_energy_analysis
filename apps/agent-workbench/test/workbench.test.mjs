@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { createApp, codexResult, runProcess } from '../server.mjs';
+import { createApp, codexResult, googleAgentArgs, isAntigravityCli, runProcess } from '../server.mjs';
 import { installedGeminiEntry } from '../gemini-entry.mjs';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -45,6 +45,7 @@ test('依序调用真实调度层并传递前序成果，保存可恢复记录',
   assert.equal(created.status, 201);
   const job = await waitJob(request, created.data.id, ['completed']);
   assert.deepEqual(calls.map(c => c.provider), ['gemini', 'codex', 'deepseek']);
+  assert.match(calls[0].prompt, /不要运行终端命令/);
   assert.match(calls[1].prompt, /成果-gemini/); assert.match(calls[2].prompt, /成果-codex/);
   assert.match(calls[1].prompt, /只读分析/); assert.equal(job.steps.length, 3);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'))).jobs[0].status, 'completed');
@@ -136,6 +137,17 @@ test('生产 handler 提供网页资源，拒绝访问设置文件', async t => 
   assert.match((await request('/app.js')).data, /function renderExecution/);
   assert.match((await request('/style.css')).data, /@media/);
   assert.equal((await request('/server.mjs')).status, 404);
+});
+test('Antigravity CLI 通过 stdin 传参且不使用 -p，旧版 Gemini CLI 保留兼容参数', () => {
+  assert.equal(isAntigravityCli('D:\\tools\\agy.exe'), true);
+  assert.equal(isAntigravityCli('/usr/local/bin/agy'), true);
+  assert.equal(isAntigravityCli('D:\\tools\\strategy.exe'), false);
+  const agyArgs = googleAgentArgs('D:\\tools\\agy.exe');
+  assert.deepEqual(agyArgs, ['--input-format', 'text', '--output-format', 'json', '--mode', 'plan']);
+  assert.equal(agyArgs.includes('-p'), false);
+  const legacyArgs = googleAgentArgs('D:\\tools\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js');
+  assert.equal(legacyArgs[0], '-p');
+  assert.ok(legacyArgs.includes('--approval-mode'));
 });
 test('进程适配器通过 stdin 传递 Unicode 任务，无 shell 展开', async () => {
   const output = await runProcess(process.execPath, ['-e', 'process.stdin.setEncoding("utf8"); let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>process.stdout.write(s));'], { cwd: root, input: '中文任务 $(never-execute) `literal`' });

@@ -18,7 +18,7 @@
           <section class="panel compose"><div class="panel-heading"><h2>开始一次协作</h2><span class="muted">01 — 定义目标</span></div>
             <label for="project-select">项目</label><select id="project-select"><option value="">先创建一个项目</option></select>
             <label for="goal">你想完成什么？</label><textarea id="goal" rows="5" placeholder="例如：为我的项目增加数据导出功能。先设计方案，再实现和测试，最后审查并编写使用说明。"></textarea>
-            <div class="roles-heading"><label>选择协作流程</label><select id="preset" aria-label="协作流程预设"><option value="full">完整交付</option><option value="plan">需求与设计</option><option value="build">开发与验证</option><option value="review">审查与文档</option><option value="custom">自定义</option></select></div>
+            <div class="roles-heading"><label>选择协作流程</label><select id="preset" aria-label="协作流程预设"><option value="full">完整交付</option><option value="plan">需求与设计</option><option value="build">开发与验证</option><option value="review">审查与文档</option><option value="experiment">架构→实验→审核</option><option value="custom">自定义</option></select></div>
             <div id="role-picker"></div>
             <label class="write-toggle"><input type="checkbox" id="allow-write"><span>允许 Codex 修改项目文件<small>默认只读；勾选后才能执行开发与制作。</small></span></label>
             <div class="compose-footer"><span id="step-summary" class="muted">按顺序执行，前序成果传给下一位 Agent</span><button class="button primary" id="run-job">开始协作 <span>↗</span></button></div>
