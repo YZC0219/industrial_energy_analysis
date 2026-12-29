@@ -8,6 +8,7 @@ import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_v
 const messages = {
   forbidden:t('当前账号不能执行此操作。','Your account cannot perform this action.'),
   unavailable:t('台账暂时无法访问。请重新打开并检查最新记录。','Ledger unavailable. Reopen it to check the latest record.'),
+  changed_priority:t('排序依据或选中的方案已变化，请重新比较。','The comparison or selection changed. Compare the plans again.'),
   changed_plan:t('方案或数据已改变，关闭台账并重新计算。','The plan or its inputs changed. Close this window and recalculate.'),
   changed_review:t('读数已变化，请重新预览。','Readings changed. Preview the comparison again.'),
   conflict:t('任务已更新，请返回台账刷新。','The task changed. Return to the list to refresh.'),
@@ -202,6 +203,7 @@ export function open(site, meter, plan) {
         const scenario = {date_utc:plan.date_utc,mode:plan.mode,...plan.limits};
         if (plan.price_source==='custom') scenario.prices_yuan_per_kwh = plan.prices_yuan_per_kwh;
         const payload = {scenario,plan_token:plan.plan_token,window_days:+data.get('window_days')};
+        if (plan.priority) payload.priority = plan.priority;
         for (const k of ['owner','actor','kind','action','reason','due_date']) payload[k]=data.get(k);
         if (payload.kind==='field') payload.baseline = await readEvidence(data,payload.window_days);
         detail(await request('', payload));

@@ -282,3 +282,23 @@ def test_missing_context_disables_proxy_without_downgrading_to_weather_only(clie
     monkeypatch.setattr(opsd_periods.opsd, "CONTEXT", bad)
     assert client.get(f"/opsd/{SITE}.reviews.json").status_code == 503
     assert client.get("/opsd/industrial1.reviews.json").status_code == 200
+
+
+def test_priority_is_frozen_but_never_multiplied_into_verified_portfolio(client):
+    data = assignment(client, window=7)
+    request = {"scenario": data["scenario"], "terms": {
+        "runs": 12, "max_review_hours": 96, "max_payback_runs": 6,
+        "costs": {"10": {"upfront_yuan": 6, "per_run_yuan": 0.5}},
+    }}
+    ranked = post(client, f"{ROOT}/{SITE}/priorities", **request)
+    assert ranked["recommended"] == "10" and ranked["items"][0]["net_yuan"] == 57.96
+    data["priority"] = {"key": "10", "request": request, "priority_token": ranked["priority_token"]}
+    task = post(client, f"{ROOT}/{SITE}/tasks", 201, **data)
+    started = event(client, task, "start")
+    done = event(client, started, "implement", implemented_on="2025-02-04", execution_ref="test-shift")
+    closed = finish(client, done, readings(days=7, after=True, saving=-1))
+    assert closed["snapshot"]["priority"] == {**ranked, "selected": "10"}
+    report = client.get(TOTALS).json()
+    assert report["totals"]["expected_saving_yuan"] == 5.83
+    assert report["totals"]["confirmed"]["actual_saving_yuan"] == -210
+    assert "priority" not in json.dumps(report) and "upfront_yuan" not in json.dumps(report)

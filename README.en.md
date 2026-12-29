@@ -27,6 +27,12 @@ Switch datasets at the top right of any report. These reports are in Chinese. Co
 
 Checking the plan against that day's readings flags 21 hours. The [buffered plan](https://yzc0219.github.io/industrial_energy_analysis/opsd/?lang=en&site=industrial3&date=2016-11-29&mode=auto&view=shift&scenario=reserve) would save CNY 3.28 with 11 hours to review. This historical scenario pairs German meter data with Austrian day-ahead reference prices. The local app accepts your own 24 rates and a load that can be switched off. [Method and replay results](docs/opsd-shift.md#english)
 
+## Which plan should come first?
+
+[Compare five options for the same day](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift&priority=1&lang=en). Shifting 20% could cut the bill by **CNY 9.88** per run. Applying those changes to the previous four Tuesdays flags **63 of 96 hours** for review. A buffered 10% shift saves **CNY 3.28** per run and flags just **8 hours**.
+
+Try an example with CNY 6 upfront, CNY 0.50 per run and 12 comparable runs. Allow up to 24 flagged hours and require payback within six runs. The **buffered 10% plan** comes first. It recovers the outlay on run three and projects **CNY 27.36 net** over all 12 runs. These are illustrative costs. [Enter your own costs and limits locally](docs/opsd-priorities.md#english).
+
 ## Did Site 3 actually save CNY 5.83?
 
 On November 29, Site 3 bought **424 kWh more** than on the previous Tuesday. At the same hourly rates, that would cost **CNY 486.16 more**. The archive has no record of anyone implementing the plan. The comparison stays in the historical view and actual savings remain blank.
@@ -117,6 +123,7 @@ The [application](apps/) runs as one Python process. [Pipelines](pipelines/) pre
 | From a raw reading to a reported figure | [Clean](pipelines/cleaning/clean_data.py) → [Load](pipelines/warehouse/import_mysql.py) → [Run SQL](infrastructure/mysql) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
 | From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/web/decision_ui/electricity.js) |
+| How plans are ranked | [Generate alternatives](apps/opsd_priorities.py) → [Check historical constraints, net savings and payback](intelligence/optimization/plan_priority.py) → [Audit the results](tools/audit_opsd_priorities.py) |
 | Projected and observed savings | [Meter tasks](apps/opsd_tasks.py) → [One-day](domain/energy/grid_review.py) / [Multi-day](domain/energy/grid_window.py) → [Site totals](apps/opsd_portfolio.py) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import os
 
-from apps import decisions, opsd_periods, opsd_plans
+from apps import decisions, opsd_periods, opsd_plans, opsd_priorities
 from apps.decision_store import Ledger
 from domain.energy import grid_readings, grid_review, grid_window
 from domain.energy.load_profile import PlanGap
@@ -62,6 +62,8 @@ def assign(site: str, body: dict, actor: str) -> dict:
     if token != body["plan_token"]:
         raise Conflict("changed_plan")
     snapshot = {"plan": plan, "plan_token": token}
+    if body.get("priority") is not None:
+        snapshot["priority"] = opsd_priorities.checked(plan, body["priority"])
     kind = body["kind"]
     window_days = body.get("window_days", 1)
     if kind == "replay":

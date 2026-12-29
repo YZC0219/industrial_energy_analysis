@@ -29,6 +29,12 @@
 
 拿当天的实测读数复核，常规方案有 21 个小时需要调整。改用[留余量方案](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift&scenario=reserve)，预计少付 3.28 元，需复核的时段降到 11 个。这里用德国电表和奥地利日前参考价做历史试算。可以在本地填入自己的 24 个电价和可停负荷，再看少买多少电。[计算方法与复核结果](docs/opsd-shift.md)
 
+## 预计省得多，就该先做吗？
+
+[把这一天的五个方案放在一起看](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift&priority=1)。20% 移峰每次预计能省 **9.88 元**。把方案套到前四个周二的读数上，96 个小时里有 **63 个**需要复核。10% 留余量每次只省 **3.28 元**，需复核的降到 **8 个**。
+
+假设一次投入 6 元，每次执行花 0.50 元，按相同条件执行 12 次。若最多接受 24 个复核小时、要求 6 次内回本，工作台建议先看 **10% 留余量**，预计第 3 次回本，12 次净收益 **27.36 元**。这些成本是演示假设。在本地可以[逐案填成本、改复核上限，再看排序](docs/opsd-priorities.md)。
+
 ## 预计省 5.83 元，后来省到了吗？
 
 公开电表显示，工厂 3 在 11 月 29 日比上一周同一天多购了 **424 kWh**。两天按同一套电价算，多付了 **486.16 元**。这些读数没有对应的执行记录，所以这笔差额只放在历史对比里，实际收益留空。
@@ -119,6 +125,7 @@ Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd
 | 一条记录怎么变成报表上的数字？ | [清洗](pipelines/cleaning/clean_data.py) → [装载](pipelines/warehouse/import_mysql.py) → [SQL 分析](infrastructure/mysql) → [指标定义](governance/) |
 | 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
 | 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/web/decision_ui/electricity.js) |
+| 移峰方案为什么这样排？ | [生成候选方案](apps/opsd_priorities.py) → [核对历史限制、计算净收益和回收期](intelligence/optimization/plan_priority.py) → [独立复算](tools/audit_opsd_priorities.py) |
 | 怎么区分预计、历史对比和实际收益？ | [电表任务](apps/opsd_tasks.py) → [单日](domain/energy/grid_review.py) / [多日校正](domain/energy/grid_window.py) → [跨厂汇总](apps/opsd_portfolio.py) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 

@@ -1,6 +1,7 @@
 // Only presentation lives here. Prices, credit decisions and comparisons come from the ledger.
 import {t, hh} from './locale.js';
 import {horizon} from './period_view.js';
+import {priorityRecord} from './priority_view.js';
 import {comparisonPeriod, evidence, modelDetails, money, quantity, range} from './window_view.js';
 import {esc, num} from './evidence.js';
 
@@ -64,7 +65,7 @@ function planSummary(p) {
 
 export function assignForm(plan, subject) {
   const info = plan.replay;
-  return `${planSummary(plan)}
+  return `${planSummary(plan)}${priorityRecord(plan.prioritySnapshot)}
     <form id="opNew">
       <div class="op-pair">
         <label>${t('任务类型','Type')}<select name="kind">
@@ -182,7 +183,7 @@ export function taskDetail(item, canWrite) {
     ${end.review ? comparison(end.review,baseline,end.observation) :
       baseline.model ? modelDetails(baseline) :
       `<p class="op-hint">${t('基准日','Baseline')} ${esc(baseline.date_utc)} UTC · ${esc(baseline.source)}</p>`}
-    ${schedule(item.snapshot.plan)}${timeline(item)}`;
+    ${priorityRecord(item.snapshot.priority)}${schedule(item.snapshot.plan)}${timeline(item)}`;
 }
 
 export function actionForm(item, op, today, subject) {

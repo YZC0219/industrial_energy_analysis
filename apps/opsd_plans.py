@@ -54,9 +54,8 @@ def _comparison(case):
     return {k: case[k] for k in ("shifted_kwh", "saving_yuan", "review_count")}
 
 
-def plan(site: str, date_utc: str, mode: str, limits: Limits,
-         prices_yuan_per_kwh: list[float] | None = None) -> dict:
-    """The server owns the forecast. The caller can change only rates and constraints."""
+def forecast_inputs(site: str, date_utc: str, mode: str, prices_yuan_per_kwh=None):
+    """One frozen input set for single plans and alternatives on the same day."""
     if mode not in ("auto", "baseline"):
         raise ValueError("Unknown forecast policy")
     try:
@@ -72,6 +71,14 @@ def plan(site: str, date_utc: str, mode: str, limits: Limits,
     prices = prices_yuan_per_kwh if custom else _reference().get(date_utc)
     if not prices:
         raise PlanGap("missing_prices")
+    return row, past, forecast, prices
+
+
+def plan(site: str, date_utc: str, mode: str, limits: Limits,
+         prices_yuan_per_kwh: list[float] | None = None) -> dict:
+    """The server owns the forecast. The caller can change only rates and constraints."""
+    row, past, forecast, prices = forecast_inputs(site, date_utc, mode, prices_yuan_per_kwh)
+    custom = prices_yuan_per_kwh is not None
     result = _scenario(row, past, forecast, prices, limits)
     if limits in (PRESETS["10"], PRESETS["reserve"]):
         other = replace(limits, reserve=not limits.reserve)

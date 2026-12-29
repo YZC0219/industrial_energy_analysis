@@ -10,6 +10,7 @@ import pytest
 from apps import opsd
 from apps.platform import app
 from tools.audit_opsd_periods import audit as audit_periods
+from tools.audit_opsd_priorities import audit as audit_priorities
 from tools.export_opsd_page import ASSETS, export
 
 API = "/api/v2/decisions/opsd/"
@@ -120,6 +121,12 @@ def test_public_export_is_identical_to_api_and_contains_no_plant_data(tmp_path):
         assert not any(k in periods for k in (b"task_id", b"source", b"actual_saving", b"driver_source"))
         raw = (target / (site+".json")).read_bytes()
         for month in {row["date_utc"][:7] for row in json.loads(raw)["days"]}:
+            priority_name = f"{site}.{month}.priorities.json"
+            files.add(priority_name)
+            priorities = (target / priority_name).read_bytes()
+            assert len(priorities) < 300_000
+            assert priorities == client.get("/opsd/" + priority_name).content
+            assert not any(k in priorities for k in (b"token", b"owner", b"task_id", b"actual_saving", b"entered"))
             name = f"{site}.{month}.plans.json"
             files.add(name)
             plans = (target / name).read_bytes()
@@ -129,6 +136,10 @@ def test_public_export_is_identical_to_api_and_contains_no_plant_data(tmp_path):
             assert set(json.loads(plans)) == {"site", "month", "price_source", "days", "presets"}
         assert raw == client.get(API + site).content
         assert not {"tasks", "token", "actor", "workshop"} & json.loads(raw).keys()
+    ranks = audit_priorities(target)
+    assert [(ranks[s]["comparisons"], ranks[s]["feasible"], ranks[s]["with_choice"]) for s in sorted(SITES)] == [
+        (940, 4700, 404), (705, 3411, 0), (686, 3430, 520),
+    ]
     checked = audit_periods(target)
     assert [(checked[s]["windows"], checked[s]["adjusted"]) for s in sorted(SITES)] == [
         (1381, 287), (1274, 53), (957, 89)

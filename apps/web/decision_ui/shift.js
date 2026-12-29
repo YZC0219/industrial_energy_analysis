@@ -1,6 +1,7 @@
 // Public pages read precomputed scenarios on demand. Local estimates use the identical Python planner.
 import {t} from './locale.js';
 import {periodPanel} from './period_view.js';
+import {priorityPanel} from './priority.js';
 import {renderPlan} from './shift_view.js';
 
 export const live = !document.body.hasAttribute('data-static') || document.body.hasAttribute('data-live-plans');
@@ -136,7 +137,19 @@ export function shiftPlanner(panel, selectDate, syncSelection, assign) {
     });
     if (form) form.hidden = scenario !== 'custom';
   }
-  async function calculate() {
+  function choose(selection) {
+    scenario = selection.request.custom ? 'custom' : selection.row.key;
+    if (scenario === 'custom') {
+      for (const [key,value] of Object.entries(selection.row.limits)) {
+        if (key==='reserve') form.elements.reserve.checked = value;
+        else form.elements[key].value = value ?? '';
+      }
+      form.elements.rates.value = selection.request.scenario.prices_yuan_per_kwh?.join(' ') || '';
+    }
+    syncSelection(context.day);
+    calculate(selection);
+  }
+  async function calculate(selection=null) {
     cancel();
     if (!context) return;
     describe();
@@ -154,6 +167,7 @@ export function shiftPlanner(panel, selectDate, syncSelection, assign) {
         throw new Error('unavailable');
       status.replaceChildren();
       dispose = renderPlan(output, result);
+      priorityPanel(output, result, {signal,live,custom:scenario==='custom',choose,selection});
       periodPanel(output, result, signal, selectDate, assign);
       if (live && result.can_write && result.plan_token) {
         const button = document.createElement('button');
@@ -174,7 +188,7 @@ export function shiftPlanner(panel, selectDate, syncSelection, assign) {
       if (example || code==='unavailable') {
         const button = document.createElement('button');
         button.textContent = example ? t('查看 2016-11-29','View 2016-11-29') : t('重试','Retry');
-        button.onclick = example ? ()=>selectDate('2016-11-29') : calculate;
+        button.onclick = example ? ()=>selectDate('2016-11-29') : ()=>calculate();
         status.append(button);
       }
     } finally {

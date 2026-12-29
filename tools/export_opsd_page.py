@@ -7,10 +7,12 @@ import shutil
 from apps.opsd import site_json
 from apps.opsd_periods import public_json
 from apps.opsd_plans import monthly_plans
+from apps.opsd_priorities import public_month
 
 UI = Path(__file__).resolve().parents[1] / "apps/web/decision_ui"
 ASSETS = (
     "boot.js", "locale.js", "curves.js", "electricity.js", "evidence.js",
+    "priority.js", "priority_view.js", "priority.css",
     "shift.js", "shift_view.js", "period_view.js", "shift.css", "model_review.js", "electricity.css", "workspace.css", "mark.svg",
 )
 
@@ -30,6 +32,7 @@ def export(target: Path) -> None:
         (target / f"{site}.reviews.json").write_bytes(reviews[site])
         for month, data in plans[site].items():
             (target / f"{site}.{month}.plans.json").write_bytes(data)
+            (target / f"{site}.{month}.priorities.json").write_bytes(public_month(site, month))
 
 
 if __name__ == "__main__":

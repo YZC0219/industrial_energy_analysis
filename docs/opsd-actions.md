@@ -1,6 +1,6 @@
 # 从移峰方案到整改核验
 
-[在线历史对比](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift) · [English](#english) · [方案怎么算](opsd-shift.md)
+[在线历史对比](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&mode=auto&view=shift) · [English](#english) · [方案怎么算](opsd-shift.md) · [分派前比较方案](opsd-priorities.md)
 
 **工厂 3 的方案预计省 5.83 元，后来省到了吗？** 公开电表记录了用电量，没记录工厂是否按方案调过设备。工作台把三组数分开显示。
 
@@ -61,12 +61,17 @@ In a **synthetic test**, consumption rises from 240 to 264 kWh while the tariff 
 | 方法 / Method | 路径 / Path | 用途 / Purpose |
 | --- | --- | --- |
 | POST | `/plan` | 重新计算方案，返回 `plan_token` 和历史对比 / Calculate a plan and return its fingerprint and replay |
+| POST | `/priorities` | [比较同日方案](opsd-priorities.md)，返回 `priority_token` / [Compare same-day plans](opsd-priorities.md#english) |
 | GET | `/measurement.csv` | 本表空白模板 / Blank template for this meter |
 | GET | `/drivers.csv` | 多日工况模板 / Daily output and temperature template |
 | GET, POST | `/tasks` | 查询台账，或用 `scenario`、`plan_token` 和分派信息建任务 / List tasks or assign a checked plan |
 | GET | `/tasks/{id}` | 冻结方案、测量和记录 / Frozen plan, measurements and event history |
 | POST | `/tasks/{id}/review` | 用 `revision` 预览，不入账 / Preview only, returning a `review_token` |
 | POST | `/tasks/{id}/events` | 按版本记录操作 / Record `start`, `log`, `implement`, `review` or `cancel` |
+
+从排序结果中选用方案后，分派请求会附带 `priority`。工作台重新计算各候选方案，确认所选方案仍符合条件，再把排序依据随任务保存。台账中的方案日预计省费和核验收益仍单独计算。原来的单方案分派流程可以照常使用。
+
+When you select a ranked option, the assignment includes `priority`. The server recalculates the alternatives and stores the comparison only if the chosen plan still qualifies and matches. The ledger keeps the single-day estimate and verified savings separate. Direct assignment without a ranking remains available.
 
 任务按 `ENERGY_DECISIONS_SITE` 和电表隔离。现场任务的同一基准结束日只能分派一次，演练可区分不同观察天数。取消后可重建。核验提交时重算数据并核对预览版本，同一电表同一观察日最多认领一次收益。默认本机模式由用户填写记录人，启用令牌后以登录身份为准。现场 CSV 的读数、来源和执行记录保存在本机任务库，导出公开页面时不读取它。
 

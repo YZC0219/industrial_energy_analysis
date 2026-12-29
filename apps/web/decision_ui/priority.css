@@ -1,0 +1,108 @@
+/* Use the actual width of the plan column, including in the multi-plant workspace. */
+#electricity #shiftPriority {
+  margin:0;padding:0;border-top:0;border-bottom:1px solid var(--rule);
+  container:priority / inline-size;overflow-wrap:anywhere;scroll-margin-top:12px
+}
+#electricity #shiftPriority > summary {
+  display:flex;gap:5px 16px;align-items:center;background:var(--tint);padding:13px var(--pad);
+  min-height:50px;list-style:none;text-decoration:none;outline-offset:-4px
+}
+#shiftPriority > summary::-webkit-details-marker {display:none}
+#shiftPriority > summary b {font-size:15px;flex-shrink:0}
+#shiftPriority > summary:hover b {text-decoration:underline;text-underline-offset:4px}
+#shiftPriority > summary::after {
+  content:"";border:solid currentColor;border-width:0 2px 2px 0;
+  width:8px;height:8px;flex:none;transform:rotate(45deg);margin:-3px 3px 0 auto
+}
+#shiftPriority[open] > summary::after {transform:rotate(225deg);margin-top:4px}
+#priorityHint {color:var(--sub);font-weight:500}
+#priorityBody:not(:empty) {padding:18px var(--pad)}
+#priorityStatus:not(:empty) {padding:12px var(--pad);color:var(--sub)}
+#priorityStatus button {text-decoration:underline;color:var(--primary)}
+#priorityBody button {min-height:42px;white-space:normal}
+.pr-top,.pr-policy,.pr-buttons {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.pr-top {justify-content:space-between}
+.pr-top > div {flex:1 1 320px;min-width:0}
+.pr-top h3 {font-size:18px;font-weight:650;line-height:1.5;margin:0}
+#shiftPriority #priorityBody .pr-top p {margin-top:3px;line-height:1.65}
+.pr-top strong,.pr-policy b,.pr-first strong,.pr-first th b,.pr-list button {color:var(--primary)}
+.pr-policy {margin:13px 0 10px;color:var(--sub);gap:3px 12px}
+.pr-list {table-layout:fixed;width:100%;white-space:normal;font-variant-numeric:tabular-nums}
+.pr-list :is(th,td) {padding:8px;line-height:1.5;vertical-align:middle}
+.pr-list thead th {font-size:12px}
+.pr-list th:first-child {width:21%}
+.pr-list th:nth-child(3) {width:18%}
+.pr-list th:last-child {width:10%;text-align:center}
+.pr-list tbody th {background:inherit;color:var(--ink);font-weight:620}
+.pr-list tbody small {display:block;text-wrap:balance;font-size:12px;color:var(--sub);font-weight:450}
+.pr-list tr:last-child th {border:0}
+.pr-list .pr-first {background:var(--tint)}
+.pr-list .pr-first th {box-shadow:inset 3px 0 var(--primary)}
+.pr-list tr:hover td {background:transparent}
+.pr-list tbody tr:hover {background:var(--paper)}
+.pr-list td:last-child {text-align:center;padding:4px}
+.pr-list button {padding:6px 10px;min-width:48px}
+.pr-list .pr-first button,.pr-list .pr-first button:hover {background:var(--primary);color:var(--on-primary)}
+.pr-list .pr-first button:hover {filter:brightness(1.13)}
+.pr-risk {color:var(--primary);display:block}
+.pr-risk svg {display:block;width:min(100%,80px);margin:2px 0 0 auto;overflow:visible}
+.pr-over {color:var(--warn)}
+.pr-caption {font-size:12px;text-wrap:pretty}
+#shiftPriority .pr-evidence {margin-bottom:0}
+#priorityBody .pr-math {color:var(--primary);font-weight:600}
+.pr-line {display:flex;gap:0 16px;flex-wrap:wrap}
+#shiftPriority .pr-break {padding:7px 0 0;margin:6px 0 0}
+.pr-break > div {display:flex;gap:1px 15px;flex-wrap:wrap;padding-block:6px}
+.pr-break > div > div {min-width:0;flex:1 1 15rem;color:var(--sub)}
+.pr-break span {display:block;text-wrap:pretty}
+.pr-break span + span {margin-top:5px}
+.pr-policy-fields {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}
+#priorityForm [data-cost] {
+  display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;min-width:0;align-items:end;
+  margin:14px 0 0;padding:9px 0 0;border:0;border-top:1px solid var(--rule)
+}
+#priorityForm [data-cost] > b {grid-column:1/-1;padding:0 10px 0 0;font-weight:650;color:var(--primary);font-size:14px}
+#priorityForm label {color:var(--sub);font-weight:500}
+#priorityForm input {color:var(--ink);min-height:40px}
+#priorityForm input[type=checkbox] {width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:var(--primary)}
+#priorityForm .pr-confirm {margin-top:9px;display:flex;align-items:center;gap:9px;grid-column:1/-1;cursor:pointer;min-height:40px}
+.pr-buttons {margin-top:18px}
+#priorityExample {margin-left:auto;color:var(--primary)}
+.op-priority {overflow-wrap:anywhere;line-height:1.75}
+@container priority (min-width:630px) {
+  #priorityForm [data-cost] {grid-template-columns:1fr 1fr 1fr;align-items:center;padding:8px 0;margin:0}
+  #priorityForm [data-cost] > b {grid-column:auto}
+  #priorityForm [data-cost] .pr-confirm {grid-column:2/-1;margin:0}
+  #priorityCosts p {padding-bottom:11px}
+}
+@container priority (max-width:800px) {
+  .pr-policy-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container priority (max-width:700px) {
+  .pr-list,.pr-list tbody {display:block}
+  .pr-list thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .pr-list tr {
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;
+    gap:7px 12px;padding:13px 10px;border-top:1px solid var(--rule)
+  }
+  .pr-list tbody th:first-child {grid-column:1/-1;width:auto;font-size:14px;box-shadow:none}
+  .pr-list tr.pr-first {box-shadow:inset 3px 0 var(--primary)}
+  .pr-list :is(th,td),.pr-list td:last-child {display:block;border:0;padding:0;text-align:left;min-width:0}
+  .pr-list td[data-label]::before {content:attr(data-label);display:block;color:var(--sub);font-size:12px;margin-bottom:2px}
+  .pr-list button {border:1px solid var(--rule);width:100%}
+  .pr-risk svg {margin-left:0}
+}
+@container priority (max-width:510px) {
+  #electricity #shiftPriority > summary {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #shiftPriority > summary::after {grid-area:1/2}
+  #priorityHint {grid-column:1/-1}
+  .pr-list tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pr-policy-fields {grid-template-columns:minmax(0,1fr)}
+  .pr-policy-fields label {display:flex;align-items:center;gap:8px;justify-content:space-between}
+  .pr-policy-fields label input {max-width:37%;margin-top:0}
+  .pr-policy-fields input::placeholder {color:transparent}
+  #priorityExample {margin-left:0}
+}
+@media (prefers-reduced-motion:reduce) {
+  #priorityBody button {transition:none;transform:none}
+}

@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
-from apps import opsd, opsd_periods, opsd_plans
+from apps import opsd, opsd_periods, opsd_plans, opsd_priorities
 from apps.api.auth import Principal, authorize_plant, get_current_principal, workspace_plant
 from apps.api.dependencies import ROOT
 from apps.report.industrial import SOURCES, report
@@ -15,6 +15,7 @@ SHELL = ROOT / "apps/web/opsd_replay"
 SHARED = ROOT / "apps/web/decision_ui"
 TYPES = {
     "boot.js": "text/javascript", "locale.js": "text/javascript", "mark.svg": "image/svg+xml",
+    "priority.js": "text/javascript", "priority_view.js": "text/javascript", "priority.css": "text/css",
     "shift.js": "text/javascript", "shift_view.js": "text/javascript", "period_view.js": "text/javascript", "shift.css": "text/css",
     "workspace.css": "text/css", "electricity.css": "text/css", "curves.js": "text/javascript",
     "electricity.js": "text/javascript", "model_review.js": "text/javascript", "evidence.js": "text/javascript",
@@ -41,13 +42,15 @@ def opsd_page(request: Request):
 @router.get("/opsd/{asset}")
 def opsd_asset(asset: str, request: Request):
     site, _, extension = asset.partition(".")
-    plans = re.fullmatch(r"([0-9]{4}-[0-9]{2})\.plans\.json", extension)
+    plans = re.fullmatch(r"([0-9]{4}-[0-9]{2})\.(plans|priorities)\.json", extension)
     if site in ("industrial1", "industrial2", "industrial3") and (extension in ("json", "reviews.json") or plans):
         principal = get_current_principal(request)
         authorize_plant(principal, workspace_plant(principal, "OPSD_DE"))
         try:
             if extension == "reviews.json":
                 raw = opsd_periods.public_json(site)
+            elif plans and plans[2] == "priorities":
+                raw = opsd_priorities.public_month(site, plans[1])
             else:
                 raw = opsd_plans.monthly_plans(site).get(plans[1]) if plans else opsd.site_json(site)
             if raw is None:

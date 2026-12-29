@@ -1,6 +1,6 @@
 # 德国工厂的移峰节电试算
 
-[打开工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&view=shift) · [English](#english) · [数据出处与价格复现](../examples/opsd/README.md) · [选模与归因](opsd-models.md) · [分派、执行与效果核验](opsd-actions.md)
+[打开工厂 3](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-11-29&view=shift) · [English](#english) · [数据出处与价格复现](../examples/opsd/README.md) · [选模与归因](opsd-models.md) · [方案优先级](opsd-priorities.md) · [分派、执行与效果核验](opsd-actions.md)
 
 ## 先看 2016 年 11 月 29 日
 
@@ -58,7 +58,7 @@ The buffered option also limits transfers by the minimum flexibility and spare c
 
 启动 `python -m apps.platform --demo` 后，在[本地工作台](http://127.0.0.1:8020/decisions?source=opsd&site=industrial3&date=2016-11-29&view=shift)选择「自定义」。页面接受按 UTC 排列的 24 个电价，允许用逗号、空格或换行分隔。价格范围是 0–1000 元/kWh。预设方案可以分享链接。切换日期或工厂会清空自定义输入。确认分派后，这份方案的电价、停机条件和预计收益随任务保存在本地。
 
-To keep the plan, [assign it to a task](opsd-actions.md#english). Assignment freezes the prices, constraints and estimate in the local ledger.
+[Compare costs, payback and review hours](opsd-priorities.md#english) before you decide. To keep the plan, [assign it to a task](opsd-actions.md#english). Assignment freezes the prices, constraints and estimate in the local ledger.
 
 The local endpoint accepts the same meter-viewing permissions as the replay. Choose `industrial1`, `industrial2` or `industrial3`. Supply the UTC date, `auto` or `baseline`, and optional limits. The server loads the forecast. It writes no tasks, tariffs or meter records. Optional `prices_yuan_per_kwh` must contain exactly 24 numbers in UTC order, each from 0 to 1000 with at most four decimals. Omit it to use the reference rates.
 

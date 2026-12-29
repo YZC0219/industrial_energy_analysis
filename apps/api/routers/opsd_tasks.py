@@ -4,14 +4,16 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Response
 from pydantic import Field, StrictBool, field_validator
 
-from apps import opsd_portfolio, opsd_tasks as service
+from apps import opsd_portfolio, opsd_priorities, opsd_tasks as service
 from apps.api.auth import (
     Principal, auth_mode, authorize_plant, get_current_principal, require_writer, workspace_plant,
 )
 from apps.api.routers.decisions import (
     Day, DecisionRoute, Input, Name, ShiftScenario, Site, Text, Token,
 )
+from domain.energy.grid_cost import scaled
 from domain.energy.grid_readings import WINDOWS, template
+from intelligence.optimization.plan_priority import REVIEW_HOURS
 
 
 class DriverEvidence(Input):
@@ -25,9 +27,47 @@ class MeterEvidence(Input):
     drivers: DriverEvidence | None = None
 
 
+Option = Literal["5", "10", "20", "reserve", "idle", "custom", "buffered"]
+Amount = Annotated[float, Field(ge=0, le=1e9, strict=True, allow_inf_nan=False)]
+
+
+class OptionCost(Input):
+    upfront_yuan: Amount | None = None
+    per_run_yuan: Amount | None = None
+    confirm_idle: StrictBool = False
+
+    @field_validator("upfront_yuan", "per_run_yuan")
+    @classmethod
+    def whole_cents(cls, value):
+        if value is not None:
+            scaled(value, 100, 10**9)
+        return value
+
+
+class PriorityTerms(Input):
+    runs: int = Field(ge=1, le=10000, strict=True)
+    max_payback_runs: int = Field(ge=0, le=10000, strict=True)
+    runs_per_month: int | None = Field(None, ge=1, le=31, strict=True)
+    max_review_hours: int = Field(ge=0, le=REVIEW_HOURS, strict=True)
+    costs: dict[Option, OptionCost] | Literal["example"]
+
+
+class PriorityQuery(Input):
+    scenario: ShiftScenario
+    custom: StrictBool = False
+    terms: PriorityTerms | None = None
+
+
+class PrioritySelection(Input):
+    request: PriorityQuery
+    priority_token: Token
+    key: Option
+
+
 class MeterAssignment(Input):
     scenario: ShiftScenario
     plan_token: Token
+    priority: PrioritySelection | None = None
     kind: Literal["field", "replay"]
     owner: Name
     actor: Name
@@ -78,6 +118,12 @@ Reader = Annotated[Principal, Depends(_reader)]
 Writer = Annotated[Principal, Depends(_writer)]
 router = APIRouter(prefix="/api/v2/decisions/opsd", route_class=DecisionRoute,
                    tags=["OPSD tasks"])
+
+
+@router.post("/{site}/priorities", tags=["OPSD"])
+def priorities(site: Site, body: PriorityQuery, principal: Reader):
+    """Compare alternatives on frozen inputs. Missing terms request the labelled example."""
+    return opsd_priorities.compare(site, body.model_dump(mode="json"))
 
 
 @router.get("/{site}/measurement.csv")
