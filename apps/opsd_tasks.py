@@ -4,9 +4,9 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import os
 
-from apps import decisions, opsd_plans
+from apps import decisions, opsd_periods, opsd_plans
 from apps.decision_store import Ledger
-from domain.energy import grid_review
+from domain.energy import grid_readings, grid_review, grid_window
 from domain.energy.load_profile import PlanGap
 from domain.energy.remediation import Conflict, advance
 from intelligence.optimization.grid_shift import Limits
@@ -44,6 +44,7 @@ def summary(task: dict, latest: dict) -> dict:
     review = latest.get("review", {})
     return {
         "site": plan["site"], "date_utc": plan["date_utc"], "kind": task["kind"],
+        "window_days": task.get("window_days", 1),
         "baseline_date": task["snapshot"]["baseline"]["date_utc"],
         "expected_saving_yuan": plan["saving_yuan"], "expected_saved_kwh": plan["saved_kwh"],
         "actual_saving_yuan": review.get("actual_saving_yuan"),
@@ -62,21 +63,35 @@ def assign(site: str, body: dict, actor: str) -> dict:
         raise Conflict("changed_plan")
     snapshot = {"plan": plan, "plan_token": token}
     kind = body["kind"]
+    window_days = body.get("window_days", 1)
     if kind == "replay":
         if body.get("baseline") is not None:
             raise ValueError("unexpected_evidence")
+        if window_days > 1:
+            pair = opsd_periods.pair(plan, window_days)
+            if not pair:
+                raise Conflict("no_window")
         if not pair:
             raise Conflict("no_pair")
         snapshot["baseline"], snapshot["replay_after"] = pair
     else:
         if not body.get("baseline"):
             raise ValueError("need_baseline")
-        snapshot["baseline"] = grid_review.measured_day(site, body["baseline"], today())
+        if window_days > 1:
+            baseline = grid_readings.measured_window(site, body["baseline"], today())
+            snapshot["baseline"] = grid_readings.freeze(baseline)
+        else:
+            if body["baseline"].get("drivers"):
+                raise ValueError("unexpected_evidence")
+            snapshot["baseline"] = grid_review.measured_day(site, body["baseline"], today())
     first = snapshot["baseline"]["date_utc"]
     if body["due_date"] <= first:
         raise ValueError("early_due")
-    key = decisions.fingerprint([site, kind, first])
+    # Retain every existing single-day key. Rehearsals may explore multiple horizons.
+    key = decisions.fingerprint([site, kind, first, window_days] if kind == "replay" and window_days > 1
+                                else [site, kind, first])
     task = {k: body[k] for k in ("kind", "owner", "reason", "action", "due_date")}
+    task["window_days"] = window_days
     try:
         return detail(ledger(site).create(key, {**task, "snapshot": snapshot}, actor))
     except Conflict as exc:
@@ -86,6 +101,7 @@ def assign(site: str, body: dict, actor: str) -> dict:
 def preview(task: dict, revision: int, after: dict | None) -> dict:
     advance(task, "review", revision)
     snapshot = task["snapshot"]
+    period = task.get("window_days", 1)
     if task["kind"] == "replay":
         if after is not None:
             raise ValueError("unexpected_evidence")
@@ -93,10 +109,17 @@ def preview(task: dict, revision: int, after: dict | None) -> dict:
     else:
         if not after:
             raise ValueError("need_after")
-        observed = grid_review.measured_day(snapshot["plan"]["site"], after, today())
+        site = snapshot["plan"]["site"]
+        if period > 1:
+            observed = grid_readings.measured_window(site, after, today(), period=period)
+        else:
+            if after.get("drivers"):
+                raise ValueError("unexpected_evidence")
+            observed = grid_review.measured_day(site, after, today())
     implementation = task["events"][-1]
     day = date.fromisoformat(implementation["implemented_on"])
-    result = grid_review.compare(snapshot["baseline"], observed, day)
+    compare = grid_window.compare if period > 1 else grid_review.compare
+    result = compare(snapshot["baseline"], observed, day)
     token = decisions.fingerprint([task["id"], revision, snapshot, implementation, observed, result])
     return {"review": result, "observation": observed, "review_token": token}
 
@@ -107,7 +130,7 @@ def _implementation(task, body):
         if body.get("implemented_on") or body.get("execution_ref"):
             raise ValueError("unexpected_evidence")
         # Mark this as a hypothetical changeover in the historical window.
-        day = date.fromisoformat(task["snapshot"]["replay_after"]["date_utc"]) - timedelta(days=1)
+        day = date.fromisoformat(task["snapshot"]["plan"]["date_utc"]) - timedelta(days=1)
         return {"implemented_on": day.isoformat(), "simulated": True}
     if not body.get("implemented_on") or not body.get("execution_ref"):
         raise ValueError("need_execution")
@@ -127,7 +150,7 @@ def record(site: str, task_id: str, body: dict, actor: str) -> dict:
     if body.keys() - {"operation", "revision", "note", "actor"} - fields.get(op, set()):
         raise ValueError("unexpected_evidence")
     event = {"operation": op, "actor": actor, "note": body["note"]}
-    claim = None
+    claims = ()
     if op == "implement":
         event.update(_implementation(task, body))
     if op == "review":
@@ -140,10 +163,17 @@ def record(site: str, task_id: str, body: dict, actor: str) -> dict:
             event["comparable"] = body["comparable"]
             if event["comparable"]:
                 result = comparison["review"]
-                result["actual_saving_yuan"] = result["constant_price_difference_yuan"]
-                result["actual_saved_kwh"] = result["difference_kwh"]
-                claim = result["after"]["date_utc"]
+                if result.get("issues"):
+                    raise Conflict("unreliable_adjustment")
+                if "daily" in result:
+                    result["actual_saving_yuan"] = result["adjusted_difference_yuan"]
+                    result["actual_saved_kwh"] = result["adjusted_difference_kwh"]
+                    claims = [r["date_utc"] for r in result["daily"]]
+                else:
+                    result["actual_saving_yuan"] = result["constant_price_difference_yuan"]
+                    result["actual_saved_kwh"] = result["difference_kwh"]
+                    claims = [result["after"]["date_utc"]]
         elif "comparable" in body:
             raise ValueError("unexpected_evidence")
         event.update(comparison)
-    return detail(store.append(task_id, rev, event, review_day=claim))
+    return detail(store.append(task_id, rev, event, review_days=claims))

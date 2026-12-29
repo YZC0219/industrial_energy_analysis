@@ -1,4 +1,4 @@
-// All energy and anomaly values are supplied by the read-only OPSD API.
+// The meter API and review ledger supply the energy values.
 import {num} from './evidence.js';
 
 import {t, hh as hour} from './locale.js';
@@ -123,12 +123,13 @@ export function hourlyCurve(box, day, weekAgo) {
     null, day.estimated, day.attribution?.window);
 }
 
-// Highlight the largest change by default, but preserve a selected hour after a resize.
-export function comparisonCurve(box, before, after) {
+// Highlight the largest change, keeping the selected hour or day after a resize.
+export function comparisonCurve(box, before, after, days=null) {
   const changes = after.map((value,h)=>Math.abs(value-before[h]));
   const focus = box.hasAttribute('aria-valuenow') ? Number(box.getAttribute('aria-valuenow')) :
     changes.indexOf(Math.max(...changes));
-  draw(box, after, before, after.map((_,h)=>hour(h)), focus,
-    h=>`${hour(h)} UTC　${t('前','Before')} ${fmt(before[h])} → ${t('后','After')} ${fmt(after[h])} kWh`,
+  draw(box, after, before, days ? days.map(shortDay) : after.map((_,h)=>hour(h)), focus,
+    h=>days ? `${days[h].date_utc}　${t('基准','Reference')} ${fmt(before[h])}　${t('实测','Observed')} ${fmt(after[h])} kWh` :
+      `${hour(h)} UTC　${t('前','Before')} ${fmt(before[h])} → ${t('后','After')} ${fmt(after[h])} kWh`,
     null, []);
 }

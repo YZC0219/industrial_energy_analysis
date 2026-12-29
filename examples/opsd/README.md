@@ -61,3 +61,15 @@ Get-FileHash -Algorithm SHA256 tmp/opsd-01/meters.csv, tmp/opsd-01/channels.csv
 - 辅助表 / Channel CSV SHA-256 (UTF-8, LF) · `1fc3090ce5d6deeb13da28af190349d099575f88ffcb1e16932432b1912a125a`
 
 [工作台读取层](../../apps/opsd.py)会校验文件内容。购电总表不可用时，页面提示重试。若只有辅助文件不可用，保留购电回测，暂停分表判断。Missing grid data triggers a retry. A missing or invalid auxiliary file disables meter leads while grid forecasts remain available.
+
+## UTC weather
+
+[多日核验 / Multi-day reviews](../../docs/opsd-periods.md) · [konstanz_weather_utc.csv](konstanz_weather_utc.csv) · [原始请求 / Source request](https://archive-api.open-meteo.com/v1/archive?latitude=47.66&longitude=9.18&start_date=2015-11-28&end_date=2017-10-12&daily=temperature_2m_mean&timezone=GMT&models=era5)
+
+来源 / Attribution · [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) · ERA5 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [使用条款 / Terms](https://open-meteo.com/en/terms). Contains modified Copernicus Climate Change Service information (2015–2017). Neither the European Commission nor ECMWF is responsible for any use of the information.
+
+按康斯坦茨市区坐标 47.66°N、9.18°E 查询，返回网格 47.75°N、9.25°E。使用 GMT 日界线，取 2015-11-28 至 2017-10-12 的 685 个日均 2 米气温。把响应中的 `daily.time` 和 `daily.temperature_2m_mean` 对齐写成两列 `date_utc,mean_temp_c`，单位 °C，UTF-8、LF 换行。这个网格表示区域天气。只用于公开回放，现场任务另填生产记录和当地温度。原有按柏林当地日汇总的天气数据保持原样。
+
+The Konstanz request at 47.66°N, 9.18°E returned the grid at 47.75°N, 9.25°E. The file pairs `daily.time` and `daily.temperature_2m_mean` from the response as `date_utc,mean_temp_c` in UTF-8 with LF endings. It covers 685 daily means at 2 m in °C from 2015-11-28 to 2017-10-12 inclusive, at UTC day boundaries. This regional estimate is used only in public historical comparisons. The field workflow uses supplied site records. The separate Berlin-local daily weather table is unchanged.
+
+SHA-256 · `821d3f7a0d28765d4d9b77d035120faced0578a0a8eaac27a3fb69748961b10b`

@@ -38,13 +38,23 @@ def _number(text: str, places: int, maximum: int) -> float:
 
 def measured_day(site: str, evidence: dict, today: date) -> dict:
     """Require 24 distinct measured intervals, a source reference and actual tariff inputs."""
+    return measured_rows(site, csv_rows(evidence["csv"], HEADER), evidence["source"], today)
+
+
+def csv_rows(raw: str, header: list[str]) -> list[list[str]]:
     try:
-        rows = list(csv.reader(io.StringIO(evidence["csv"].lstrip("\ufeff")), strict=True))
+        rows = list(csv.reader(io.StringIO(raw.lstrip("\ufeff")), strict=True))
     except csv.Error as exc:
         raise ValueError("invalid_csv") from exc
-    if len(rows) != 25 or rows[0] != HEADER or any(len(r) != len(HEADER) for r in rows):
+    if len(rows) < 2 or rows[0] != header or any(len(r) != len(header) for r in rows):
         raise ValueError("invalid_csv")
-    stamp = rows[1][2]
+    return rows[1:]
+
+
+def measured_rows(site: str, rows: list[list[str]], source: str, today: date) -> dict:
+    if len(rows) != 24:
+        raise ValueError("invalid_csv")
+    stamp = rows[0][2]
     try:
         day = date.fromisoformat(stamp)
     except ValueError as exc:
@@ -52,7 +62,7 @@ def measured_day(site: str, evidence: dict, today: date) -> dict:
     if stamp != day.isoformat() or day >= today:
         raise ValueError("invalid_meter_date")
     readings = {}
-    for pid, meter, when, hour, load, price, quality in rows[1:]:
+    for pid, meter, when, hour, load, price, quality in rows:
         if pid != site or meter != meter_id(site):
             raise ValueError("wrong_meter")
         if when != stamp or not re.fullmatch(r"[0-9]{1,2}", hour):
@@ -65,7 +75,7 @@ def measured_day(site: str, evidence: dict, today: date) -> dict:
         readings[index] = (_number(load, 6, 10**9), _number(price, 4, 1000))
     return {
         "kind": "field", "site": site, "meter": meter_id(site), "date_utc": stamp,
-        "source": evidence["source"], "hourly_kwh": [readings[h][0] for h in range(24)],
+        "source": source, "hourly_kwh": [readings[h][0] for h in range(24)],
         "prices_yuan_per_kwh": [readings[h][1] for h in range(24)],
     }
 

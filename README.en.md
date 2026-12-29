@@ -31,7 +31,9 @@ Checking the plan against that day's readings flags 21 hours. The [buffered plan
 
 On November 29, Site 3 bought **424 kWh more** than on the previous Tuesday. At the same hourly rates, that would cost **CNY 486.16 more**. The archive has no record of anyone implementing the plan. The comparison stays in the historical view and actual savings remain blank.
 
-The local app lets you [assign a shift plan, log work and review the outcome](docs/opsd-actions.md#english). With field records, lock the baseline readings, enter the implementation date and work order, then supply the later readings. Once a reviewer confirms comparable production and shifts, the workbench reports savings at constant rates and shows the tariff effect separately.
+What changes when you look at a whole week? Open [Site 3 on March 12, 2016](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-03-12&view=shift&lang=en) and expand **Multi-day review**. The site imported **259.5 kWh less** than its weekday average over seven days. Accounting for machine activity and temperature gives a gap of **562.192437 kWh**. [See the calculation](docs/opsd-periods.md#english).
+
+With field records, [assign a plan and record the work](docs/opsd-actions.md#english). Upload readings, output and temperature to separate rate, production and weather effects over **7, 14 or 28 days**. Open **Tasks → Savings across sites** for net confirmed results by observation date. Plan estimates stay separate. Historical rehearsals earn no credit.
 
 ## Imports fell 1,514.810 kWh short of the forecast. Where would you look first?
 
@@ -115,7 +117,7 @@ The [application](apps/) runs as one Python process. [Pipelines](pipelines/) pre
 | From a raw reading to a reported figure | [Clean](pipelines/cleaning/clean_data.py) → [Load](pipelines/warehouse/import_mysql.py) → [Run SQL](infrastructure/mysql) → [Check definitions](governance/) |
 | From a date range and workshop to a report | [Analysis context](domain/energy/analysis_context.py) → [Read, assemble and render](apps/report) |
 | From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/web/decision_ui/electricity.js) |
-| Projected and observed savings | [Meter tasks](apps/opsd_tasks.py) → [Same-rate review](domain/energy/grid_review.py) → [Ledger](apps/decision_store.py) |
+| Projected and observed savings | [Meter tasks](apps/opsd_tasks.py) → [One-day](domain/energy/grid_review.py) / [Multi-day](domain/energy/grid_window.py) → [Site totals](apps/opsd_portfolio.py) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
 The original `python src/make_report.py` and `src.api:app` entry points still work. Add functionality under [apps/report](apps/report/) or [API routes](apps/api/routers/).

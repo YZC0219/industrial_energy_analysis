@@ -9,6 +9,7 @@ import pytest
 
 from apps import opsd
 from apps.platform import app
+from tools.audit_opsd_periods import audit as audit_periods
 from tools.export_opsd_page import ASSETS, export
 
 API = "/api/v2/decisions/opsd/"
@@ -110,6 +111,13 @@ def test_public_export_is_identical_to_api_and_contains_no_plant_data(tmp_path):
     client = TestClient(app)
     files = {"index.html", *ASSETS, *(site + ".json" for site in SITES)}
     for site in SITES:
+        reviews = site + ".reviews.json"
+        files.add(reviews)
+        periods = (target / reviews).read_bytes()
+        assert periods == client.get("/opsd/" + reviews).content
+        assert len(periods) < 300_000
+        assert set(json.loads(periods)) == {"site", "days", "baseline_days", "production_basis"}
+        assert not any(k in periods for k in (b"task_id", b"source", b"actual_saving", b"driver_source"))
         raw = (target / (site+".json")).read_bytes()
         for month in {row["date_utc"][:7] for row in json.loads(raw)["days"]}:
             name = f"{site}.{month}.plans.json"
@@ -121,6 +129,10 @@ def test_public_export_is_identical_to_api_and_contains_no_plant_data(tmp_path):
             assert set(json.loads(plans)) == {"site", "month", "price_source", "days", "presets"}
         assert raw == client.get(API + site).content
         assert not {"tasks", "token", "actor", "workshop"} & json.loads(raw).keys()
+    checked = audit_periods(target)
+    assert [(checked[s]["windows"], checked[s]["adjusted"]) for s in sorted(SITES)] == [
+        (1381, 287), (1274, 53), (957, 89)
+    ]
     assert {f.name for f in target.iterdir()} == files
     for name in ASSETS:
         assert client.get("/decisions/"+name).content == (target/name).read_bytes()

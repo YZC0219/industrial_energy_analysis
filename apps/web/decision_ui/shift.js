@@ -1,5 +1,6 @@
 // Public pages read precomputed scenarios on demand. Local estimates use the identical Python planner.
 import {t} from './locale.js';
+import {periodPanel} from './period_view.js';
 import {renderPlan} from './shift_view.js';
 
 export const live = !document.body.hasAttribute('data-static') || document.body.hasAttribute('data-live-plans');
@@ -153,6 +154,7 @@ export function shiftPlanner(panel, selectDate, syncSelection, assign) {
         throw new Error('unavailable');
       status.replaceChildren();
       dispose = renderPlan(output, result);
+      periodPanel(output, result, signal, selectDate, assign);
       if (live && result.can_write && result.plan_token) {
         const button = document.createElement('button');
         button.type = 'button';

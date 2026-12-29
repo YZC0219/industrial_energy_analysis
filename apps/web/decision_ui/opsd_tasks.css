@@ -98,3 +98,48 @@
 @media(prefers-reduced-motion:reduce) {
   #opDesk button {transition:none;transform:none}
 }
+
+/* Period comparisons and the read-only portfolio. */
+#opDesk .op-links {display:flex;flex-wrap:wrap;gap:2px 22px;align-items:center}
+#opDesk .op-links a {padding:8px 0;font-size:14px}
+#opDesk .op-links a:focus-visible {outline-offset:1px}
+#opDesk :is(#opMeterLink,#opDriverLink) {color:var(--primary)}
+#opDesk :is(.op-split,.op-portfolio-plans) {margin-top:16px}
+#opDesk .op-portfolio-plans {padding-top:18px;border-top:1px solid var(--rule)}
+#opPortfolio {margin:14px 0 5px}
+#opDesk #opNet {color:var(--primary)}
+#opDesk #opNet.op-loss,#opDesk details p.op-warning {color:var(--warn)}
+#opDesk .table-wrap:focus-visible {outline-offset:-2px}
+#opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) tr>*:first-child {text-align:left}
+#opDesk :is(#opDayEnergy,#opDayBills,#opMeterDays,#opSiteTotals,#opPlanBySite,#opCompareTable) th:first-child {
+  position:sticky;left:0;box-shadow:1px 0 var(--rule);background:var(--paper);color:var(--ink)}
+#opDesk .table-wrap {scrollbar-width:thin;max-height:340px}
+#opDesk .table-wrap table {font-variant-numeric:tabular-nums}
+#opDesk #opCompareTable tr:last-child td,#opDesk #opSiteTotals td:first-of-type {font-weight:650}
+#opDesk :is(#opDates,#opNew,#opEvent) input[type=file] {font-size:13px}
+@media(max-width:480px) {
+  #opDesk #opDates .op-submit {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #opDesk :is(#opDates,#opEvent) button {min-height:44px}
+  #opDesk .op-top {gap:8px}
+  #opDesk .op-data {padding:10px}
+  #opDesk #opMeter {font-size:11px}
+  #opDesk #opTitle {font-size:17px}
+  #opDesk #opCurve+.point-note {min-height:44px}
+}
+
+@media(max-width:610px) {
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) {max-height:none;overflow:visible}
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) :is(table,tbody) {display:block;white-space:normal}
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) thead {
+    position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) tbody tr {
+    display:grid;align-items:baseline;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;
+    padding:12px 0;border-top:1px solid var(--rule)}
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) tbody :is(th:first-child,td) {
+    position:static;box-shadow:none;background:none;text-align:left;padding:0;border:0;font-size:14px}
+  #opDesk :is(#opSiteTotals,#opPlanBySite,#opCompareTable) tbody th {grid-column:1/-1;font-weight:650}
+  #opDesk #opSiteTotals tbody th {grid-column:1}
+  #opDesk #opSiteTotals td:first-of-type {font-size:17px;text-align:right}
+  #opDesk :is(#opSiteTotals td:not(:first-of-type),#opPlanBySite td,#opCompareTable td)::before {
+    content:attr(data-label);display:block;color:var(--sub);font-size:12px;font-weight:400}
+}

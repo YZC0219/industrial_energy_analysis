@@ -9,7 +9,7 @@
 
 **能迹 EnergyTrace——工业能源智能决策平台**
 
-工厂今天少买了电，哪些时段降得最多？是设备少用了电，还是光伏多发了电？能迹把预测、购电曲线和分表读数放在一起，方便逐项核对。选一块真实电表，试算换时段能省多少钱。在本地把方案派给负责人，记下执行过程，再用前后两天的读数核对效果。
+工厂今天少买了电，哪些时段降得最多？是设备少用了电，还是光伏多发了电？能迹把预测、购电曲线和分表读数放在一起，方便逐项核对。选一块真实电表，试算换时段能省多少钱。在本地把方案派给负责人，记下执行过程，再用一周或更长时间的读数核对效果。
 
 ## 选一组数据试试
 
@@ -33,7 +33,9 @@
 
 公开电表显示，工厂 3 在 11 月 29 日比上一周同一天多购了 **424 kWh**。两天按同一套电价算，多付了 **486.16 元**。这些读数没有对应的执行记录，所以这笔差额只放在历史对比里，实际收益留空。
 
-本地工作台可以从移峰方案[分派任务、记执行过程、核对效果](docs/opsd-actions.md)。有对应的现场资料时，先锁定整改前的电表读数，再录入实施日期、工单号和整改后的读数。核验人确认产量和班次可比后，工作台把电价变化单列，按相同电价计算实际收益。
+如果把观察时间拉到一周呢？打开[工厂 3 的 7 天对比](https://yzc0219.github.io/industrial_energy_analysis/opsd/?site=industrial3&date=2016-03-12&view=shift)，展开「多日核验演练」。这一周比通常少买了 **259.5 kWh**。把机器开工强度和气温算进去，差额变成 **562.192437 kWh**。[查看这两个数怎么算](docs/opsd-periods.md)。
+
+有现场工单时，可以[把方案派给负责人](docs/opsd-actions.md)，上传整改前后的电表、产量和气温记录。工作台把电价、产量和天气的影响分开，按 **7、14 或 28 天**核验。点「整改台账 → 跨厂收益汇总」，按实测日期查看三家工厂的净收益。预计金额单列，历史演练不入账。
 
 ## 一天比预测少买了 1,514.810 kWh，先看哪儿？
 
@@ -117,7 +119,7 @@ Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd
 | 一条记录怎么变成报表上的数字？ | [清洗](pipelines/cleaning/clean_data.py) → [装载](pipelines/warehouse/import_mysql.py) → [SQL 分析](infrastructure/mysql) → [指标定义](governance/) |
 | 切换年份和车间，报告跟着怎么变？ | [分析周期](domain/energy/analysis_context.py) → [报告读取、组装与渲染](apps/report) |
 | 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/web/decision_ui/electricity.js) |
-| 怎么区分预计、历史对比和实际收益？ | [电表任务](apps/opsd_tasks.py) → [同价核验](domain/energy/grid_review.py) → [本地台账](apps/decision_store.py) |
+| 怎么区分预计、历史对比和实际收益？ | [电表任务](apps/opsd_tasks.py) → [单日](domain/energy/grid_review.py) / [多日校正](domain/energy/grid_window.py) → [跨厂汇总](apps/opsd_portfolio.py) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
 原来的 `python src/make_report.py` 和 `src.api:app` 仍可用。要扩展功能，请从 [apps/report](apps/report/) 和 [API 路由](apps/api/routers/) 开始。

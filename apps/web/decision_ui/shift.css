@@ -82,3 +82,22 @@
   #shiftPanel .shift-picker button {min-height:42px}
   #shiftPanel .shift-assumptions {text-wrap:pretty}
 }
+
+/* Public period review stays in the same plan, even on a narrow phone. */
+#shiftPeriods [hidden] {display:none}
+#shiftPeriods .period-controls {padding:12px 0}
+.period-range,.period-actions {display:flex;gap:6px 20px;align-items:center;flex-wrap:wrap;font-size:13px}
+.period-range {color:var(--sub)}
+.period-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;
+  padding-block:12px;border-bottom:1px solid var(--rule);font-size:13px;color:var(--sub)}
+.period-metrics b {display:block;color:var(--ink);font-size:clamp(17px,1.5vw,23px);font-weight:640;overflow-wrap:anywhere}
+.period-metrics small {font-weight:400;font-size:12px}
+#periodDelta,#periodSample {color:var(--primary)}
+#periodSample {text-decoration:underline;text-underline-offset:3px;padding:10px 0}
+#periodDelta.more,#shiftPanel p.period-warning {color:var(--warn)}
+.period-actions:has(button:not([hidden])) {margin-top:10px}
+@media(max-width:620px) {
+  .period-metrics {grid-template-columns:minmax(0,1fr);gap:6px}
+  .period-metrics div {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .period-metrics b {text-align:right}
+}

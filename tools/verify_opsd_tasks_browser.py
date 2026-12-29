@@ -32,6 +32,7 @@ def exercise(page, url, folder):
     def fill_assignment(field):
         if field:
             page.select_option('#opDesk [name="kind"]', "field")
+            page.select_option('#opDesk [name="window_days"]', "1")  # legacy one-day comparison
         input_text("actor", "测试记录员" if not field else "Test operator")
         input_text("owner", "设备一班" if not field else "Demo shift A")
         input_text("reason", "核实负荷和时段" if not field else "Synthetic readings for a browser test")

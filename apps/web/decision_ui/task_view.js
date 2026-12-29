@@ -1,5 +1,7 @@
 // Only presentation lives here. Prices, credit decisions and comparisons come from the ledger.
 import {t, hh} from './locale.js';
+import {horizon} from './period_view.js';
+import {comparisonPeriod, evidence, modelDetails, money, quantity, range} from './window_view.js';
 import {esc, num} from './evidence.js';
 
 const status = {
@@ -12,8 +14,6 @@ const events = {
   implement:t('完成执行','Implemented'), review:t('效果核验','Reviewed'), cancel:t('取消任务','Cancelled')
 };
 const kind = field => field ? t('现场核验','Field review') : t('历史演练','Rehearsal');
-const money = v => v < 0 ? '−¥'+num(-v) : '¥'+num(v);
-const quantity = v => v.toLocaleString('en-US',{maximumFractionDigits:6});
 const kwh = v => quantity(v)+' kWh';
 const direction = v => v < 0 ? t('多购','Extra imports') : v > 0 ? t('少购','Avoided') : t('购电量不变','No change');
 const observed = v => v === 0 ? direction(v) : `${direction(v)} ${kwh(Math.abs(v))}`;
@@ -22,7 +22,7 @@ const checks = p => p.review_count == null ?
   p.review_count ? t(`按当日实测复核，${p.review_count} 个小时需要调整。执行前请核对设备和功率限制。`,
     `${p.review_count} hours need revision against historical readings. Check equipment and power limits before implementation.`) : '';
 const state = item => `<span class="op-state" data-state="${item.status}">${status[item.status]}</span>`;
-const track = item => kind(item.kind === 'field');
+const track = item => kind(item.kind === 'field')+' · '+horizon(item.window_days || 1);
 const actual = item => {
   if (item.kind === 'replay') return t('演练不计收益','Rehearsal only');
   if (item.status === 'cancelled') return t('已取消','Cancelled');
@@ -34,12 +34,13 @@ export function taskList(items, canWrite) {
   const count = items.filter(x => !['reviewed','cancelled'].includes(x.status)).length;
   return `<div class="op-intro"><strong>${t(`${items.length} 项任务，${count} 项待处理`,`${items.length} tasks · ${count} open`)}</strong>
     <span>${canWrite?t('本地台账','Local records'):t('只读','Read only')}</span></div>
+    <button type="button" id="opPortfolio" class="secondary">${t('跨厂收益汇总','Savings across sites')} →</button>
     ${items.length ? `<label class="op-filter">${t('状态','Status')}
       <select id="opFilter"><option value="">${t('全部状态','All statuses')}</option>
         ${Object.entries(status).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
       <div class="op-list">${items.map(item=>`
         <button type="button" data-task="${esc(item.id)}" data-status="${item.status}">
-          <span class="op-intro">${state(item)} ${track(item)} · ${t('基准日','Baseline')} ${esc(item.baseline_date)} UTC</span>
+          <span class="op-intro">${state(item)} ${track(item)} · ${item.window_days>1?t('基准期截至','Baseline end'):t('基准日','Baseline')} ${esc(item.baseline_date)} UTC</span>
           <b>${esc(item.action)}</b>
           <span>${esc(item.owner)} · ${t('截止','Due')} ${esc(item.due_date)}</span>
           <span>${t('预计收益','Expected')} ${money(item.expected_saving_yuan)}　${t('实际收益','Actual')} ${actual(item)}</span>
@@ -52,18 +53,6 @@ export function taskList(items, canWrite) {
 
 const actor = subject => `<label>${t('记录人','Recorded by')}
   <input name="actor" maxlength="64" required ${subject ? `readonly value="${esc(subject)}"` : ''}></label>`;
-
-function evidence(site, before) {
-  return `<fieldset class="op-data">
-    <legend>${before ? t('整改前实测','Before implementation') : t('整改后实测','After implementation')}</legend>
-    <p>${t('每个文件只填一个已结束的 UTC 日。逐小时填购电量、当时电价，实测值标为 measured。日期用 YYYY-MM-DD。','One completed UTC day per file. Enter hourly kWh, rates in CNY/kWh and measured as the quality flag. Use YYYY-MM-DD.')}</p>
-    <a href="/api/v2/decisions/opsd/${esc(site)}/measurement.csv" download>${t('下载本表空白 CSV ↓','Download blank meter CSV ↓')}</a>
-    <div class="op-pair">
-      <label>${t('数据来源或抄表单号','Source or reading ID')}<input name="source" required maxlength="1200"></label>
-      <label>${t('24 小时读数','24 hourly readings')}<input name="meterFile" type="file" accept=".csv,text/csv" required></label>
-    </div>
-  </fieldset>`;
-}
 
 function planSummary(p) {
   return `<div class="op-plan">
@@ -84,10 +73,15 @@ export function assignForm(plan, subject) {
         </select></label>
         <label>${t('完成期限','Due date')}<input type="date" name="due_date" required></label>
       </div>
+      <label>${t('核验周期','Review period')}<select name="window_days">
+        ${[1,7,14,28].map(n=>`<option value="${n}" ${n===(plan.window_days||1)?'selected':''}>${horizon(n)}
+          · ${n===1?t('同星期对比','Same weekday'):t('工况校正','Condition adjustment')}</option>`).join('')}
+      </select></label>
+      <p id="opPeriodHint" class="op-hint" hidden></p>
       <p id="opReplayHint" class="op-hint">${t(`用 ${esc(info?.prior)} 和 ${esc(plan.date_utc)} 的历史电表读数演练。执行日期为模拟值，不计实际收益。`,
         `Compare ${esc(info?.prior)} and ${esc(plan.date_utc)} in the archive. Implementation is simulated. No savings will be credited.`)}</p>
       <div id="opField">
-        <p class="op-hint">${t('方案来自历史试算。分派前请确认适用工况，按当前电表上传现场记录。分派后锁定基准日、方案和电价。','Check that this historical plan fits the site. Assignment locks the baseline, plan and rates for this meter.')}</p>
+        <p class="op-hint">${t('方案来自历史试算。分派前请确认适用工况，按当前电表上传现场记录。分派后锁定基准期、方案和电价。','Check that this historical plan fits the site. Assignment locks the baseline, plan and rates for this meter.')}</p>
         ${evidence(plan.site, true)}
       </div>
       <div class="op-pair">${actor(subject)}<label>${t('负责人','Assigned to')}<input name="owner" required maxlength="64"></label></div>
@@ -124,6 +118,7 @@ function timeline(item) {
 }
 
 export function comparison(result, baseline, observation) {
+  if (result.daily) return comparisonPeriod(result,baseline,observation);
   const a = result.before, b = result.after;
   const rows = [
     [t('购电量','Imports')+' (kWh)',quantity(a.kwh),quantity(b.kwh)],
@@ -168,15 +163,16 @@ export function taskDetail(item, canWrite) {
   const next = {assigned:['start',t('开始执行','Start task')],in_progress:['implement',t('完成执行','Mark implemented')],
     implemented:['review',t('核验效果','Review outcome')]}[item.status];
   const baseline = item.snapshot.baseline;
-  return `<div class="op-intro">${state(item)} ${track(item)} · ${esc(item.owner)} · ${t('截止','Due')} ${esc(item.due_date)}</div>
+  return `<div class="op-intro">${state(item)} ${track(item)} · ${esc(item.owner)} · ${t('截止','Due')} ${esc(item.due_date)}
+      <span>№ ${esc(item.id.slice(0,8))}</span></div>
     <h3 class="op-action">${esc(item.action)}</h3>
     <div class="op-benefits">
       <div>${t('预计收益 · 方案日','Expected · plan day')}
         <strong id="opExpected">${money(item.expected_saving_yuan)}</strong>
         ${esc(item.date_utc)} · ${t('预计少购','Avoided')} ${kwh(item.expected_saved_kwh)}</div>
-      <div>${t('实际收益 · 同价核验','Actual · fixed rates')}
+      <div>${item.window_days>1?t('实际收益 · 多日校正','Actual · adjusted'):t('实际收益 · 同价核验','Actual · fixed rates')}
         <strong id="opActual" class="${item.actual_saving_yuan < 0?'op-loss':''}">${actual(item)}</strong>
-        ${item.actual_saved_kwh == null ? t('单日对比','One-day comparison') :
+        ${item.actual_saved_kwh == null ? (item.window_days>1?horizon(item.window_days):t('单日对比','One-day comparison')) :
           observed(item.actual_saved_kwh)}</div>
     </div>
     ${end.comparable===false?`<p class="op-hint">${t('核验人判定工况不可比，本次只保留读数。','The reviewer marked the days as non-comparable. Only the observations are recorded.')}</p>`:''}
@@ -184,6 +180,7 @@ export function taskDetail(item, canWrite) {
       ${item.status==='in_progress'?`<button class="secondary" data-operation="log">${t('补充执行记录','Log progress')}</button>`:''}
       <button class="op-cancel" data-operation="cancel">${t('取消任务','Cancel task')}</button></div>` : ''}
     ${end.review ? comparison(end.review,baseline,end.observation) :
+      baseline.model ? modelDetails(baseline) :
       `<p class="op-hint">${t('基准日','Baseline')} ${esc(baseline.date_utc)} UTC · ${esc(baseline.source)}</p>`}
     ${schedule(item.snapshot.plan)}${timeline(item)}`;
 }
@@ -194,6 +191,7 @@ export function actionForm(item, op, today, subject) {
     log:t('补充执行记录','Log progress'), review:t('核验效果','Review outcome'), cancel:t('取消任务','Cancel task')};
   const change = item.events.at(-1).implemented_on;
   const first = item.baseline_date;
+  const multi = item.window_days > 1;
   const confirm = op==='review' ? t('提交核验','Save review') : t('确认','Confirm');
   return `<h3>${titles[op]} · ${track(item)}</h3>
     <p class="op-hint">${esc(item.action)}</p>
@@ -205,15 +203,21 @@ export function actionForm(item, op, today, subject) {
         `<p class="op-hint">${t('演练将方案日前一天设为模拟实施日。','The day before the plan is the simulated implementation date.')}</p>` : ''}
       ${op==='cancel'?`<p class="op-hint">${t('取消后保留记录，可从原方案重新分派。','History is retained. You can assign the original plan again.')}</p>`:''}
       ${op==='review'?`<div id="opEvidence">
-        ${field ? `<p class="op-hint">${t(`基准日为 ${first}。选择 ${change} 之后、与基准日同一星期几的完整一天。`,
+        ${field ? `<p class="op-hint">${multi ?
+          t(`基准期 ${range(item.snapshot.baseline)}。请上传 ${change} 之后连续 ${item.window_days} 天的记录，生产单位用 ${esc(item.snapshot.baseline.unit)}。`,
+            `Baseline ${range(item.snapshot.baseline)}. Upload ${item.window_days} days after ${change}, in ${esc(item.snapshot.baseline.unit)}.`) :
+          t(`基准日为 ${first}。选择 ${change} 之后、与基准日同一星期几的完整一天。`,
           `Baseline ${first}. Choose a full day after ${change}, on the same weekday as the baseline.`)}</p>
           ${evidence(item.site, false)}`:''}
         <div class="op-submit"><button class="primary" id="opPreview">${t('预览对比','Preview comparison')}</button></div>
       </div><div id="opResult"></div>`:''}
       <fieldset id="opConfirm">
-        ${op==='review' && field ? `<label>${t('两天的设备范围、产量和班次是否可比？','Are equipment scope, output and shifts comparable?')}
+        ${op==='review' && field ? `<label>${multi ?
+          t('核对设备范围、产量口径和班次后，两期是否可比？','Are the equipment, production measure and shifts comparable?') :
+          t('两天的设备范围、产量和班次是否可比？','Are equipment scope, output and shifts comparable?')}
           <select name="comparable" required><option value="">${t('请选择核验结论','Choose an assessment')}</option>
-            <option value="yes">${t('可比，按同价差额记录实际收益','Comparable, record the same-rate difference')}</option>
+            <option value="yes">${multi ? t('可比，按校正差额记录实际收益','Comparable, credit the adjusted gap') :
+              t('可比，按同价差额记录实际收益','Comparable, record the same-rate difference')}</option>
             <option value="no">${t('不可比，只保留对比记录','Not comparable, retain readings only')}</option>
           </select></label>`:''}
         ${actor(subject)}

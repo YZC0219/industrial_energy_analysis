@@ -15,7 +15,8 @@ def scaled(value: float, scale: int, maximum: int) -> int:
     return int(units)
 
 
-def cost_cents(load: list[int], rates: list[int]) -> int:
+def cost_cents(load: list[int], rates: list[int], *, days: int = 1) -> int:
+    """Mean daily charge in cents. Round only after summing all intervals."""
     units = sum(k * p for k, p in zip(load, rates, strict=True))
-    divisor = KWH_SCALE * PRICE_SCALE // 100
+    divisor = KWH_SCALE * PRICE_SCALE * days // 100
     return (units + divisor // 2) // divisor

@@ -1,5 +1,7 @@
 // Loaded on demand by the local decision platform. No browser storage or public writes.
 import {t} from './locale.js';
+import {configureEvidence} from './window_view.js';
+import {portfolioView, exportObservations} from './portfolio_view.js';
 import {comparisonCurve} from './curves.js';
 import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_view.js';
 
@@ -9,10 +11,10 @@ const messages = {
   changed_plan:t('方案或数据已改变，关闭台账并重新计算。','The plan or its inputs changed. Close this window and recalculate.'),
   changed_review:t('读数已变化，请重新预览。','Readings changed. Preview the comparison again.'),
   conflict:t('任务已更新，请返回台账刷新。','The task changed. Return to the list to refresh.'),
-  invalid_csv:t('请使用本表的 UTF-8 CSV 模板，填满 24 行，保留表头。','Use the UTF-8 template with its header and 24 hourly rows.'),
+  invalid_csv:t('请使用 UTF-8 模板，保留表头，按天填满 24 小时。','Keep the UTF-8 template headers and include 24 hours per day.'),
   invalid_meter_date:t('日期须为已结束的 UTC 日，格式 YYYY-MM-DD。','Choose a completed UTC date in YYYY-MM-DD format.'),
   wrong_meter:t('文件中的工厂或电表不一致。请下载当前电表的模板。','Site or meter mismatch. Download the template for this meter.'),
-  mixed_intervals:t('只能上传同一天 0 至 23 时的读数，每小时一行。','Enter hours 0–23 once each on a single UTC day.'),
+  mixed_intervals:t('逐日填写 0 至 23 时的读数，每小时一行。','Enter hours 0–23 once each per UTC day.'),
   invalid_measurement:t('核对购电量和电价。电量最多六位小数，电价最多四位，均不能为负。','Check non-negative kWh (up to six decimals) and rates (up to four).'),
   unmeasured:t('只能核验实测值，质量列须为 measured。','Use only observed values marked measured.'),
   wrong_weekday:t('请选与基准日相同的星期几。','Use the same day of the week as the baseline.'),
@@ -22,16 +24,32 @@ const messages = {
   no_pair:t('该日缺少完整实测数据，请换一天演练。','Choose a different day with complete readings.'),
   already_assigned:t('这个基准日已有同类任务，请查看台账。','This baseline already has a task of this type. Check the list.'),
   review_day_used:t('这一天已计入另一项任务。请更换核验日，或只保留对比。','This day was already credited. Choose a different date or keep only the comparison.'),
+  no_window:t('这段时间缺少完整历史读数。请换日期或缩短演练周期。','Incomplete historical coverage. Change the date or shorten the period.'),
+  window_length:t('请上传与核验周期一致的完整天数。','Match the number of complete days to the review period.'),
+  invalid_period:t('开始日不能晚于结束日。','The start date must not follow the end date.'),
+  need_drivers:t('请补充每日工况表。','Upload the daily conditions file.'),
+  baseline_length:t('请提供连续 28、56 或 84 天的基准数据。','Use 28, 56 or 84 consecutive baseline days.'),
+  production_unit:t('请确保产量单位非空，两期及每日都一致。','Use one nonempty production unit throughout both periods.'),
+  bad_driver_days:t('每日工况须与电表日期一一对应，质量列填 measured。','Match one measured conditions row to each meter date.'),
+  bad_temperature:t('请核对日均温度，范围为 −90 至 60 °C，最多三位小数。','Check daily mean temperatures from −90 to 60 °C, up to three decimals.'),
+  window_gap:t('日期不连续，请核对缺失日。','Check for missing calendar days.'),
+  unreliable_adjustment:t('这段记录无法可靠校正，只能保留对比。','Adjustment is unreliable. Keep the observations without credit.'),
   invalid:t('请检查填写内容，必填项不能只含空格。','Check the required fields. Blank entries are invalid.')
 };
 
 let current;
 export function close() { current?.close(); }
 
-async function readEvidence(data) {
+async function readEvidence(data, days) {
   const file = data.get('meterFile');
-  if (!file?.size || file.size > 32768) throw new Error('invalid_csv');
-  return {source:data.get('source'), csv:await file.text()};
+  if (!file?.size || file.size > 524288) throw new Error('invalid_csv');
+  const evidence = {source:data.get('source'), csv:await file.text()};
+  if (days>1) {
+    const driver = data.get('driverFile');
+    if (!driver?.size || driver.size>32768) throw new Error('need_drivers');
+    evidence.drivers = {source:data.get('driverSource'),csv:await driver.text()};
+  }
+  return evidence;
 }
 
 function toggle(node, visible) {
@@ -58,9 +76,12 @@ export function open(site, meter, plan) {
   const base = '/api/v2/decisions/opsd/'+site+'/tasks';
   const controller = new AbortController();
   let desk, observer, busy = false;
-  function plot(item, observation) {
+  function plot(item, {review,observation}) {
     const box = $('opCurve');
-    const draw = ()=>comparisonCurve(box,item.snapshot.baseline.hourly_kwh,observation.hourly_kwh);
+    const rows = review.daily;
+    const draw = rows ? ()=>comparisonCurve(box,
+      rows.map(d=>d.corrected_baseline_kwh ?? d.baseline_kwh),rows.map(d=>d.observed_kwh),rows) :
+      ()=>comparisonCurve(box,item.snapshot.baseline.hourly_kwh,observation.hourly_kwh);
     draw();
     observer = new ResizeObserver(draw);
     observer.observe(box);
@@ -75,8 +96,8 @@ export function open(site, meter, plan) {
   $('opClose').onclick = ()=>dialog.close();
   dialog.showModal();
 
-  async function request(path='', data) {
-    const res = await fetch(base+path, {
+  async function request(path='', data, prefix=base) {
+    const res = await fetch(prefix+path, {
       signal:controller.signal, cache:'no-store',
       ...(data ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)} : {})
     });
@@ -115,6 +136,7 @@ export function open(site, meter, plan) {
     observer?.disconnect();
     error.hidden = true;
     $('opTitle').textContent = title;
+    $('opMeter').textContent = meter;
     back.hidden = !previous;
     back.onclick = ()=>run(previous);
     body.innerHTML = html;
@@ -122,10 +144,25 @@ export function open(site, meter, plan) {
     $('opTitle').focus({preventScroll:true});
   }
 
+  async function portfolio(query='') {
+    const result = await request(query, null, '/api/v2/decisions/opsd/portfolio/summary');
+    page(t('跨厂收益汇总','Savings across sites'),portfolioView(result),list);
+    $('opMeter').textContent = t('德国工业电表 1–3 · 本地台账','German meters 1–3 · Local ledger');
+    $('opDates').onsubmit = e=>{
+      e.preventDefault();
+      const dates = new URLSearchParams();
+      for (const [key,value] of new FormData(e.target)) if (value) dates.set(key,value);
+      run(()=>portfolio('?'+dates));
+    };
+    $('opClear').onclick = ()=>run(()=>portfolio());
+    if ($('opDownload')) $('opDownload').onclick = ()=>exportObservations(result);
+  }
+
   async function list(offerPlan=false) {
     desk = await request();
     if (offerPlan && plan && desk.can_write) return assign();
     page(t('整改台账','Meter tasks'),taskList(desk.items,desk.can_write));
+    $('opPortfolio').onclick = ()=>run(()=>portfolio());
     const entries = body.querySelectorAll('[data-task]');
     entries.forEach(button=>button.onclick = ()=>run(async()=>detail(await request('/'+button.dataset.task))));
     if ($('opFilter')) $('opFilter').onchange = e=>{
@@ -138,23 +175,35 @@ export function open(site, meter, plan) {
   function assign() {
     page(t('分派整改任务','Assign task'),assignForm(plan,desk.subject),list);
     const form = $('opNew');
-    const {kind,due_date:due} = form.elements;
-    kind.onchange = ()=>{
+    const {kind,due_date:due,window_days:period} = form.elements;
+    let chosen = Boolean(plan.window_days);
+    function update(resetDate) {
       const field = kind.value === 'field';
+      if (!chosen) period.value = field ? '7' : '1';
+      const days = +period.value;
       toggle($('opField'),field);
-      $('opReplayHint').hidden = field;
-      due.value = field ? desk.today_utc : plan.date_utc;
-    };
-    kind.onchange();
+      configureEvidence(form,days,field);
+      $('opReplayHint').hidden = field || days>1;
+      const hint = $('opPeriodHint');
+      hint.hidden = days===1;
+      hint.textContent = field ?
+        t('分派时用整改前数据建立基准。核验时按观察期产量、气温和电价校正。','Assignment fixes the baseline. Review adjusts for output, temperature and rates.') :
+        t(`从 ${plan.date_utc} 开始观察 ${days} 天。前一天为模拟实施日，另取此前 28 天作基准。演练不计收益。`,
+          `Observe ${days} days from ${plan.date_utc}. The preceding day is the simulated changeover after a 28-day baseline. Rehearsals earn no credit.`);
+      if (resetDate) due.value = field ? desk.today_utc : plan.date_utc;
+    }
+    kind.onchange = ()=>update(true);
+    period.onchange = ()=>{ chosen = true; update(false); };
+    update(true);
     form.onsubmit = e=>{
       e.preventDefault();
       const data = new FormData(form);
       run(async()=>{
         const scenario = {date_utc:plan.date_utc,mode:plan.mode,...plan.limits};
         if (plan.price_source==='custom') scenario.prices_yuan_per_kwh = plan.prices_yuan_per_kwh;
-        const payload = {scenario,plan_token:plan.plan_token};
+        const payload = {scenario,plan_token:plan.plan_token,window_days:+data.get('window_days')};
         for (const k of ['owner','actor','kind','action','reason','due_date']) payload[k]=data.get(k);
-        if (payload.kind==='field') payload.baseline = await readEvidence(data);
+        if (payload.kind==='field') payload.baseline = await readEvidence(data,payload.window_days);
         detail(await request('', payload));
       });
     };
@@ -162,7 +211,7 @@ export function open(site, meter, plan) {
 
   function detail(item) {
     page(t('整改详情','Task details'),taskDetail(item,desk.can_write),list);
-    if (item.events.at(-1).review) plot(item,item.events.at(-1).observation);
+    if (item.events.at(-1).review) plot(item,item.events.at(-1));
     body.querySelectorAll('[data-operation]').forEach(b=>b.onclick = ()=>action(item,b.dataset.operation));
   }
 
@@ -172,6 +221,7 @@ export function open(site, meter, plan) {
     const form = $('opEvent'), review = op==='review', field = item.kind==='field';
     let checked;
     if (review) toggle($('opConfirm'), false);
+    if (review && field) configureEvidence(form,item.window_days,true);
     function resetPreview() {
       checked = null;
       observer?.disconnect();
@@ -179,7 +229,10 @@ export function open(site, meter, plan) {
       toggle($('opConfirm'),false);
       toggle($('opEvidence'),true);
       form.elements.note.value = '';
-      if (field) form.elements.comparable.value = '';
+      if (field) {
+        form.elements.comparable.value = '';
+        configureEvidence(form,item.window_days,true);
+      }
     }
     form.onsubmit = e=>{
       e.preventDefault();
@@ -187,7 +240,7 @@ export function open(site, meter, plan) {
       run(async()=>{
         if (review && !checked) {
           const inputs = {revision:item.revision};
-          if (field) inputs.after = await readEvidence(data);
+          if (field) inputs.after = await readEvidence(data,item.window_days);
           const result = await request('/'+item.id+'/review', inputs);
           checked = {review_token:result.review_token, ...inputs};
           toggle($('opEvidence'), false);
@@ -195,7 +248,13 @@ export function open(site, meter, plan) {
             (field ? `<button type="button" id="opReplace" class="secondary">${t('更换读数','Change readings')}</button>` : '');
           if (field) $('opReplace').onclick = resetPreview;
           toggle($('opConfirm'),true);
-          plot(item,result.observation);
+          if (field) {
+            const select = form.elements.comparable;
+            const blocked = Boolean(result.review.issues?.length);
+            select.querySelector('[value="yes"]').disabled = blocked;
+            select.value = blocked ? 'no' : '';
+          }
+          plot(item,result);
           body.scrollTop = 0;
           return;
         }

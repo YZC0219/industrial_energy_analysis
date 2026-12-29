@@ -5,12 +5,13 @@ from pathlib import Path
 import shutil
 
 from apps.opsd import site_json
+from apps.opsd_periods import public_json
 from apps.opsd_plans import monthly_plans
 
 UI = Path(__file__).resolve().parents[1] / "apps/web/decision_ui"
 ASSETS = (
     "boot.js", "locale.js", "curves.js", "electricity.js", "evidence.js",
-    "shift.js", "shift_view.js", "shift.css", "model_review.js", "electricity.css", "workspace.css", "mark.svg",
+    "shift.js", "shift_view.js", "period_view.js", "shift.css", "model_review.js", "electricity.css", "workspace.css", "mark.svg",
 )
 
 
@@ -19,12 +20,14 @@ def export(target: Path) -> None:
     if not all(json.loads(raw)["context_available"] for raw in records.values()):
         raise ValueError("Check OPSD channel file before publishing")
     plans = {site: monthly_plans(site) for site in records}
+    reviews = {site: public_json(site) for site in records}
     target.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(UI / "public.html", target / "index.html")
     for filename in ASSETS:
         shutil.copyfile(UI / filename, target / filename)
     for site, raw in records.items():
         (target / f"{site}.json").write_bytes(raw)
+        (target / f"{site}.reviews.json").write_bytes(reviews[site])
         for month, data in plans[site].items():
             (target / f"{site}.{month}.plans.json").write_bytes(data)
 

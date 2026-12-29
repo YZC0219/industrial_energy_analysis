@@ -1,5 +1,6 @@
 import {t, hh, windowLabel} from './locale.js';
 import {num, esc} from './evidence.js';
+import {periodMarkup} from './period_view.js';
 import {models} from './model_review.js';
 
 const why = {
@@ -142,6 +143,7 @@ function details(p) {
     </details>
     ${comparison(p)}
     ${replay(p)}
+    ${periodMarkup(p.can_write && p.plan_token)}
     ${transfers.length?`<details><summary>${t('逐笔移峰','Transfers')} · ${transfers.length}</summary>
       ${table([t('移出时段','From')+' UTC', t('移入时段','To')+' UTC','kWh',t('移出价','From')+' /kWh',t('移入价','To')+' /kWh'],transfers,'shiftMoves')}</details>`:''}
     <details><summary>${t('24 小时用电计划与复核','24-hour schedule and checks')}</summary>

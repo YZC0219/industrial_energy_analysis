@@ -44,6 +44,8 @@ DECISIONS = "/api/v2/decisions"
 
 def test_replay_warehouse_alias_and_no_p01_counts(session):
     for path in (DIAG + "?plant_id=OPSD_DE", "/opsd/industrial1.json", "/opsd/industrial1.2016-11.plans.json",
+                 "/opsd/industrial1.reviews.json", DECISIONS + "/opsd/portfolio/summary",
+                 DECISIONS + "/opsd/industrial1/drivers.csv",
                  "/real-report/OPSD_DE", DECISIONS + "/opsd/industrial1"):
         assert session.get(path).status_code == 401
         assert session.get(path, headers=LOCAL).status_code == 403

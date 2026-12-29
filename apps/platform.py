@@ -57,9 +57,10 @@ def asset(asset: str):
     types = {"workspace.css": "text/css", "workspace.js": "text/javascript",
              "evidence.js": "text/javascript", "mark.svg": "image/svg+xml",
              "boot.js": "text/javascript", "locale.js": "text/javascript", "electricity.js": "text/javascript",
-             "shift.js": "text/javascript", "shift_view.js": "text/javascript", "shift.css": "text/css",
+             "shift.js": "text/javascript", "shift_view.js": "text/javascript", "period_view.js": "text/javascript", "shift.css": "text/css",
              "model_review.js": "text/javascript",
              "opsd_tasks.js": "text/javascript", "task_view.js": "text/javascript",
+             "window_view.js": "text/javascript", "portfolio_view.js": "text/javascript",
              "opsd_tasks.css": "text/css",
              "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:

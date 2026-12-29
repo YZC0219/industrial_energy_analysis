@@ -58,6 +58,21 @@ class Ledger:
                               **{k: data[k] for k in ("owner", "action", "due_date")}, **detail})
             return items
 
+    def portfolio_rows(self, scopes):
+        """Read current events across authorized meters from one SQLite snapshot."""
+        if not self.path.is_file() or not scopes:
+            return
+        keys = ",".join("?" for _ in scopes)
+        with self.connection() as db:
+            rows = db.execute(f"""
+                SELECT t.id, t.scope, t.status, t.payload, e.payload AS latest
+                FROM decision_tasks AS t
+                JOIN decision_events AS e ON t.id=e.task_id AND t.revision=e.revision
+                WHERE t.scope IN ({keys}) ORDER BY t.rowid DESC""", tuple(scopes))
+            for row in rows:
+                yield (scopes[row["scope"]], row["id"], row["status"],
+                       json.loads(row["payload"]), json.loads(row["latest"]))
+
     def _read(self, db, task_id):
         row = db.execute("SELECT * FROM decision_tasks WHERE scope=? AND id=?",
                          (self.scope, task_id)).fetchone()
@@ -94,19 +109,20 @@ class Ledger:
             self._record(db, task_id, 1, {"operation": "assign", "actor": actor, "note": data["reason"]})
             return self._read(db, task_id)
 
-    def append(self, task_id, revision, event, *, review_day=None):
+    def append(self, task_id, revision, event, *, review_day=None, review_days=()):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             task = self._read(db, task_id)
             status = advance(task, event["operation"], revision)
-            if review_day is not None:
+            claims = (review_day,) if review_day is not None else review_days
+            if claims:
                 # One observed day can support at most one savings claim on this meter.
                 db.execute("""CREATE TABLE IF NOT EXISTS decision_review_days (
                     scope TEXT, day TEXT, task_id TEXT NOT NULL REFERENCES decision_tasks(id),
                     PRIMARY KEY(scope,day))""")
                 try:
-                    db.execute("INSERT INTO decision_review_days VALUES (?,?,?)",
-                               (self.scope, review_day, task_id))
+                    db.executemany("INSERT INTO decision_review_days VALUES (?,?,?)",
+                                   [(self.scope, day, task_id) for day in claims])
                 except sqlite3.IntegrityError as exc:
                     raise Conflict("review_day_used") from exc
             db.execute("UPDATE decision_tasks SET revision=?,status=? WHERE id=? AND scope=?",
