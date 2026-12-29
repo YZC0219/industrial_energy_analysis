@@ -12,14 +12,34 @@ def optimize_equipment(prices, base_kw, site_limit_kw, equipment, precedence=())
     if not equipment or len({e["id"] for e in equipment}) != len(equipment):
         raise ValueError("Equipment IDs must be nonempty and unique")
     index = {e["id"]: i for i, e in enumerate(equipment)}
+    parsed_constraints = []
     for e in equipment:
         for key in ("rate", "kwh_per_unit", "on_kw", "startup_cost", "demand", "ramp"):
-            if not np.isfinite(e[key]) or e[key] < 0:
+            if isinstance(e[key], bool) or not np.isfinite(e[key]) or e[key] < 0:
                 raise ValueError("Invalid equipment parameter")
         if e["rate"] <= 0 or e["ramp"] <= 0 or e["demand"] <= 0:
             raise ValueError("Capacity, ramp and demand must be positive")
         if type(e["min_up"]) is not int or not 1 <= e["min_up"] <= 23 or type(e["max_starts"]) is not int or e["max_starts"] < 1:
             raise ValueError("Invalid minimum run duration or start limit")
+        min_rate = e.get("min_rate", 0.0)
+        if isinstance(min_rate, bool) or not isinstance(min_rate, (int, float, np.number)) or not np.isfinite(min_rate) or min_rate < 0:
+            raise ValueError("Invalid minimum production rate")
+        if min_rate > e["rate"]:
+            raise ValueError("Minimum production rate cannot exceed equipment capacity")
+        if min_rate > e["ramp"]:
+            raise ValueError("Minimum production rate cannot exceed ramp limit")
+        min_down = e.get("min_down", 0)
+        if type(min_down) is not int or not 0 <= min_down <= 23:
+            raise ValueError("Invalid minimum down duration")
+        raw_maint = e.get("maintenance_hours", ())
+        if not isinstance(raw_maint, (list, tuple, set)):
+            raise ValueError("Invalid maintenance hours")
+        maintenance_hours = []
+        for h in raw_maint:
+            if type(h) is not int or not 0 <= h <= 23:
+                raise ValueError("Invalid maintenance hours")
+            maintenance_hours.append(h)
+        parsed_constraints.append((float(min_rate), min_down, sorted(set(maintenance_hours))))
         if len(e["baseline_units"]) != 24 or len(e["baseline_on"]) != 24:
             raise ValueError("Baseline must have 24 hours")
     n = len(equipment) * 72
@@ -35,6 +55,7 @@ def optimize_equipment(prices, base_kw, site_limit_kw, equipment, precedence=())
         lower.append(lo)
         limits.append(hi)
     for i, e in enumerate(equipment):
+        min_rate, min_down, maintenance_hours = parsed_constraints[i]
         q, on = np.asarray(e["baseline_units"], float), np.asarray(e["baseline_on"], float)
         if not np.isfinite(q).all() or not np.isfinite(on).all() or (q < 0).any() or not np.isin(on, [0, 1]).all():
             raise ValueError("Invalid baseline values")
@@ -45,6 +66,8 @@ def optimize_equipment(prices, base_kw, site_limit_kw, equipment, precedence=())
             costs[a], costs[b], costs[s] = prices[t] * e["kwh_per_unit"], prices[t] * e["on_kw"], e["startup_cost"]
             baseline[a], baseline[b], baseline[s] = q[t], on[t], starts[t]
             constraint({a: 1, b: -e["rate"]}, hi=0)
+            if min_rate > 0:
+                constraint({a: 1, b: -min_rate}, lo=0)
             transition = {s: 1, b: -1}
             if t:
                 transition[variable(i, 1, t - 1)] = 1
@@ -57,11 +80,18 @@ def optimize_equipment(prices, base_kw, site_limit_kw, equipment, precedence=())
                 upper[s] = 0
             else:
                 constraint({**{variable(i, 1, k): 1 for k in range(t, t + e["min_up"])}, s: -e["min_up"]}, lo=0)
+            if min_down >= 2 and t >= 1:
+                # If equipment shuts down at hour t (on[t-1]=1, on[t]=0), keep it off through t + min_down - 1.
+                for k in range(t + 1, min(24, t + min_down)):
+                    constraint({variable(i, 1, t - 1): 1, b: -1, variable(i, 1, k): 1}, hi=1)
             ramp = {a: 1}
             if t:
                 ramp[variable(i, 0, t - 1)] = -1
             constraint(ramp, lo=-e["ramp"], hi=e["ramp"])
         upper[variable(i, 1, 23)] = 0
+        for h in maintenance_hours:
+            for kind in range(3):
+                upper[variable(i, kind, h)] = 0
         constraint({variable(i, 0, t): 1 for t in range(24)}, e["demand"], e["demand"])
         constraint({variable(i, 2, t): 1 for t in range(24)}, hi=e["max_starts"])
     for t in range(24):
@@ -104,7 +134,7 @@ def optimize_equipment(prices, base_kw, site_limit_kw, equipment, precedence=())
             "baseline_cost_yuan": original, "optimized_cost_yuan": optimized,
             "daily_saving_yuan": original - optimized, "schedules": schedules,
             "mip_gap": float(solution.mip_gap), "constraints_reconciled": True,
-            "assumptions": "连续小时产量+二元启停；初始无库存、时域开始前停机、末小时停机；工序间至少一小时流转；非实测收益"}
+            "assumptions": "连续小时产量+二元启停；支持开机最低产量(需≤产能与爬坡)、单日最短停机(含停机当小时与检修停机、日末截断不跨日)与检修停机；基线与优化共用约束校验；初始无库存、时域开始前停机、末小时停机；工序间至少一小时流转；非实测收益"}
 
 
 def demo_inputs():

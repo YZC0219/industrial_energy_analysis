@@ -150,3 +150,174 @@ def test_milp_reconciles_process_materials_and_site_limit():
     invalid["equipment"][0]["min_up"] = 20
     with pytest.raises(ValueError, match="violates"):
         optimize_equipment(**invalid)
+
+
+def test_milp_min_rate_enforced_and_invalid_rejected():
+    equipment = [{
+        "id": "furnace", "rate": 10, "min_rate": 4, "kwh_per_unit": 1, "on_kw": 0,
+        "startup_cost": 0, "demand": 11, "ramp": 10, "min_up": 2, "max_starts": 1,
+        "baseline_units": [0] * 18 + [6, 5, 0, 0, 0, 0],
+        "baseline_on": [0] * 18 + [1, 1, 0, 0, 0, 0],
+    }]
+    result = optimize_equipment([0.1, 0.2] + [1.0] * 22, [0] * 24, 8, equipment)
+    units = result["schedules"][0]["units"]
+    on = result["schedules"][0]["on"]
+    assert result["optimized_cost_yuan"] == pytest.approx(1.5)
+    assert units[0] == pytest.approx(7.0)
+    assert units[1] == pytest.approx(4.0)
+    assert all(q >= 4.0 - 1e-6 if flag else q <= 1e-6 for q, flag in zip(units, on))
+
+    for bad_rate in (11, -1, True, float("nan")):
+        bad = copy.deepcopy(equipment)
+        bad[0]["min_rate"] = bad_rate
+        with pytest.raises(ValueError):
+            optimize_equipment([0.1, 0.2] + [1.0] * 22, [0] * 24, 8, bad)
+
+    # min_rate > ramp cannot start from 0 or shut down to 0 within ramp limit.
+    bad_ramp = copy.deepcopy(equipment)
+    bad_ramp[0]["ramp"] = 3
+    with pytest.raises(ValueError, match="ramp"):
+        optimize_equipment([0.1, 0.2] + [1.0] * 22, [0] * 24, 8, bad_ramp)
+
+    # Critical boundary: min_rate == ramp is feasible.
+    tight_ramp = copy.deepcopy(equipment)
+    tight_ramp[0]["ramp"] = 4
+    tight_ramp[0]["baseline_units"] = [0] * 17 + [4, 4, 4, 0, 0, 0, 0]
+    tight_ramp[0]["baseline_on"] = [0] * 17 + [1, 1, 1, 0, 0, 0, 0]
+    tight_ramp[0]["demand"] = 12
+    tight_res = optimize_equipment([0.1, 0.2, 0.2] + [1.0] * 21, [0] * 24, 8, tight_ramp)
+    assert tight_res["schedules"][0]["units"][0] == pytest.approx(4.0)
+
+    bad_baseline = copy.deepcopy(equipment)
+    bad_baseline[0]["baseline_units"] = [0] * 18 + [8, 3, 0, 0, 0, 0]
+    with pytest.raises(ValueError, match="violates"):
+        optimize_equipment([0.1, 0.2] + [1.0] * 22, [0] * 24, 8, bad_baseline)
+
+
+def test_milp_min_down_enforced_and_invalid_rejected():
+    prices = [0.1, 1.0, 0.15, 0.2] + [1.0] * 20
+    equipment = [{
+        "id": "press", "rate": 1, "kwh_per_unit": 1, "on_kw": 0.5,
+        "startup_cost": 0, "demand": 2, "ramp": 1, "min_up": 1, "min_down": 2, "max_starts": 2,
+        "baseline_units": [0] * 18 + [1, 0, 0, 1, 0, 0],
+        "baseline_on": [0] * 18 + [1, 0, 0, 1, 0, 0],
+    }]
+    no_down = copy.deepcopy(equipment)
+    no_down[0]["min_down"] = 0
+    unconstrained = optimize_equipment(prices, [0] * 24, 2, no_down)
+    assert unconstrained["optimized_cost_yuan"] == pytest.approx(0.375)
+    assert unconstrained["schedules"][0]["on"][:4] == [1, 0, 1, 0]
+
+    result = optimize_equipment(prices, [0] * 24, 2, equipment)
+    on = result["schedules"][0]["on"]
+    assert result["optimized_cost_yuan"] == pytest.approx(0.45)
+    assert on[:4] == [1, 0, 0, 1]
+    for t in range(1, 24):
+        if on[t - 1] == 1 and on[t] == 0:
+            assert sum(on[t:min(24, t + 2)]) == 0
+
+    bad_baseline = copy.deepcopy(equipment)
+    bad_baseline[0]["baseline_units"] = [0] * 18 + [1, 0, 1, 0, 0, 0]
+    bad_baseline[0]["baseline_on"] = [0] * 18 + [1, 0, 1, 0, 0, 0]
+    with pytest.raises(ValueError, match="violates"):
+        optimize_equipment(prices, [0] * 24, 2, bad_baseline)
+
+    for bad_down in (-1, 24, 1.5, True):
+        bad = copy.deepcopy(equipment)
+        bad[0]["min_down"] = bad_down
+        with pytest.raises(ValueError):
+            optimize_equipment(prices, [0] * 24, 2, bad)
+
+
+def test_milp_maintenance_hours_enforced_and_invalid_rejected():
+    prices = [0.1, 0.1, 0.2, 0.2] + [1.0] * 20
+    equipment = [{
+        "id": "kiln", "rate": 1, "kwh_per_unit": 1, "on_kw": 0,
+        "startup_cost": 0, "demand": 2, "ramp": 1, "min_up": 2, "max_starts": 1,
+        "maintenance_hours": [0, 1],
+        "baseline_units": [0] * 20 + [1, 1, 0, 0],
+        "baseline_on": [0] * 20 + [1, 1, 0, 0],
+    }]
+    result = optimize_equipment(prices, [0] * 24, 1, equipment)
+    sched = result["schedules"][0]
+    assert result["optimized_cost_yuan"] == pytest.approx(0.4)
+    assert sched["on"][:4] == [0, 0, 1, 1]
+    assert sched["units"][0] == pytest.approx(0.0) and sched["units"][1] == pytest.approx(0.0)
+
+    # Maintenance at hour 1 also prevents starting a min_up=2 run at hour 0.
+    split_prices = [0.1, 0.1, 0.1, 0.2, 0.2] + [1.0] * 19
+    split_equip = copy.deepcopy(equipment)
+    split_equip[0]["maintenance_hours"] = [1]
+    split_res = optimize_equipment(split_prices, [0] * 24, 1, split_equip)
+    assert split_res["optimized_cost_yuan"] == pytest.approx(0.3)
+    assert split_res["schedules"][0]["on"][:4] == [0, 0, 1, 1]
+
+    bad_baseline = copy.deepcopy(equipment)
+    bad_baseline[0]["maintenance_hours"] = [20]
+    with pytest.raises(ValueError, match="violates"):
+        optimize_equipment(prices, [0] * 24, 1, bad_baseline)
+
+    for bad_maint in ([24], [-1], [True], ["1"], 1):
+        bad = copy.deepcopy(equipment)
+        bad[0]["maintenance_hours"] = bad_maint
+        with pytest.raises(ValueError):
+            optimize_equipment(prices, [0] * 24, 1, bad)
+
+
+def test_milp_combined_new_constraints_with_precedence():
+    inputs = demo_inputs()
+    inputs["equipment"][0].update({"min_rate": 4, "min_down": 2, "maintenance_hours": [0, 1]})
+    inputs["equipment"][1].update({"min_rate": 4, "min_down": 2, "maintenance_hours": [0, 1, 2]})
+    result = optimize_equipment(**inputs)
+    for e, sched in zip(inputs["equipment"], result["schedules"]):
+        units, on = np.array(sched["units"]), np.array(sched["on"])
+        assert all(q >= e["min_rate"] - 1e-6 if flag else q <= 1e-6 for q, flag in zip(units, on))
+        for h in e["maintenance_hours"]:
+            assert on[h] == 0 and units[h] == pytest.approx(0.0)
+        for t in range(1, 24):
+            if on[t - 1] == 1 and on[t] == 0:
+                assert sum(on[t:min(24, t + e["min_down"])]) == 0
+    assert result["optimized_cost_yuan"] < result["baseline_cost_yuan"]
+    assert "日末截断不跨日" in result["assumptions"]
+    assert "基线与优化共用约束校验" in result["assumptions"]
+
+
+def test_milp_review_boundary_interactions():
+    # 1) Ramp-down before maintenance hour: hour 1 cannot exceed ramp=5 because hour 2 is forced off.
+    ramp_prices = [0.2, 0.1, 0.1, 0.3] + [1.0] * 20
+    ramp_equip = [{
+        "id": "boiler", "rate": 10, "kwh_per_unit": 1, "on_kw": 0,
+        "startup_cost": 0, "demand": 10, "ramp": 5, "min_up": 1, "max_starts": 2,
+        "maintenance_hours": [2],
+        "baseline_units": [0] * 19 + [5, 5, 0, 0, 0],
+        "baseline_on": [0] * 19 + [1, 1, 0, 0, 0],
+    }]
+    ramp_res = optimize_equipment(ramp_prices, [0] * 24, 10, ramp_equip)
+    ramp_units = ramp_res["schedules"][0]["units"]
+    assert ramp_units[2] == pytest.approx(0.0)
+    assert ramp_units[1] <= 5.0 + 1e-6
+    assert ramp_units[0] == pytest.approx(5.0) and ramp_units[1] == pytest.approx(5.0)
+
+    # 2) Maintenance hour counts toward min_down=2, and shutting down into 1h maintenance still keeps next hour off.
+    md_prices = [0.1, 0.1, 0.15, 0.2] + [1.0] * 20
+    md_equip = [{
+        "id": "dryer", "rate": 1, "kwh_per_unit": 1, "on_kw": 0.5,
+        "startup_cost": 0, "demand": 2, "ramp": 1, "min_up": 1, "min_down": 2, "max_starts": 2,
+        "maintenance_hours": [1],
+        "baseline_units": [0] * 18 + [1, 0, 0, 1, 0, 0],
+        "baseline_on": [0] * 18 + [1, 0, 0, 1, 0, 0],
+    }]
+    md_res = optimize_equipment(md_prices, [0] * 24, 2, md_equip)
+    assert md_res["schedules"][0]["on"][:4] == [1, 0, 0, 1]
+    assert md_res["optimized_cost_yuan"] == pytest.approx(0.45)
+
+    # 3) Single-day truncation at horizon end: shutting down at hour 22 with min_down=3 is valid (finally off).
+    end_equip = [{
+        "id": "pump", "rate": 1, "kwh_per_unit": 1, "on_kw": 0,
+        "startup_cost": 0, "demand": 2, "ramp": 1, "min_up": 2, "min_down": 3, "max_starts": 1,
+        "baseline_units": [0] * 20 + [1, 1, 0, 0],
+        "baseline_on": [0] * 20 + [1, 1, 0, 0],
+    }]
+    end_res = optimize_equipment([1.0] * 20 + [0.1, 0.1, 1.0, 1.0], [0] * 24, 1, end_equip)
+    assert end_res["schedules"][0]["on"][20:] == [1, 1, 0, 0]
+    assert end_res["optimized_cost_yuan"] == pytest.approx(0.2)
