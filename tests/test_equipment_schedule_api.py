@@ -23,6 +23,17 @@ def client(monkeypatch, tmp_path):
     assert not ledger.exists()
 
 
+def test_equipment_assets(client):
+    page = client.get("/decisions")
+    assert page.status_code == 200 and "/decisions/equipment_schedule.css" in page.text
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    for ext, mime in (("js", "text/javascript"), ("css", "text/css")):
+        asset = client.get(f"/decisions/equipment_schedule.{ext}")
+        assert asset.status_code == 200 and asset.content
+        assert asset.headers["content-type"].split(";")[0] == mime
+        assert asset.headers["cache-control"] == "no-cache"
+
+
 @pytest.mark.parametrize("omit", [False, True])
 def test_demo_round_trip(client, omit):
     response = client.get(DEMO)

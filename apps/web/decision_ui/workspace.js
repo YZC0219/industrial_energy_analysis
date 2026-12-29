@@ -1,3 +1,4 @@
+import {mountEquipmentSchedule} from './equipment_schedule.js';
 import {esc, num, period, enableCharts, breakdown, prediction, schedule, reviewed} from './evidence.js';
 
 const $ = id => document.getElementById(id);
@@ -81,8 +82,11 @@ function switchGroup(group,id) {
   }
   choose(id || rows[0]?.id);
 }
+let disposeEquipment;
 async function choose(id,keepOpen=false) {
   if (state.busy) return;
+  disposeEquipment?.();
+  disposeEquipment=null;
   const serial=++version;
   Object.assign(state,{id,plan:null,tab:'analysis',task:null,snapshot:null});
   history.replaceState(null,'','#'+state.group+(id?'/'+id:''));
@@ -144,7 +148,8 @@ function render() {
     ${s.blockers.map(m=>warning(new Error(m))).join('')}
     ${t?'<div id="body"></div>':`<div class="tabs2" aria-label="分析方式">
       <button data-tab="analysis">变化分析</button><button data-tab="forecast">7 日预测</button>
-      <button data-tab="plan">移峰试算</button><button data-tab="sources">证据明细</button></div><div id="body"></div>`}
+      <button data-tab="plan">移峰试算</button><button data-tab="equipment">设备排程</button>
+      <button data-tab="sources">证据明细</button></div><div id="body"></div>`}
     <div class="foot muted"><span>${s.demo?'模拟数据回放 · ':''}${esc(e.evidence_source.split('_')[0])} · Q07 · Q28　截点 ${esc(s.cutoff)}</span>
       <span><a href="/diagnostics">诊断工作台 ↗</a>　<a href="/decisions/docs">决策接口 ↗</a>　<a href="/applications">全部应用 ↗</a></span>
     </div></article>`;
@@ -187,6 +192,12 @@ function tab(key) {
   state.tab=key;
   const s=state.snapshot;
   for(const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed',String(b.dataset.tab===key));
+  disposeEquipment?.();
+  disposeEquipment=null;
+  if(key==='equipment') {
+    disposeEquipment=mountEquipmentSchedule($('body'));
+    return;
+  }
   if(key==='plan') planView(s);
   else $('body').innerHTML=key==='analysis'?breakdown(s):key==='forecast'?prediction(s.forecast,s.forecast_gap):sources(s);
   enableCharts($('body'));
