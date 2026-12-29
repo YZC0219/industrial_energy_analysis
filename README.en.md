@@ -33,6 +33,8 @@ Checking the plan against that day's readings flags 21 hours. The [buffered plan
 
 Try an example with CNY 6 upfront, CNY 0.50 per run and 12 comparable runs. Allow up to 24 flagged hours and require payback within six runs. The **buffered 10% plan** comes first. It recovers the outlay on run three and projects **CNY 27.36 net** over all 12 runs. These are illustrative costs. [Enter your own costs and limits locally](docs/opsd-priorities.md#english).
 
+When budget and engineering staff are limited across multiple plants, open **Tasks → Portfolio optimizer** locally. An exact 0-1 MILP selects mutually exclusive plans under budget, staff, lead-time, shutdown and risk caps, plots a budget sensitivity frontier and exports the candidate audit as CSV. On the three German sites for November 29, 2016, a CNY 15 budget picks Sites 1 and 3 (**CNY 37.80 net**), while tightening to CNY 8 keeps Site 3 (**CNY 27.36 net**); an editable **CNY 100,000 multi-plant example** is also built in. [Portfolio optimization guide](docs/opsd-portfolio-optimization.md#english)
+
 ## Did Site 3 actually save CNY 5.83?
 
 On November 29, Site 3 bought **424 kWh more** than on the previous Tuesday. At the same hourly rates, that would cost **CNY 486.16 more**. The archive has no record of anyone implementing the plan. The comparison stays in the historical view and actual savings remain blank.
@@ -76,7 +78,7 @@ At October's energy use per square metre, the extra work would have taken **29.5
 Here are three things to try after opening this alert.
 
 - **Forecast next week.** Check how far last week's forecast missed actual use, then look at the seven-day energy and cost estimates.
-- **Move a shift.** Load the example hourly demand and tariffs. Moving production to cheaper hours cuts the projected daily bill from CNY 3,610 to CNY 2,750. The shop makes the same amount and uses the same electricity. The CNY 860 difference comes from timing.
+- **Move a shift.** Load the example hourly demand and tariffs. Moving production to cheaper hours cuts the projected daily bill from CNY 3,610 to CNY 2,750. The shop makes the same amount and uses the same electricity. The CNY 860 difference comes from timing. Switch to the **Equipment schedule** tab to test single-day MILP equipment constraints including minimum run rate (`min_rate`), minimum downtime (`min_down`) and maintenance windows (`maintenance_hours`).
 - **Check the outcome.** Assign a task and record when the change took effect. The demo compares a 28-day baseline with 28 days after implementation, adjusting for output. It reports **−21.714601 tce** in savings. Energy use per square metre actually went up.
 
 ## Try the workbench

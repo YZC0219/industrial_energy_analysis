@@ -27,7 +27,9 @@
 
 1. 运行 `python -m apps.platform --demo`，打开 `http://127.0.0.1:8020/decisions?source=opsd&site=industrial3&date=2016-11-29&mode=auto&view=shift`。
 2. 点击「整改台账 → 跨厂投资组合优化」，即可在「德国三厂实测数据」与「10 万元多厂预算演练」之间切换，调节预算、人员、周期与风险上限实时求解。
-3. 本功能严格保持**设备侧只读**，不会向现场设备下发控制指令，也不把预计收益记入[已核验实际收益台账](opsd-periods.md)。
+3. **预算敏感性与有效前沿**：页面自动按 `0%–150%` 预算阶梯（7 个档位）求解全局最优净收益并绘制原生 SVG 有效前沿曲线；点击任意预算档位按钮即可一键重算对比边际拐点。
+4. **自定义多厂编辑与 CSV 导出**：在自定义模式下可展开「编辑自定义候选项目」直接新增或移除各厂候选项目并即时重算；点击「导出方案 CSV ↓」下载带 UTF-8 BOM 和预计口径标记（`is_estimate=true`）的完整候选与筛除原因明细表；在德国三厂模式下，每个入选方案行均提供「查看逐时与分派 ↗」直达入口。
+5. 本功能严格保持**设备侧只读**，不会向现场设备下发控制指令，也不把预计收益记入[已核验实际收益台账](opsd-periods.md)。
 
 ## English
 
@@ -45,7 +47,8 @@ EnergyTrace solves a two-pass exact 0-1 MILP (`intelligence/optimization/portfol
 ### API and Verification
 
 - `GET /api/v2/decisions/opsd/portfolio/optimize/defaults` — default German 3-site policy and CNY 100,000 multi-plant example.
-- `POST /api/v2/decisions/opsd/portfolio/optimize` — read-only optimization (`source: "opsd"` or `"custom"`), protected by OPSD plant reader authorization.
+- `POST /api/v2/decisions/opsd/portfolio/optimize` — read-only optimization (`source: "opsd"` or `"custom"`), returning both the optimal portfolio and a monotonic 7-point budget sensitivity `frontier`, protected by OPSD plant reader authorization.
+- In the local workbench (**Tasks → Portfolio optimizer**), operators can click any budget tier on the SVG frontier chart to recalculate, add or remove custom multi-plant projects live, export the full candidate audit table as UTF-8 CSV (`is_estimate=true`), and jump directly from selected German sites to hourly schedules and task assignment.
 
 ```powershell
 python -m pytest -q tests/test_portfolio_optimizer.py tests/test_opsd_portfolio_opt.py

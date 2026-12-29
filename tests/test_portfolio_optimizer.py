@@ -2,7 +2,7 @@
 import pytest
 
 from apps.opsd_portfolio_plan import ENTERPRISE_DEMO
-from intelligence.optimization.portfolio_optimizer import optimize_portfolio
+from intelligence.optimization.portfolio_optimizer import optimize_portfolio, portfolio_frontier
 
 
 def test_knapsack_global_optimum_beats_greedy_and_enforces_mutual_exclusivity():
@@ -113,3 +113,20 @@ def test_exact_boundary_caps_and_custom_idle_gate():
         max_lead_days=15, max_risk_hours=15, max_total_risk_hours=25,
     )
     assert "idle-locked" in {r["id"] for r in res2["selected"]}
+
+
+def test_portfolio_frontier_is_monotonic_and_marks_current_budget():
+    policy = ENTERPRISE_DEMO["policy"]
+    pts = portfolio_frontier(ENTERPRISE_DEMO["projects"], **policy)
+    assert len(pts) == 7
+    assert pts[0]["budget_yuan"] == 0.0 and pts[0]["total_net_yuan"] == 0.0
+    assert sum(1 for p in pts if p["is_current"]) == 1
+    current = next(p for p in pts if p["is_current"])
+    assert current["budget_yuan"] == pytest.approx(100000.0)
+    assert current["total_net_yuan"] == pytest.approx(154500.0)
+    nets = [p["total_net_yuan"] for p in pts]
+    assert all(nets[i] <= nets[i + 1] + 1e-6 for i in range(len(nets) - 1))
+    # Budget 125k & 150k unlock higher-net combination than 100k (or remain monotonic under staff=8).
+    assert pts[-1]["total_net_yuan"] >= current["total_net_yuan"]
+    with pytest.raises(ValueError, match="budget_points"):
+        portfolio_frontier(ENTERPRISE_DEMO["projects"], **policy, budget_points=[])

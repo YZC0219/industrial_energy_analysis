@@ -373,3 +373,66 @@ def optimize_portfolio(
         "selected": selected_clean,
         "candidates": ordered,
     }
+
+
+def portfolio_frontier(
+    candidates: list[dict],
+    *,
+    budget_yuan: float,
+    staff_limit: int,
+    max_lead_days: int,
+    max_risk_hours: int,
+    max_total_risk_hours: int | None = None,
+    max_projects: int | None = None,
+    max_payback_runs: int | None = None,
+    risk_penalty_yuan: float = 0.0,
+    budget_points: list[float] | None = None,
+) -> list[dict]:
+    """Compute exact MILP budget-sensitivity frontier across sorted budget caps."""
+    current_cents = _cents_nonneg(budget_yuan, "budget_yuan")
+    penalty_cents = _cents_nonneg(risk_penalty_yuan, "risk_penalty_yuan")
+    if budget_points is None:
+        if current_cents == 0:
+            cap_cents = [0]
+        else:
+            raw = [round(current_cents * frac) for frac in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5)]
+            cap_cents = sorted(set(raw))
+    else:
+        if not isinstance(budget_points, list) or not 1 <= len(budget_points) <= 20:
+            raise ValueError("invalid_budget_points")
+        cap_cents = sorted({_cents_nonneg(v, "budget_point") for v in budget_points})
+
+    points = []
+    prev_utility = None
+    for cents in cap_cents:
+        solved = optimize_portfolio(
+            candidates,
+            budget_yuan=cents / 100,
+            staff_limit=staff_limit,
+            max_lead_days=max_lead_days,
+            max_risk_hours=max_risk_hours,
+            max_total_risk_hours=max_total_risk_hours,
+            max_projects=max_projects,
+            max_payback_runs=max_payback_runs,
+            risk_penalty_yuan=risk_penalty_yuan,
+        )
+        s = solved["summary"]
+        net_cents = _cents_signed(s["total_net_yuan"], "total_net_yuan")
+        utility = net_cents - penalty_cents * s["total_risk_hours"]
+        if prev_utility is not None and utility < prev_utility:
+            raise ValueError("nonmonotonic_frontier")
+        prev_utility = utility
+        upfront = s["total_upfront_yuan"]
+        points.append({
+            "budget_yuan": cents / 100,
+            "is_current": cents == current_cents,
+            "selected_count": s["selected_count"],
+            "selected_ids": [r["id"] for r in solved["selected"]],
+            "total_upfront_yuan": upfront,
+            "total_net_yuan": s["total_net_yuan"],
+            "total_staff": s["total_staff"],
+            "total_risk_hours": s["total_risk_hours"],
+            "roi_pct": round(100.0 * s["total_net_yuan"] / upfront, 2) if upfront > 0 else None,
+            "binding_constraints": s["binding_constraints"],
+        })
+    return points

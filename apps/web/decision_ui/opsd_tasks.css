@@ -150,3 +150,10 @@
 #opDesk .op-opt-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 #opDesk .op-check {display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:8px 0}
 #opDesk .op-check input {width:auto;margin-top:3px;flex:none}
+#opDesk .op-frontier-wrap {border:1px solid var(--rule);border-radius:9px;padding:10px;background:var(--surface);margin-bottom:12px}
+#opDesk .op-frontier-pills {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#opDesk .op-frontier-pills button {font-size:12px;padding:5px 9px}
+#opDesk .op-add-form {margin-top:10px;padding-top:10px;border-top:1px dashed var(--rule)}
+#opDesk .op-del-proj {padding:4px 8px;font-size:12px}
+#opDesk a.op-jump {color:var(--primary);font-weight:600;white-space:nowrap;text-decoration:none}
+#opDesk a.op-jump:hover {text-decoration:underline}

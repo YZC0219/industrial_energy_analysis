@@ -4,7 +4,7 @@ from __future__ import annotations
 from apps import opsd_priorities
 from apps.opsd_portfolio import SITES
 from domain.energy.remediation import Conflict
-from intelligence.optimization.portfolio_optimizer import optimize_portfolio
+from intelligence.optimization.portfolio_optimizer import optimize_portfolio, portfolio_frontier
 
 VERSION = "opsd-portfolio-opt-v1"
 
@@ -181,6 +181,17 @@ def optimize_opsd(request: dict) -> dict:
         max_payback_runs=request.get("max_payback_runs"),
         risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
     )
+    frontier = portfolio_frontier(
+        candidates,
+        budget_yuan=request["budget_yuan"],
+        staff_limit=request["staff_limit"],
+        max_lead_days=request["max_lead_days"],
+        max_risk_hours=request["max_review_hours"],
+        max_total_risk_hours=request.get("max_total_risk_hours"),
+        max_projects=request.get("max_projects"),
+        max_payback_runs=request.get("max_payback_runs"),
+        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
+    )
     return {
         "version": VERSION,
         "source": "opsd",
@@ -195,6 +206,7 @@ def optimize_opsd(request: dict) -> dict:
         "is_estimate": True,
         "note": "基于德国三厂冻结预测与奥地利日前参考电价的组合优化；投入成本、人员与实施周期默认采用示例参数，非已核验实测收益。",
         "note_en": "Optimized over frozen forecasts for German sites 1-3 and Austrian day-ahead reference prices. Default CAPEX, staff and lead days are illustrative; projected savings are not measured actuals.",
+        "frontier": frontier,
         **solved,
     }
 
@@ -202,6 +214,17 @@ def optimize_opsd(request: dict) -> dict:
 def optimize_custom(request: dict) -> dict:
     """Optimize a caller-supplied cross-plant project list (e.g. CNY 100,000 enterprise budget)."""
     solved = optimize_portfolio(
+        request["projects"],
+        budget_yuan=request["budget_yuan"],
+        staff_limit=request["staff_limit"],
+        max_lead_days=request["max_lead_days"],
+        max_risk_hours=request["max_risk_hours"],
+        max_total_risk_hours=request.get("max_total_risk_hours"),
+        max_projects=request.get("max_projects"),
+        max_payback_runs=request.get("max_payback_runs"),
+        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
+    )
+    frontier = portfolio_frontier(
         request["projects"],
         budget_yuan=request["budget_yuan"],
         staff_limit=request["staff_limit"],
@@ -220,5 +243,6 @@ def optimize_custom(request: dict) -> dict:
         "is_estimate": True,
         "note": "基于录入的多厂候选项目参数求解全局最优组合；同一互斥组最多入选一项，预计收益须经现场实施与核验确认。",
         "note_en": "Exact global optimum over entered multi-plant candidates. At most one option is chosen per mutually exclusive group; projected savings require field verification.",
+        "frontier": frontier,
         **solved,
     }

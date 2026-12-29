@@ -1,5 +1,7 @@
-"""Playwright browser acceptance for cross-plant investment portfolio optimization."""
+"""Playwright browser acceptance for cross-plant portfolio optimization, frontier, editor & CSV export."""
 from __future__ import annotations
+
+import csv
 
 from tools.verify_decision_browser import run_browser
 
@@ -35,34 +37,66 @@ def exercise(page, url, folder):
     expect(page.locator("#opOptBudget")).to_contain_text("12.00")
     expect(page.locator("#opOptStaff")).to_have_text("2 / 2")
     assert page.locator("#opOptSelected tbody tr").count() == 2
+    assert page.locator("#opOptSelected a.op-jump").count() == 2
+    expect(page.locator("#opOptFrontierSvg")).to_be_visible()
     assert "不控制现场设备" in page.inner_text("#opOptResult")
     inspect("opsd-zh-desktop")
 
-    # 2. Tighten budget from 15 to 8 -> automatically picks Site 3 (27.36) over Site 1 (10.44)
-    page.fill('#opOptForm [name="budget_yuan"]', "8")
-    page.click("#opOptRun")
+    # 2. Click frontier pill (budget 7.5 = 50% of 15) -> picks Site 3 (27.36)
+    page.click('[data-frontier-budget="7.5"]')
     expect(page.locator("#opOptNet")).to_contain_text("27.36")
     assert page.locator("#opOptSelected tbody tr").count() == 1
     page.click("#opOptAll summary")
     assert "预算不足" in page.inner_text("#opOptCandidates")
-    inspect("opsd-tight-mobile", 390, 844)
-    inspect("opsd-tight-compact", 320, 720)
+    inspect("opsd-frontier-mobile", 390, 844)
+    inspect("opsd-frontier-compact", 320, 720)
 
-    # 3. Switch to CNY 100k multi-plant enterprise demo -> exact 154,500.00 net, 97,000.00 upfront, 8/8 staff
+    # 3. Switch to CNY 100k multi-plant demo -> exact 154,500.00 net, 97,000.00 upfront, 8/8 staff
     page.click("#opOptModeCustom")
     expect(page.locator("#opOptNet")).to_contain_text("154,500.00")
     expect(page.locator("#opOptBudget")).to_contain_text("97,000.00")
     expect(page.locator("#opOptStaff")).to_have_text("8 / 8")
     assert page.locator("#opOptSelected tbody tr").count() == 4
-    inspect("enterprise-100k-desktop", 1440, 960)
+    expect(page.locator("#opOptFrontierSvg")).to_be_visible()
 
-    # 4. English + dark theme check
+    # 4. Export CSV and verify UTF-8 content & estimate flag
+    with page.expect_download() as dl:
+        page.click("#opOptExportCsv")
+    csv_path = folder / "portfolio-export.csv"
+    dl.value.save_as(csv_path)
+    with csv_path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 8
+    assert sum(1 for r in rows if r["selected"] == "true") == 4
+    assert all(r["is_estimate"] == "true" for r in rows)
+
+    # 5. Add a high-value custom project inside the editor -> immediately re-optimizes and beats 154,500!
+    page.click("#opOptEditor summary")
+    page.fill('#opOptAddForm [name="site"]', "P04")
+    page.fill('#opOptAddForm [name="group"]', "P04:pv")
+    page.fill('#opOptAddForm [name="title"]', "四厂屋顶光伏")
+    page.fill('#opOptAddForm [name="upfront_yuan"]', "10000")
+    page.fill('#opOptAddForm [name="net_yuan"]', "50000")
+    page.fill('#opOptAddForm [name="staff"]', "1")
+    page.fill('#opOptAddForm [name="lead_days"]', "10")
+    page.fill('#opOptAddForm [name="risk_hours"]', "2")
+    page.click("#opOptAddBtn")
+    expect(page.locator("#opOptNet")).not_to_contain_text("154,500.00")
+    assert "四厂屋顶光伏" in page.inner_text("#opOptSelected")
+    inspect("enterprise-100k-edited", 1440, 960)
+
+    # 6. Reset defaults restores original 8 projects and 154,500.00
+    page.click("#opOptReset")
+    expect(page.locator("#opOptNet")).to_contain_text("154,500.00")
+
+    # 7. English + dark theme check
     page.click("#opClose")
     page.click("#theme")
     page.click("#language")
     page.click("#opTasks")
     page.click("#opPortfolioOpt")
     expect(page.locator("#opOptNet")).to_contain_text("37.80")
+    expect(page.locator("#opOptFrontierSvg")).to_be_visible()
     assert "no device control" in page.inner_text("#opOptResult").lower()
     inspect("opsd-en-dark", 1440, 960)
     inspect("opsd-en-dark-mobile", 390, 844)

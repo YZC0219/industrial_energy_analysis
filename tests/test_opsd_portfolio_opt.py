@@ -41,6 +41,8 @@ def test_real_three_site_opsd_portfolio_and_sensitivity(client):
     assert data["summary"]["total_net_yuan"] == pytest.approx(37.8)
     assert data["summary"]["total_staff"] == 2
     assert data["summary"]["total_risk_hours"] == 11
+    assert len(data["frontier"]) == 7
+    assert next(p for p in data["frontier"] if p["is_current"])["total_net_yuan"] == pytest.approx(37.8)
 
     # Tightening budget to 8 CNY forces choice of higher-net industrial3:reserve (27.36) over industrial1:reserve (10.44).
     tight_budget = {**DEFAULT_OPSD_POLICY, "budget_yuan": 8.0}
@@ -81,6 +83,8 @@ def test_custom_100k_enterprise_portfolio(client):
     assert data["summary"]["total_net_yuan"] == pytest.approx(154500.0)
     assert data["summary"]["total_upfront_yuan"] == pytest.approx(97000.0)
     assert data["summary"]["total_staff"] == 8
+    assert len(data["frontier"]) == 7
+    assert [p["budget_yuan"] for p in data["frontier"]] == [0.0, 25000.0, 50000.0, 75000.0, 100000.0, 125000.0, 150000.0]
 
 
 def test_validation_transport_and_auth_isolation(client, monkeypatch):

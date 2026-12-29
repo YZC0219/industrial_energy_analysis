@@ -37,23 +37,119 @@ const fmtBinding = list => (list && list.length)
   ? list.map(r => reasonLabels[r] ? reasonLabels[r]() : r).join(' / ')
   : t('无资源瓶颈', 'No resource bottleneck');
 
-export function portfolioOptView(result, defaults) {
+function shortMoney(v) {
+  if (v >= 10000) return (v / 10000).toFixed(v % 10000 === 0 ? 0 : 1) + t('万', '0k');
+  return String(Number(v.toFixed(2)));
+}
+
+function frontierSvg(points) {
+  if (!points || points.length < 2) return '';
+  const w = 560, h = 186, left = 64, right = 540, top = 18, floor = 148;
+  const maxX = Math.max(...points.map(p => p.budget_yuan), 1);
+  const maxY = Math.max(...points.map(p => p.total_net_yuan), 1);
+  const x = v => +(left + (right - left) * (v / maxX)).toFixed(2);
+  const y = v => +(floor - (floor - top) * (v / maxY)).toFixed(2);
+  const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
+    const yy = y(maxY * f);
+    return `<line x1="${left}" x2="${right}" y1="${yy}" y2="${yy}" stroke="var(--rule)"/>
+      <text x="${left - 8}" y="${yy + 4}" text-anchor="end" fill="var(--sub)" font-size="11">${esc(shortMoney(maxY * f))}</text>`;
+  }).join('');
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.budget_yuan)},${y(p.total_net_yuan)}`).join(' ');
+  const area = `${path} L${x(points[points.length - 1].budget_yuan)},${floor} L${x(points[0].budget_yuan)},${floor} Z`;
+  const dots = points.map(p => {
+    const cx = x(p.budget_yuan), cy = y(p.total_net_yuan);
+    const guide = p.is_current
+      ? `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${floor}" stroke="var(--primary)" stroke-dasharray="4 3"/>`
+      : '';
+    const r = p.is_current ? 5.5 : 3.5;
+    const fill = p.is_current ? 'var(--primary)' : 'var(--surface)';
+    return `${guide}<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="var(--primary)" stroke-width="2"/>`;
+  }).join('');
+  const xLabels = points.filter((_, i) => i === 0 || i === points.length - 1 || i % 2 === 0).map(p =>
+    `<text x="${x(p.budget_yuan)}" y="${h - 14}" text-anchor="middle" fill="var(--sub)" font-size="11">${esc(shortMoney(p.budget_yuan))}</text>`
+  ).join('');
+  const label = t('预算-净收益有效前沿（横轴：预算元，纵轴：预计净收益元）',
+    'Budget vs. projected net savings frontier (X: budget CNY, Y: projected net CNY)');
+  return `<div class="op-frontier-wrap">
+    <svg id="opOptFrontierSvg" role="img" aria-label="${esc(label)}" viewBox="0 0 ${w} ${h}" width="100%">
+      ${grid}
+      <path d="${area}" fill="var(--primary)" fill-opacity="0.10"/>
+      <path d="${path}" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linejoin="round"/>
+      ${dots}${xLabels}
+    </svg>
+    <div class="op-frontier-pills" role="group" aria-label="${t('点击切换预算档位', 'Jump to budget tier')}">
+      ${points.filter(p => p.budget_yuan > 0).map(p => `<button type="button" data-frontier-budget="${esc(String(p.budget_yuan))}" class="${p.is_current ? 'primary' : 'secondary'}">
+        ${esc(shortMoney(p.budget_yuan))} → ${esc(money(p.total_net_yuan))} (${p.selected_count})</button>`).join('')}
+    </div>
+  </div>`;
+}
+
+function customEditor(projects) {
+  const rows = projects.map((p, idx) => `<tr>
+    <td>${esc(p.site)}</td><td>${esc(p.group || p.site)}</td><td>${esc(t(p.title, p.title_en || p.title))}</td>
+    <td>${esc(money(p.upfront_yuan))}</td><td>${esc(money(p.net_yuan))}</td>
+    <td>${p.staff}</td><td>${p.lead_days}d</td><td>${p.risk_hours}h</td>
+    <td><button type="button" class="secondary op-del-proj" data-del-project="${idx}"${projects.length <= 1 ? ' disabled' : ''}>${t('移除', 'Remove')}</button></td>
+  </tr>`).join('');
+  return `<details id="opOptEditor"><summary>${t('编辑自定义候选项目', 'Edit custom candidate projects')} · ${projects.length}</summary>
+    <div class="table-wrap"><table id="opOptProjectList">
+      <thead><tr><th>${t('工厂', 'Site')}</th><th>${t('互斥组', 'Group')}</th><th>${t('项目名称', 'Project')}</th>
+        <th>${t('投入', 'Upfront')}</th><th>${t('预计净收益', 'Net')}</th><th>${t('人员', 'Staff')}</th>
+        <th>${t('周期', 'Lead')}</th><th>${t('风险', 'Risk')}</th><th>${t('操作', 'Action')}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <form id="opOptAddForm" class="op-add-form">
+      <div class="op-pair">
+        <label>${t('工厂编号', 'Site ID')}<input name="site" maxlength="32" value="P04" required></label>
+        <label>${t('互斥组（同组最多选一项）', 'Exclusivity group')}<input name="group" maxlength="32" value="P04:solar" required></label>
+      </div>
+      <label>${t('项目名称', 'Project title')}<input name="title" maxlength="120" placeholder="${t('如：四厂屋顶光伏并网改造', 'e.g. Plant 4 Rooftop PV') }" required></label>
+      <div class="op-pair">
+        <label>${t('一次投入（元）', 'Upfront (CNY)')}<input type="number" name="upfront_yuan" min="0" step="0.01" value="15000" required></label>
+        <label>${t('预计净收益（元）', 'Projected net (CNY)')}<input type="number" name="net_yuan" step="0.01" value="32000" required></label>
+      </div>
+      <div class="op-pair">
+        <label>${t('所需人员（人）', 'Staff')}<input type="number" name="staff" min="0" max="1000" step="1" value="1" required></label>
+        <label>${t('实施周期（天）', 'Lead days')}<input type="number" name="lead_days" min="0" max="3650" step="1" value="12" required></label>
+      </div>
+      <div class="op-pair">
+        <label>${t('复核风险（小时）', 'Risk hours')}<input type="number" name="risk_hours" min="0" max="1000" step="1" value="4" required></label>
+        <label>${t('回本次数', 'Payback runs')}<input type="number" name="payback_runs" min="0" max="1000" step="1" value="4"></label>
+      </div>
+      <div class="op-submit"><button type="submit" id="opOptAddBtn" class="secondary">${t('＋ 加入候选并重算', '+ Add project & optimize')}</button></div>
+    </form>
+  </details>`;
+}
+
+function selectedTable(result) {
+  const isOpsd = result.source === 'opsd';
+  const rows = result.selected.map(r => {
+    const action = isOpsd
+      ? `<td><a class="op-jump" href="/decisions?source=opsd&site=${encodeURIComponent(r.site)}&date=${encodeURIComponent(result.date_utc)}&mode=${encodeURIComponent(result.mode)}&view=shift&priority=1">${t('查看逐时与分派 ↗', 'Inspect & assign ↗')}</a></td>`
+      : '';
+    return `<tr>
+      <td>${esc(fmtSite(r.site))}</td><td>${esc(fmtTitle(r))}</td>
+      <td>${esc(money(r.upfront_yuan))}</td><td>${esc(money(r.net_yuan))}</td>
+      <td>${r.staff}</td><td>${r.lead_days}d</td><td>${r.risk_hours}h</td>
+      <td>${r.payback_runs == null ? '—' : r.payback_runs}</td>${action}
+    </tr>`;
+  }).join('');
+  return `<div class="table-wrap"><table id="opOptSelected">
+    <thead><tr>
+      <th>${t('工厂', 'Site')}</th><th>${t('方案', 'Plan')}</th><th>${t('一次投入', 'Upfront')}</th>
+      <th>${t('预计净收益', 'Net')}</th><th>${t('人员', 'Staff')}</th><th>${t('周期', 'Lead')}</th>
+      <th>${t('风险', 'Risk')}</th><th>${t('回本次数', 'Payback')}</th>
+      ${isOpsd ? `<th>${t('执行联动', 'Action')}</th>` : ''}
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+export function portfolioOptView(result, defaults, customProjects = []) {
   const isCustom = result.source === 'custom';
   const p = result.policy;
   const s = result.summary;
-  const maxRisk = isCustom ? p.max_risk_hours : p.max_risk_hours;
   const note = t(result.note, result.note_en || result.note);
-
-  const selectedRows = result.selected.map(r => [
-    fmtSite(r.site),
-    fmtTitle(r),
-    money(r.upfront_yuan),
-    money(r.net_yuan),
-    `${r.staff}`,
-    `${r.lead_days}d`,
-    `${r.risk_hours}h`,
-    r.payback_runs == null ? '—' : `${r.payback_runs}`,
-  ]);
 
   const allRows = result.candidates.map(r => [
     fmtSite(r.site),
@@ -102,7 +198,7 @@ export function portfolioOptView(result, defaults) {
     </div>
     <div class="op-pair">
       <label>${t('最长实施周期（天）', 'Max lead time (days)')}<input type="number" name="max_lead_days" min="0" max="3650" step="1" value="${esc(String(p.max_lead_days))}" required></label>
-      <label>${t('单方案最大复核风险（小时）', 'Max risk per plan (h)')}<input type="number" name="max_risk_hours" min="0" max="${isCustom ? 10000 : 96}" step="1" value="${esc(String(maxRisk))}" required></label>
+      <label>${t('单方案最大复核风险（小时）', 'Max risk per plan (h)')}<input type="number" name="max_risk_hours" min="0" max="${isCustom ? 10000 : 96}" step="1" value="${esc(String(p.max_risk_hours))}" required></label>
     </div>
     <div class="op-pair">
       <label>${t('组合总风险上限（小时）', 'Portfolio risk cap (h)')}<input type="number" name="max_total_risk_hours" min="0" max="100000" step="1" value="${esc(String(p.max_total_risk_hours ?? ''))}"></label>
@@ -114,6 +210,7 @@ export function portfolioOptView(result, defaults) {
       <button type="submit" id="opOptRun" class="primary">${t('求解最优组合', 'Optimize portfolio')}</button>
     </div>
   </form>
+  ${isCustom ? customEditor(customProjects) : ''}
   ${siteErrs}
   <section id="opOptResult" aria-label="${t('最优组合结果', 'Optimal portfolio result')}">
     <div class="op-benefits op-opt-kpis" aria-live="polite">
@@ -129,16 +226,10 @@ export function portfolioOptView(result, defaults) {
     <p class="op-hint">${t('仅用于投资决策试算，不控制现场设备；预计收益不计入已核验台账。',
       'Decision support only (no device control). Projected estimates are kept separate from verified actuals.')}</p>
     <div class="op-intro"><strong>${t('推荐入选方案组合', 'Recommended portfolio')}</strong>
-      <span>${result.assumption_source === 'example' ? t('示例成本与人力假设', 'Illustrative assumptions') : t('录入参数', 'Entered assumptions')}</span></div>
-    ${selectedRows.length
-      ? table(
-          [t('工厂', 'Site'), t('方案', 'Plan'), t('一次投入', 'Upfront'), t('预计净收益', 'Net'),
-           t('人员', 'Staff'), t('周期', 'Lead'), t('风险', 'Risk'), t('回本次数', 'Payback')],
-          selectedRows,
-          'opOptSelected'
-        )
-      : `<p class="op-hint" role="status">${t('当前约束条件下没有可入选的正收益组合，可适当放宽预算、人力或风险上限后重算。',
-          'No positive-net portfolio satisfies the current limits. Relax budget, staff or risk caps and recalculate.')}</p>`}
+      <button type="button" id="opOptExportCsv" class="secondary">${t('导出方案 CSV ↓', 'Export CSV ↓')}</button></div>
+    ${selectedRowsCount(result)}
+    ${result.frontier && result.frontier.length > 1 ? `<div class="op-intro"><strong>${t('预算敏感性与有效前沿', 'Budget sensitivity frontier')}</strong>
+      <span>${t('点击预算档位快速重算', 'Click any budget tier to recalculate')}</span></div>${frontierSvg(result.frontier)}` : ''}
     <details id="opOptAll"><summary>${t('查看全部候选方案与筛除原因', 'Inspect all candidates and exclusion reasons')} · ${s.candidate_count}</summary>
       ${table(
         [t('工厂', 'Site'), t('方案', 'Plan'), t('状态', 'Status'), t('投入', 'Upfront'),
@@ -148,4 +239,38 @@ export function portfolioOptView(result, defaults) {
       )}
     </details>
   </section>`;
+}
+
+function selectedRowsCount(result) {
+  return result.selected.length
+    ? selectedTable(result)
+    : `<p class="op-hint" role="status">${t('当前约束条件下没有可入选的正收益组合，可适当放宽预算、人力或风险上限后重算。',
+        'No positive-net portfolio satisfies the current limits. Relax budget, staff or risk caps and recalculate.')}</p>`;
+}
+
+function csvCell(value) {
+  let text = value == null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function exportPortfolioCsv(result) {
+  const headers = ['id', 'site', 'group', 'title', 'status', 'selected', 'upfront_yuan', 'net_yuan',
+    'staff', 'lead_days', 'risk_hours', 'payback_runs', 'reasons', 'is_estimate'];
+  const rows = [headers.join(',')];
+  for (const r of result.candidates) {
+    rows.push([
+      r.id, r.site, r.group, r.title || r.id, r.status, r.selected ? 'true' : 'false',
+      r.upfront_yuan == null ? '' : r.upfront_yuan.toFixed(2),
+      r.net_yuan == null ? '' : r.net_yuan.toFixed(2),
+      r.staff ?? '', r.lead_days ?? '', r.risk_hours ?? '', r.payback_runs ?? '',
+      (r.reasons || []).join(';'), 'true',
+    ].map(csvCell).join(','));
+  }
+  const stamp = result.date_utc || 'custom';
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], {type: 'text/csv;charset=utf-8'}));
+  link.download = `EnergyTrace-portfolio-${result.source}-${stamp}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
