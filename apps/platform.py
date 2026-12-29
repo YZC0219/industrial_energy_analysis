@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from apps.api.routers.decisions import router
+from apps.api.routers.equipment_schedule import router as equipment_schedule
 from apps.api.routers.opsd_tasks import router as meter_tasks
 from apps.decisions import is_demo
 from apps.api.app import app as legacy, entry_page as application_entry_page
@@ -23,6 +24,7 @@ app = FastAPI(
 )
 app.include_router(router)
 app.include_router(meter_tasks)
+app.include_router(equipment_schedule)
 
 
 @app.get("/applications", include_in_schema=False)
