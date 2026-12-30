@@ -3,7 +3,7 @@ import {t} from './locale.js';
 import {configureEvidence} from './window_view.js';
 import {portfolioView, exportObservations} from './portfolio_view.js';
 import {scheduleView} from './portfolio_plan_view.js';
-import {portfolioOptView, exportPortfolioCsv, exportPortfolioJson} from './portfolio_opt_view.js';
+import {executionSection, portfolioOptView, exportPortfolioCsv, exportPortfolioJson} from './portfolio_opt_view.js';
 import {comparisonCurve} from './curves.js';
 import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_view.js';
 
@@ -93,7 +93,7 @@ export function open(site, meter, plan, portfolioContext=null) {
   $('opMeter').textContent = meter;
   const base = '/api/v2/decisions/opsd/'+site+'/tasks';
   const controller = new AbortController();
-  let desk, observer, busy = false;
+  let desk, observer, nextFocus, busy = false;
   function plot(item, {review,observation}) {
     const box = $('opCurve');
     const rows = review.daily;
@@ -147,6 +147,11 @@ export function open(site, meter, plan, portfolioContext=null) {
       body.inert = false;
       back.disabled = false;
       busy = false;
+      if (dialog.open && nextFocus?.isConnected) {
+        nextFocus.focus({preventScroll:true});
+        nextFocus.scrollIntoView({block:'start'});
+      }
+      nextFocus = null;
     }
   }
 
@@ -178,7 +183,12 @@ export function open(site, meter, plan, portfolioContext=null) {
 
   let optDefaults, customProjects;
   const lastPortfolio = {};
-  async function portfolioOpt(payload=null) {
+  async function execution(id) {
+    const result = await request('', null, '/api/v2/decisions/opsd/portfolio/proposals/'+encodeURIComponent(id)+'/execution');
+    if (result?.proposal_id !== id || !result.expected || !Array.isArray(result.items)) throw new Error('unavailable');
+    return result;
+  }
+  async function portfolioOpt(payload=null, focusId=null) {
     if (!optDefaults) {
       optDefaults = await request('', null, '/api/v2/decisions/opsd/portfolio/optimize/defaults');
       customProjects = structuredClone(optDefaults.enterprise_demo.projects);
@@ -206,9 +216,9 @@ export function open(site, meter, plan, portfolioContext=null) {
     const executionMap = {};
     if (dispatchedIds.length) {
       const execs = await Promise.all(
-        dispatchedIds.map(id => request('', null, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(id)}/execution`).catch(() => null))
+        dispatchedIds.map(id => execution(id).catch(() => null))
       );
-      dispatchedIds.forEach((id, idx) => { if (execs[idx]) executionMap[id] = execs[idx]; });
+      dispatchedIds.forEach((id, idx) => { executionMap[id] = execs[idx]; });
     }
     // Commit editor changes only after a successful response.
     if (result.source === 'custom') customProjects = isImport ? result.projects : sendBody.projects;
@@ -220,6 +230,16 @@ export function open(site, meter, plan, portfolioContext=null) {
     $('opMeter').textContent = result.source === 'custom'
       ? t('自定义项目 · 按预算、人员和风险选择组合','Custom projects · Budget, staffing and risk')
       : t('德国工业电表 1–3 · 按历史预测试算','German meters 1–3 · Historical forecasts');
+
+    for (const card of body.querySelectorAll('[data-proposal]')) {
+      if (card.dataset.proposal === focusId) nextFocus = card;
+      const retry = card.querySelector('.op-reload-exec');
+      if (retry) retry.onclick = ()=>run(async ()=>{
+        const result = await execution(card.dataset.proposal);
+        retry.closest('.op-exec-box').outerHTML = executionSection(result);
+        nextFocus = card;
+      });
+    }
 
     const form = $('opOptForm');
     function modeHint() {
@@ -355,14 +375,14 @@ export function open(site, meter, plan, portfolioContext=null) {
         if (conditions() !== solvedConditions) return refreshState();
         const fd = new FormData(e.target);
         run(async ()=>{
-          await request('', {
+          const proposal = await request('', {
             title: String(fd.get('title') || '').trim(),
             actor: String(fd.get('actor') || '').trim(),
             rationale: String(fd.get('rationale') || '').trim(),
             request: savedRequest,
             portfolio_token: result.portfolio_token
           }, '/api/v2/decisions/opsd/portfolio/proposals');
-          await portfolioOpt(savedRequest);
+          await portfolioOpt(savedRequest, proposal.id);
         });
       };
     }
@@ -381,7 +401,7 @@ export function open(site, meter, plan, portfolioContext=null) {
             actor: String(fd.get('actor') || '').trim(),
             note: String(fd.get('note') || '').trim()
           }, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(pid)}/events`);
-          await portfolioOpt(savedRequest);
+          await portfolioOpt(savedRequest, pid);
         });
       };
     });
@@ -402,7 +422,7 @@ export function open(site, meter, plan, portfolioContext=null) {
             ...(due ? { due_date: due } : {}),
             note: String(fd.get('note') || '').trim()
           }, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(pid)}/dispatch`);
-          await portfolioOpt(savedRequest);
+          await portfolioOpt(savedRequest, pid);
         });
       };
     });
@@ -411,6 +431,9 @@ export function open(site, meter, plan, portfolioContext=null) {
   async function list(offerPlan=false) {
     desk = await request();
     if (offerPlan && plan && desk.can_write) return assign();
+    const taskId = portfolioContext?.taskId;
+    if (offerPlan && taskId && desk.items.some(item => item.id === taskId))
+      return detail(await request('/'+encodeURIComponent(taskId)));
     page(t('整改台账','Meter tasks'),taskList(desk.items,desk.can_write));
     $('opPortfolio').onclick = ()=>run(()=>portfolio());
     $('opPortfolioOpt').onclick = ()=>run(()=>portfolioOpt());

@@ -81,8 +81,7 @@ def exercise(page, url, folder):
     assert intervals == [(1, 7), (8, 14)]
     # Check an actual click in a separate tab without losing the in-progress workbench.
     jump = page.locator("#opOptSelected a.op-jump").first
-    jump.evaluate("el=>el.target='_blank'")
-    with page.expect_popup() as tab:
+    with page.context.expect_page() as tab:
         jump.click()
     linked = tab.value
     expect(linked.locator('[data-scenario="reserve"]')).to_have_attribute("aria-pressed", "true")
@@ -106,6 +105,8 @@ def exercise(page, url, folder):
     expect(page.locator("#opOptProposals")).to_contain_text("德国三厂组合一键下发验收")
     expect(page.locator("#opOptProposals")).to_contain_text("待审批 · v1")
     opsd_card = page.locator('.op-prop-card', has_text="德国三厂组合一键下发验收")
+    expect(opsd_card).to_be_focused()
+    expect(opsd_card).to_be_in_viewport()
     opsd_card.locator(".op-locked > summary").click()
     expect(opsd_card.locator(".op-schedule")).to_contain_text("第 8–14 天")
     opsd_card.locator(".op-locked > summary").click()
@@ -113,11 +114,13 @@ def exercise(page, url, folder):
     opsd_card.locator('.op-prop-form [name="note"]').fill("批准并下发各厂演练")
     opsd_card.locator('.op-prop-form button[value="approve"]').click()
     expect(opsd_card).to_contain_text("已批准 · v2")
+    expect(opsd_card).to_be_focused()
     opsd_card.locator('.op-dispatch-box summary').click()
     opsd_card.locator('.op-dispatch-form [name="owner"]').fill("跨厂节能班组")
     opsd_card.locator('.op-dispatch-form [name="actor"]').fill("调度值长")
     opsd_card.locator('.op-dispatch-form button[type="submit"]').click()
     expect(opsd_card).to_contain_text("已下发 · v3")
+    expect(opsd_card).to_be_focused()
     expect(opsd_card.locator(".op-exec-box")).to_be_visible()
     expect(opsd_card.locator(".op-exec-box")).to_contain_text("执行追踪 · 2/2")
     assert opsd_card.locator(".op-exec-row").count() == 2
@@ -125,7 +128,33 @@ def exercise(page, url, folder):
     expect(opsd_card.locator(".op-exec-box")).to_contain_text("计划 第 8–14 天")
     opsd_card.locator(".op-exec-box").scroll_into_view_if_needed()
     inspect("opsd-dispatched-desktop")
+    page.set_viewport_size({"width": 390, "height": 844})
+    opsd_card.locator(".op-exec-box").scroll_into_view_if_needed()
     inspect("opsd-dispatched-mobile", 390, 844)
+
+    # Link to the exact assignment, scoped to this meter. A mismatched site gets its own list.
+    rows = opsd_card.locator(".op-exec-row")
+    for row in rows.all():
+        assert row.inner_text().count("工厂 ") == 1
+        link = row.locator("a.op-jump")
+        href = link.get_attribute("href")
+        task_id = href.split("#task-")[1]
+        site = row.get_attribute("data-exec-site")
+        with page.context.expect_page() as popup:
+            link.click()
+        task = popup.value
+        expect(task.locator("#opTitle")).to_have_text("整改详情")
+        expect(task.locator("#opBody")).to_contain_text(f"№ {task_id[:8]}")
+        expect(task.locator("#opBody")).to_contain_text("跨厂节能班组")
+        span = "第 1–7 天" if site == "industrial1" else "第 8–14 天"
+        expect(task.locator("#opWorkWindow")).to_contain_text(f"{span} · 1 人")
+        assert "#task-" not in task.url
+        task.screenshot(path=folder / f"assignment-{site}.png", animations="disabled")
+        task.goto(url + href.replace(f"site={site}", "site=industrial2"))
+        expect(task.locator("#opTitle")).to_have_text("整改台账")
+        expect(task.locator("#opBody")).not_to_contain_text(task_id[:8])
+        task.close()
+    expect(opsd_card).to_be_visible()
 
     # 2. Click frontier pill (budget 7.5 = 50% of 15) -> picks Site 3 (27.36)
     page.click('[data-frontier-budget="7.5"]')
@@ -136,11 +165,28 @@ def exercise(page, url, folder):
     inspect("opsd-frontier-mobile", 390, 844)
     inspect("opsd-frontier-compact", 320, 720)
 
-    # 3. Switch to CNY 100k multi-plant demo -> exact 154,500.00 net, 97,000.00 upfront, 8/8 staff
+    # 3. A missing tracker response can be retried without resubmitting or losing inputs.
+    page.route("**/proposals/*/execution", lambda route: route.fulfill(
+        status=200, content_type="application/json", body="null"), times=2)
     page.click("#opOptModeCustom")
+    expect(opsd_card.locator(".op-reload-exec")).to_be_visible()
+    if not form.locator('[name="staff_limit"]').is_visible():
+        page.click("#opOptSettings > summary")
+    form.locator('[name="staff_limit"]').fill("5")
+    opsd_card.locator(".op-reload-exec").click()
+    expect(page.locator("#opError")).to_be_visible()
+    opsd_card.locator(".op-reload-exec").click()
+    expect(page.locator("#opError")).to_be_hidden()
+    expect(opsd_card).to_contain_text("执行追踪 · 2/2")
+    expect(form.locator('[name="staff_limit"]')).to_have_value("5")
+    expect(page.locator("#opOptDirty")).to_be_visible()
+    form.locator('[name="staff_limit"]').fill("8")
+
+    # CNY 100k multi-plant demo -> exact 154,500.00 net, 97,000.00 upfront, 8/8 staff
     expect(page.locator("#opOptNet")).to_contain_text("154,500.00")
     expect(page.locator("#opOptBudget")).to_contain_text("97,000.00")
     expect(page.locator("#opOptStaff")).to_have_text("8 / 8")
+    expect(page.locator(".op-opt-kpis")).to_contain_text("候选 8 项 · 初筛通过 6 项 · 入选 4 项")
     assert page.locator("#opOptSelected tbody tr").count() == 4
     expect(page.locator("#opOptFrontierSvg")).to_be_visible()
 

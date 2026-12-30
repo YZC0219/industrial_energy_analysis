@@ -1,6 +1,7 @@
 // Only presentation lives here. Prices, credit decisions and comparisons come from the ledger.
 import {t, hh} from './locale.js';
 import {horizon} from './period_view.js';
+import {daySpan} from './portfolio_plan_view.js';
 import {priorityRecord} from './priority_view.js';
 import {comparisonPeriod, evidence, modelDetails, money, quantity, range} from './window_view.js';
 import {esc, num} from './evidence.js';
@@ -167,9 +168,12 @@ export function taskDetail(item, canWrite) {
   const next = {assigned:['start',t('开始执行','Start task')],in_progress:['implement',t('完成执行','Mark implemented')],
     implemented:['review',t('核验效果','Review outcome')]}[item.status];
   const baseline = item.snapshot.baseline;
+  const work = item.portfolio_ref;
   return `<div class="op-intro">${state(item)} ${track(item)} · ${esc(item.owner)} · ${t('截止','Due')} ${esc(item.due_date)}
       <span>№ ${esc(item.id.slice(0,8))}</span></div>
     <h3 class="op-action">${esc(item.action)}</h3>
+    ${work?.start_day != null ? `<p class="op-hint" id="opWorkWindow">${t('立项排期', 'Approved schedule')} ·
+      ${esc(daySpan(work))} · ${esc(work.staff)} ${t('人', work.staff === 1 ? 'person' : 'people')}</p>` : ''}
     <div class="op-benefits">
       <div>${t('预计收益 · 方案日','Expected · plan day')}
         <strong id="opExpected">${money(item.expected_saving_yuan)}</strong>

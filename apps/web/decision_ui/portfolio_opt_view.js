@@ -34,6 +34,7 @@ const reasonLabels = {
 const fmtReason = list => (list || []).map(r => (reasonLabels[r] ? reasonLabels[r]() : r)).join(' · ') || '—';
 const fmtStatus = code => statusLabels[code] ? statusLabels[code]() : code;
 const fmtSite = id => /^industrial[123]$/.test(id) ? t('工厂 ', 'Site ') + id.slice(-1) : id;
+const optionTitle = row => fmtTitle(row).replace(/^(?:工厂|Site) \d · /, '');
 const fmtBinding = list => (list && list.length)
   ? list.map(r => reasonLabels[r] ? reasonLabels[r]() : r).join(' / ')
   : t('无资源瓶颈', 'No resource bottleneck');
@@ -92,10 +93,10 @@ function selectedTable(result) {
     t('人员', 'Staff'), t('实施日', 'Workdays'), t('风险', 'Risk'), t('回本次数', 'Payback')];
   if (isOpsd) columns.push(t('执行联动', 'Action'));
   const rows = result.selected.map(r => {
-    const name = isOpsd ? fmtTitle(r).replace(/^(?:工厂|Site) \d · /, '') : fmtTitle(r);
+    const name = isOpsd ? optionTitle(r) : fmtTitle(r);
     const values = [esc(fmtSite(r.site)), esc(name), money(r.upfront_yuan), money(r.net_yuan),
       r.staff, daySpan(r), `${r.risk_hours} h`, r.payback_runs ?? '—'];
-    if (isOpsd) values.push(`<a class="op-jump" href="${replayLink(r.site, result.date_utc, result.mode, r.option_key)}&amp;priority=1">${t('查看逐时 ↗', 'Hourly plan ↗')}</a>`);
+    if (isOpsd) values.push(`<a class="op-jump" href="${replayLink(r.site, result.date_utc, result.mode, r.option_key)}&amp;priority=1" target="_blank" rel="noopener">${t('查看逐时 ↗', 'Hourly plan ↗')}</a>`);
     return `<tr>${values.map((v,i)=>`<td data-label="${columns[i]}">${v}</td>`).join('')}</tr>`;
   }).join('');
   return `<div class="table-wrap op-chosen" tabindex="0"><table id="opOptSelected">
@@ -123,8 +124,11 @@ const stageLabels = {
   mismatch: () => t('关联异常', 'Mismatch'),
 };
 
-function executionSection(exec) {
-  if (!exec) return '';
+export function executionSection(exec) {
+  if (!exec) return `<div class="op-exec-box" role="status">
+    ${t('暂时无法读取执行进度。', 'Execution status is unavailable.')}
+    <button type="button" class="secondary op-reload-exec">${t('重新读取', 'Retry')}</button>
+  </div>`;
   const pr = exec.progress || {};
   const rp = exec.replay || {};
   const va = exec.verified_actual || {};
@@ -138,15 +142,17 @@ function executionSection(exec) {
   const mode = exec.mode || 'auto';
   const rows = (exec.items || []).map(it => {
     const stageText = stageLabels[it.tracking_stage] ? stageLabels[it.tracking_stage]() : it.tracking_stage;
-    const href = exec.date_utc ? replayLink(it.site, exec.date_utc, mode, it.option_key) : '';
+    const linked = exec.date_utc && /^[0-9a-f]{32}$/.test(it.task_id) &&
+      !['missing', 'mismatch', 'not_dispatched'].includes(it.tracking_stage);
+    const href = linked ? replayLink(it.site, exec.date_utc, mode, it.option_key) + '#task-' + it.task_id : '';
     return `<li class="op-exec-row" data-exec-site="${esc(it.site)}" data-exec-stage="${esc(it.tracking_stage)}">
-      <span><strong>${esc(fmtSite(it.site))}</strong> · ${esc(t(it.title, it.title_en || it.title))}</span>
+      <span><strong>${esc(fmtSite(it.site))}</strong> · ${esc(optionTitle(it))}</span>
       <span class="op-exec-meta">
         <span class="op-state" data-state="${esc(it.tracking_stage)}">${esc(stageText)}</span>
         ${it.owner ? `<span>${esc(it.owner)}</span>` : ''}
         ${it.start_day != null ? `<span>${t('计划', 'Plan')} ${daySpan(it)}</span>` : ''}
-        ${it.window_days ? `<span>${t('核验', 'Review')} ${it.window_days}d</span>` : ''}
-        ${href ? `<a class="op-jump" href="${href}">${t('查看站点任务 ↗', 'Site tasks ↗')}</a>` : ''}
+        ${it.window_days ? `<span>${t('核验', 'Review')} ${it.window_days} ${t('天', it.window_days === 1 ? 'day' : 'days')}</span>` : ''}
+        ${href ? `<a class="op-jump" href="${href}" target="_blank" rel="noopener">${t('查看站点任务 ↗', 'View task ↗')}</a>` : ''}
       </span>
     </li>`;
   }).join('');
@@ -223,7 +229,7 @@ function approvalSection(result, proposalsState, executionMap = {}) {
       </form>
     </details>` : '';
     const execHtml = item.status === 'dispatched' ? executionSection(executionMap[item.id]) : '';
-    return `<div class="op-prop-card" data-proposal="${esc(item.id)}" data-status="${esc(item.status)}">
+    return `<div class="op-prop-card" tabindex="-1" data-proposal="${esc(item.id)}" data-status="${esc(item.status)}">
       <div class="op-intro">
         <strong>${esc(item.title)}</strong>
         <span class="op-state" data-state="${esc(item.status)}">${esc(propStatusLabels[item.status] ? propStatusLabels[item.status]() : item.status)} · v${item.revision}</span>
@@ -329,7 +335,8 @@ export function portfolioOptView(result, defaults, customProjects = [], proposal
       ${siteErrs.length ? `<p class="op-warning">${t('当日缺少预测，已跳过 ', 'No forecast, skipped ')}${esc(siteErrs.map(([k,v]) => `${fmtSite(k)} (${v})`).join(', '))}</p>` : ''}
       <div class="op-opt-kpis" aria-live="polite">
         <div>${t('预计净收益', 'Projected net')}<strong id="opOptNet">${money(s.total_net_yuan)}</strong>
-          ${t(`入选 ${s.selected_count} / ${s.eligible_count} 项`, `${s.selected_count} / ${s.eligible_count} selected`)}</div>
+          ${t(`候选 ${s.candidate_count} 项 · 初筛通过 ${s.eligible_count} 项 · 入选 ${s.selected_count} 项`,
+              `${s.candidate_count} candidates · ${s.eligible_count} eligible · ${s.selected_count} selected`)}</div>
         <div>${t('一次投入', 'Upfront')}<strong id="opOptBudget">${money(s.total_upfront_yuan)}</strong>
           ${t(`余 ${money(s.remaining_budget_yuan)}`, `${money(s.remaining_budget_yuan)} left`)}</div>
         <div>${t('高峰用人', 'Peak staff')}<strong id="opOptStaff">${s.peak_staff} / ${p.staff_limit}</strong>

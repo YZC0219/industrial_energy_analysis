@@ -144,14 +144,14 @@ view.innerHTML = `
   </section>`;
 
 let taskDesk;
-async function openTasks(plan) {
+async function openTasks(plan, taskId=null) {
   const meter = data, ticket = generation;
   if (!live || !meter) return;
   try {
     taskDesk ??= await import('/decisions/opsd_tasks.js');
     if (ticket !== generation || meter !== data) return;
     taskDesk.open(meter.site, meter.meter, plan, {
-      date_utc:days[chosen]?.date_utc, mode:auto ? 'auto' : 'baseline'
+      taskId, date_utc:days[chosen]?.date_utc, mode:auto ? 'auto' : 'baseline'
     });
   } catch {
     $('loadState').hidden = false;
@@ -461,6 +461,12 @@ async function load(site, date) {
     $('loadState').hidden = true;
     $('meterArticle').hidden = false;
     setPolicy(date);
+    const task = /^#task-([0-9a-f]{32})$/.exec(location.hash);
+    if (task && ticket === 1 && live && !inWorkspace && params.get('site') === site) {
+      // Consume once. Switching sites must never carry a task over to another meter.
+      history.replaceState(history.state, '', location.pathname + location.search);
+      openTasks(null, task[1]);
+    }
     if (date && !registry.has(date)) {
       $('loadState').hidden = false;
       $('loadState').textContent = t('指定日期不在这块表的记录内，已显示可用日期。','The requested date is outside this record. Showing an available day.');
