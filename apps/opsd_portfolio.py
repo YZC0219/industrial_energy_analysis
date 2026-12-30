@@ -51,6 +51,21 @@ def _observations(task_id, site, review):
         }
 
 
+def verified_field_observations(task_id: str, site: str, status: str, data: dict, event: dict) -> list[dict] | None:
+    """Return verified daily observations for a reviewed field task, [] if uncredited, or None if not reviewed field."""
+    if data.get("kind") != "field" or status != "reviewed":
+        return None
+    review = event.get("review") or {}
+    if (event.get("comparable") is not True or review.get("kind") != "field"
+            or review.get("issues") or review.get("actual_saving_yuan") is None):
+        return []
+    rows = list(_observations(task_id, site, review))
+    if (len(rows) != data.get("window_days", 1)
+            or any(_sum(rows, k) != review[k] for k in MEASURES[:2])):
+        raise RuntimeError("inconsistent_review")
+    return rows
+
+
 def summary(start=None, end=None):
     """Filter actuals by inclusive UTC date. A partial week contributes only selected days."""
     if start and end and start > end:
@@ -75,15 +90,10 @@ def summary(start=None, end=None):
         if status != "reviewed":
             counts[site]["pending"] += 1
             continue
-        review = event["review"]
-        if (event.get("comparable") is not True or review["kind"] != "field"
-                or review.get("issues") or review["actual_saving_yuan"] is None):
+        rows = verified_field_observations(task_id, site, status, data, event)
+        if not rows:
             counts[site]["uncredited"] += 1
             continue
-        rows = list(_observations(task_id, site, review))
-        if (len(rows) != data.get("window_days", 1)
-                or any(_sum(rows, k) != review[k] for k in MEASURES[:2])):
-            raise RuntimeError("inconsistent_review")
         for row in rows:
             stamp = row["date_utc"]
             if (site, stamp) in seen:

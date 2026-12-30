@@ -163,3 +163,11 @@
 #opDesk .op-proposals {margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
 #opDesk .op-prop-card {border:1px solid var(--rule);border-radius:9px;padding:10px 12px;margin-top:8px;background:var(--surface)}
 #opDesk .op-prop-form {margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
+#opDesk .op-dispatch-box {margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
+#opDesk .op-dispatch-box summary {cursor:pointer;font-size:13px;font-weight:600;color:var(--primary)}
+#opDesk .op-dispatch-form {margin-top:8px}
+#opDesk .op-exec-box {margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--tint);border:1px solid var(--rule)}
+#opDesk .op-exec-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:6px;margin:6px 0;font-size:12px}
+#opDesk .op-exec-list {list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+#opDesk .op-exec-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:12px;padding-top:6px;border-top:1px dashed var(--rule)}
+#opDesk .op-exec-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px}

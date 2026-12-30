@@ -20,21 +20,25 @@ class Ledger:
         self.path = path
         self.scope = scope
 
+    @staticmethod
+    def ensure_schema(db):
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("""CREATE TABLE IF NOT EXISTS decision_tasks (
+            id TEXT PRIMARY KEY, scope TEXT NOT NULL, case_key TEXT NOT NULL,
+            status TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL)""")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS decision_once
+            ON decision_tasks(scope, case_key) WHERE status <> 'cancelled'""")
+        db.execute("""CREATE TABLE IF NOT EXISTS decision_events (
+            task_id TEXT NOT NULL REFERENCES decision_tasks(id), revision INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(task_id,revision))""")
+
     @contextmanager
     def connection(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=8)
         try:
             db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("""CREATE TABLE IF NOT EXISTS decision_tasks (
-                id TEXT PRIMARY KEY, scope TEXT NOT NULL, case_key TEXT NOT NULL,
-                status TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL)""")
-            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS decision_once
-                ON decision_tasks(scope, case_key) WHERE status <> 'cancelled'""")
-            db.execute("""CREATE TABLE IF NOT EXISTS decision_events (
-                task_id TEXT NOT NULL REFERENCES decision_tasks(id), revision INTEGER NOT NULL,
-                recorded_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(task_id,revision))""")
+            self.ensure_schema(db)
             with db:
                 yield db
         finally:
@@ -97,16 +101,22 @@ class Ledger:
         db.execute("INSERT INTO decision_events VALUES (?,?,?,?)",
                    (task_id, revision, datetime.now(timezone.utc).isoformat(), _encode(event)))
 
-    def create(self, case_key, data, actor):
+    @classmethod
+    def create_in_tx(cls, db, scope: str, case_key: str, data: dict, actor: str, *,
+                     duplicate_error: str = "同一车间、同一预警已有任务，请查看任务记录") -> str:
         task_id = uuid4().hex
+        try:
+            db.execute("INSERT INTO decision_tasks VALUES (?,?,?,'assigned',1,?)",
+                       (task_id, scope, case_key, _encode(data)))
+        except sqlite3.IntegrityError as exc:
+            raise Conflict(duplicate_error) from exc
+        cls._record(db, task_id, 1, {"operation": "assign", "actor": actor, "note": data["reason"]})
+        return task_id
+
+    def create(self, case_key, data, actor):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            try:
-                db.execute("INSERT INTO decision_tasks VALUES (?,?,?,'assigned',1,?)",
-                           (task_id, self.scope, case_key, _encode(data)))
-            except sqlite3.IntegrityError as exc:
-                raise Conflict("同一车间、同一预警已有任务，请查看任务记录") from exc
-            self._record(db, task_id, 1, {"operation": "assign", "actor": actor, "note": data["reason"]})
+            task_id = self.create_in_tx(db, self.scope, case_key, data, actor)
             return self._read(db, task_id)
 
     def append(self, task_id, revision, event, *, review_day=None, review_days=()):

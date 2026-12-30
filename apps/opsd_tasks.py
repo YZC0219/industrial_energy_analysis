@@ -57,7 +57,7 @@ def detail(task: dict) -> dict:
     return {**task, **summary(task, task["events"][-1])}
 
 
-def assign(site: str, body: dict, actor: str) -> dict:
+def prepare_assignment(site: str, body: dict, *, portfolio_ref: dict | None = None) -> tuple[str, dict]:
     plan, pair, token = _proposal(site, body["scenario"])
     if token != body["plan_token"]:
         raise Conflict("changed_plan")
@@ -94,8 +94,16 @@ def assign(site: str, body: dict, actor: str) -> dict:
                                 else [site, kind, first])
     task = {k: body[k] for k in ("kind", "owner", "reason", "action", "due_date")}
     task["window_days"] = window_days
+    task["snapshot"] = snapshot
+    if portfolio_ref is not None:
+        task["portfolio_ref"] = dict(portfolio_ref)
+    return key, task
+
+
+def assign(site: str, body: dict, actor: str) -> dict:
+    key, task = prepare_assignment(site, body)
     try:
-        return detail(ledger(site).create(key, {**task, "snapshot": snapshot}, actor))
+        return detail(ledger(site).create(key, task, actor))
     except Conflict as exc:
         raise Conflict("already_assigned") from exc
 

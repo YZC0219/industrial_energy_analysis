@@ -45,6 +45,9 @@ const messages = {
   empty_portfolio:t('当前组合没有入选项目，无法提交立项审批。','Cannot submit an empty portfolio with zero selected projects.'),
   stale_revision:t('该审批记录已被他人更新，请刷新后重试。','This proposal was updated elsewhere. Refresh and try again.'),
   invalid_transition:t('当前状态不允许执行此审批操作。','This approval action is not allowed in the current state.'),
+  already_dispatched:t('该投资组合已下发至各厂台账，无需重复下发。','This portfolio has already been dispatched to site tasks.'),
+  custom_portfolio_not_dispatchable:t('10 万元自定义演练立项未绑定真实电表，仅德国三厂已批准组合支持一键下发。','Custom demo proposals are not bound to real OPSD meters and cannot be batch-dispatched.'),
+  unsupported_option_preset:t('所选方案预设不受支持，无法下发。','Unsupported plan preset for batch dispatch.'),
   proposal_not_found:t('未找到该组合审批记录。','Portfolio proposal not found.'),
   invalid:t('请检查填写内容，必填项不能只含空格。','Check the required fields. Blank entries are invalid.')
 };
@@ -187,11 +190,19 @@ export function open(site, meter, plan) {
       request('', sendBody, endpoint),
       request('', null, '/api/v2/decisions/opsd/portfolio/proposals')
     ]);
+    const dispatchedIds = (proposalsState?.items || []).filter(i => i.status === 'dispatched').map(i => i.id);
+    const executionMap = {};
+    if (dispatchedIds.length) {
+      const execs = await Promise.all(
+        dispatchedIds.map(id => request('', null, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(id)}/execution`).catch(() => null))
+      );
+      dispatchedIds.forEach((id, idx) => { if (execs[idx]) executionMap[id] = execs[idx]; });
+    }
     if (isImport && Array.isArray(result.projects)) customProjects = result.projects;
     const savedRequest = isImport
       ? { source: 'custom', ...(({ csv, ...rest }) => rest)(sendBody), projects: customProjects }
       : sendBody;
-    page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects,proposalsState),list);
+    page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects,proposalsState,executionMap),list);
     $('opMeter').textContent = result.source === 'custom'
       ? t('10 万元多厂预算演练 · 0-1 MILP 全局最优','CNY 100k multi-plant demo · Exact 0-1 MILP')
       : t('德国工业电表 1–3 · 预算/人员/周期/风险组合优化','German meters 1–3 · Budget/staff/lead/risk MILP');
@@ -321,6 +332,27 @@ export function open(site, meter, plan) {
             actor: String(fd.get('actor') || '').trim(),
             note: String(fd.get('note') || '').trim()
           }, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(pid)}/events`);
+          await portfolioOpt(savedRequest);
+        });
+      };
+    });
+    body.querySelectorAll('.op-dispatch-form').forEach(form=>{
+      form.onsubmit = e=>{
+        e.preventDefault();
+        const fd = new FormData(form);
+        const pid = form.dataset.propId;
+        const rev = Number(form.dataset.propRev);
+        const due = String(fd.get('due_date') || '').trim();
+        run(async ()=>{
+          await request('', {
+            revision: rev,
+            actor: String(fd.get('actor') || '').trim(),
+            owner: String(fd.get('owner') || '').trim(),
+            kind: 'replay',
+            window_days: parseInt(String(fd.get('window_days') || '7'), 10),
+            ...(due ? { due_date: due } : {}),
+            note: String(fd.get('note') || '').trim()
+          }, `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(pid)}/dispatch`);
           await portfolioOpt(savedRequest);
         });
       };

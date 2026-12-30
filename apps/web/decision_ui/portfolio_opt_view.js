@@ -153,11 +153,66 @@ function selectedTable(result) {
 const propStatusLabels = {
   proposed: () => t('待审批', 'Proposed'),
   approved: () => t('已批准', 'Approved'),
+  dispatched: () => t('已下发', 'Dispatched'),
   rejected: () => t('已退回', 'Rejected'),
   withdrawn: () => t('已撤回', 'Withdrawn'),
 };
 
-function approvalSection(result, proposalsState) {
+const stageLabels = {
+  not_dispatched: () => t('未下发', 'Not dispatched'),
+  assigned: () => t('已分派', 'Assigned'),
+  in_progress: () => t('执行中', 'In progress'),
+  implemented: () => t('已实施', 'Implemented'),
+  reviewed: () => t('已复核', 'Reviewed'),
+  cancelled: () => t('已取消', 'Cancelled'),
+  missing: () => t('记录缺失', 'Missing'),
+  mismatch: () => t('关联异常', 'Mismatch'),
+};
+
+function executionSection(exec) {
+  if (!exec) return '';
+  const pr = exec.progress || {};
+  const rp = exec.replay || {};
+  const va = exec.verified_actual || {};
+  const replayYuan = rp.adjusted_difference_yuan ?? rp.constant_price_difference_yuan;
+  const replayText = replayYuan == null
+    ? t('待演练复核（不计入实测）', 'Pending replay review (not credited)')
+    : `${money(replayYuan)} · ${t('历史对比，不计入实测', 'Replay only, not credited')}`;
+  const actualText = va.actual_saving_yuan == null
+    ? t('暂无已核验现场收益', 'No verified field actuals')
+    : money(va.actual_saving_yuan);
+  const mode = exec.mode || 'auto';
+  const rows = (exec.items || []).map(it => {
+    const stageText = stageLabels[it.tracking_stage] ? stageLabels[it.tracking_stage]() : it.tracking_stage;
+    const href = exec.date_utc
+      ? `?source=opsd&site=${encodeURIComponent(it.site)}&date=${encodeURIComponent(exec.date_utc)}&mode=${encodeURIComponent(mode)}&view=shift`
+      : '';
+    return `<li class="op-exec-row" data-exec-site="${esc(it.site)}" data-exec-stage="${esc(it.tracking_stage)}">
+      <span><strong>${esc(fmtSite(it.site))}</strong> · ${esc(t(it.title, it.title_en || it.title))}</span>
+      <span class="op-exec-meta">
+        <span class="op-state" data-state="${esc(it.tracking_stage)}">${esc(stageText)}</span>
+        ${it.owner ? `<span>${esc(it.owner)}</span>` : ''}
+        ${it.window_days ? `<span>${it.window_days}d</span>` : ''}
+        ${href ? `<a class="op-jump" href="${href}">${t('查看站点任务 ↗', 'Site tasks ↗')}</a>` : ''}
+      </span>
+    </li>`;
+  }).join('');
+
+  return `<div class="op-exec-box" data-exec-proposal="${esc(exec.proposal_id)}">
+    <div class="op-intro">
+      <strong>${t('执行追踪', 'Execution tracker')} · ${pr.dispatched_count ?? 0}/${pr.selected_count ?? 0}</strong>
+      <span>${t(`已复核 ${pr.reviewed_count ?? 0} · 已取消 ${pr.cancelled_count ?? 0}`, `Reviewed ${pr.reviewed_count ?? 0} · Cancelled ${pr.cancelled_count ?? 0}`)}</span>
+    </div>
+    <div class="op-exec-kpis">
+      <div>${t('锁定预计（非实测）', 'Locked estimate')}: <strong>${esc(money(exec.expected.total_net_yuan))}</strong></div>
+      <div>${t('演练历史对比', 'Replay comparison')}: <strong>${esc(replayText)}</strong></div>
+      <div>${t('现场核验实测', 'Verified field')}: <strong>${esc(actualText)}</strong></div>
+    </div>
+    <ul class="op-exec-list">${rows}</ul>
+  </div>`;
+}
+
+function approvalSection(result, proposalsState, executionMap = {}) {
   const items = proposalsState?.items || [];
   const canWrite = proposalsState?.can_write !== false;
   const subject = proposalsState?.subject || '';
@@ -180,6 +235,7 @@ function approvalSection(result, proposalsState) {
   const cards = items.map(item => {
     const canApprove = canWrite && item.status === 'proposed';
     const canWithdraw = canWrite && (item.status === 'proposed' || item.status === 'approved');
+    const canDispatch = canWrite && item.status === 'approved' && item.source === 'opsd';
     const actions = (canApprove || canWithdraw) ? `<form class="op-prop-form" data-prop-id="${esc(item.id)}" data-prop-rev="${item.revision}">
       <div class="op-pair">
         <label>${t('审批人', 'Reviewer')}<input name="actor" maxlength="64" required ${subject ? `readonly value="${esc(subject)}"` : `placeholder="${t('审批人姓名', 'Reviewer')}"`}></label>
@@ -191,6 +247,29 @@ function approvalSection(result, proposalsState) {
         ${canWithdraw ? `<button type="submit" name="operation" value="withdraw" class="secondary">${t('撤回', 'Withdraw')}</button>` : ''}
       </div>
     </form>` : '';
+    const dispatchBox = canDispatch ? `<details class="op-dispatch-box" data-dispatch-box="${esc(item.id)}">
+      <summary>${t('一键下发各厂整改演练任务', 'Dispatch approved portfolio to site tasks')}</summary>
+      <form class="op-dispatch-form" data-prop-id="${esc(item.id)}" data-prop-rev="${item.revision}">
+        <p class="op-hint">${t('按历史对比演练下发至各入选电表台账，绝不伪造现场读数或污染实测收益。',
+          'Dispatches historical-replay rehearsal tasks to each selected meter ledger without fabricating field actuals.')}</p>
+        <div class="op-pair">
+          <label>${t('下发负责人', 'Owner')}<input name="owner" maxlength="64" required placeholder="${t('班组或负责人', 'Owner or team')}"></label>
+          <label>${t('核验周期', 'Review window')}<select name="window_days">
+            <option value="7" selected>${t('7 天（多日演练）', '7 days (multi-day)')}</option>
+            <option value="1">${t('1 天（单日演练）', '1 day (single-day)')}</option>
+            <option value="14">${t('14 天（多日演练）', '14 days (multi-day)')}</option>
+            <option value="28">${t('28 天（多日演练）', '28 days (multi-day)')}</option>
+          </select></label>
+        </div>
+        <div class="op-pair">
+          <label>${t('执行人', 'Actor')}<input name="actor" maxlength="64" required ${subject ? `readonly value="${esc(subject)}"` : `placeholder="${t('操作人', 'Actor')}"`}></label>
+          <label>${t('截止日（可选，默认演练时间轴）', 'Due date (optional, replay timeline)')}<input type="date" name="due_date"></label>
+        </div>
+        <label>${t('下发说明', 'Dispatch note')}<input name="note" maxlength="200" value="${esc(t('按已批准跨厂投资组合一键下发各厂历史对比演练任务', 'Batch dispatch from approved cross-plant portfolio'))}" required></label>
+        <div class="op-submit"><button type="submit" class="primary">${t('原子下发至各入选工厂', 'Dispatch atomically to sites')}</button></div>
+      </form>
+    </details>` : '';
+    const execHtml = item.status === 'dispatched' ? executionSection(executionMap[item.id]) : '';
     return `<div class="op-prop-card" data-proposal="${esc(item.id)}" data-status="${esc(item.status)}">
       <div class="op-intro">
         <strong>${esc(item.title)}</strong>
@@ -200,6 +279,8 @@ function approvalSection(result, proposalsState) {
         ${t('投入 ', 'Upfront ')}${esc(money(item.total_upfront_yuan))} · ${t('预计净收益 ', 'Net ')}${esc(money(item.total_net_yuan))} ·
         ${t('人员 ', 'Staff ')}${item.total_staff} · <span class="op-token">${esc(item.portfolio_token.slice(0, 10))}</span></p>
       ${actions}
+      ${dispatchBox}
+      ${execHtml}
     </div>`;
   }).join('');
 
@@ -211,7 +292,7 @@ function approvalSection(result, proposalsState) {
   </section>`;
 }
 
-export function portfolioOptView(result, defaults, customProjects = [], proposalsState = null) {
+export function portfolioOptView(result, defaults, customProjects = [], proposalsState = null, executionMap = {}) {
   const isCustom = result.source === 'custom';
   const p = result.policy;
   const s = result.summary;
@@ -308,7 +389,7 @@ export function portfolioOptView(result, defaults, customProjects = [], proposal
         'opOptCandidates'
       )}
     </details>
-    ${approvalSection(result, proposalsState)}
+    ${approvalSection(result, proposalsState, executionMap)}
   </section>`;
 }
 

@@ -43,6 +43,31 @@ def exercise(page, url, folder):
     assert "不控制现场设备" in page.inner_text("#opOptResult")
     inspect("opsd-zh-desktop")
 
+    # 1b. Submit German 3-site portfolio -> approve -> one-click atomic dispatch -> verify execution tracker!
+    page.click("#opOptProposeBox summary")
+    page.fill('#opOptProposeForm [name="title"]', "德国三厂组合一键下发验收")
+    page.fill('#opOptProposeForm [name="actor"]', "能源经理")
+    page.fill('#opOptProposeForm [name="rationale"]', "2016-11-29 三厂最优组合，预算 15 元内优选工厂 1 与 3")
+    page.click("#opOptProposeBtn")
+    expect(page.locator("#opOptProposals")).to_contain_text("德国三厂组合一键下发验收")
+    expect(page.locator("#opOptProposals")).to_contain_text("待审批 · v1")
+    opsd_card = page.locator('.op-prop-card', has_text="德国三厂组合一键下发验收")
+    opsd_card.locator('.op-prop-form [name="actor"]').fill("分管副总")
+    opsd_card.locator('.op-prop-form [name="note"]').fill("批准并下发各厂演练")
+    opsd_card.locator('.op-prop-form button[value="approve"]').click()
+    expect(opsd_card).to_contain_text("已批准 · v2")
+    opsd_card.locator('.op-dispatch-box summary').click()
+    opsd_card.locator('.op-dispatch-form [name="owner"]').fill("跨厂节能班组")
+    opsd_card.locator('.op-dispatch-form [name="actor"]').fill("调度值长")
+    opsd_card.locator('.op-dispatch-form button[type="submit"]').click()
+    expect(opsd_card).to_contain_text("已下发 · v3")
+    expect(opsd_card.locator(".op-exec-box")).to_be_visible()
+    expect(opsd_card.locator(".op-exec-box")).to_contain_text("执行追踪 · 2/2")
+    assert opsd_card.locator(".op-exec-row").count() == 2
+    assert opsd_card.locator(".op-exec-row a.op-jump").count() == 2
+    inspect("opsd-dispatched-desktop")
+    inspect("opsd-dispatched-mobile", 390, 844)
+
     # 2. Click frontier pill (budget 7.5 = 50% of 15) -> picks Site 3 (27.36)
     page.click('[data-frontier-budget="7.5"]')
     expect(page.locator("#opOptNet")).to_contain_text("27.36")

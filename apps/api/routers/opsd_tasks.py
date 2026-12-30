@@ -279,6 +279,16 @@ class PortfolioProposalEvent(Input):
     note: Text
 
 
+class PortfolioProposalDispatch(Input):
+    revision: int = Field(ge=1, strict=True)
+    actor: Name
+    owner: Name
+    kind: Literal["replay"] = "replay"
+    window_days: Literal[1, 7, 14, 28] = 7
+    due_date: Day | None = None
+    note: Text = "按已批准跨厂投资组合一键下发各厂历史对比演练任务"
+
+
 @router.get("/portfolio/proposals", tags=["OPSD"])
 def list_portfolio_proposals(principal: Reader):
     """List saved cross-plant investment portfolio approval proposals."""
@@ -312,6 +322,22 @@ def record_portfolio_proposal_event(proposal_id: str, body: PortfolioProposalEve
         actor=_subject(principal) or body.actor,
         note=body.note,
     )
+
+
+@router.post("/portfolio/proposals/{proposal_id}/dispatch", tags=["OPSD"])
+def dispatch_portfolio_proposal(proposal_id: str, body: PortfolioProposalDispatch, principal: Writer):
+    """Atomically dispatch an approved OPSD portfolio proposal into per-site remediation tasks."""
+    return portfolio_ledger.dispatch_proposal(
+        proposal_id,
+        body.model_dump(mode="json"),
+        _subject(principal) or body.actor,
+    )
+
+
+@router.get("/portfolio/proposals/{proposal_id}/execution", tags=["OPSD"])
+def portfolio_proposal_execution(proposal_id: str, principal: Reader):
+    """Track live remediation execution and strictly separated expected/replay/verified outcomes."""
+    return portfolio_ledger.execution_status(proposal_id)
 
 
 @router.post("/portfolio/optimize", tags=["OPSD"])
