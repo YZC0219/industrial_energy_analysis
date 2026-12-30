@@ -53,6 +53,8 @@
 
 具备写权限时可提交、批准、退回或撤回立项。已批准的德国三厂组合可一次下发到各厂整改台账，任一站点失败整批回滚。下发后，执行追踪展示原计划、各厂任务和 1/7/14/28 天核验窗口。审批锁定预计、历史演练对比、现场核验实测分别汇总，演练差额不计入实测。自定义项目不能下发给真实电表。工作台不控制现场设备。
 
+执行中遇到延期、缺员或核验收益偏低，可在审批卡片打开[执行偏差与重排](opsd-portfolio-replanning.md)。原审批和每次调整都可以回看。
+
 ## English
 
 [Plan priorities](opsd-priorities.md#english) · [Task ledger](opsd-actions.md#english) · [Multi-day verification](opsd-periods.md#english)
@@ -76,6 +78,8 @@ Meter histories cover different dates. On August 2, 2017, only Site 1 contribute
 - The solver maximizes projected net less the hourly penalty times total risk hours. It locks each optimum in integer units, then minimizes risk, upfront cost and summed project durations, with ascending project IDs breaking any remaining tie. The schedule is a feasibility witness. Earliest completion is not an objective.
 - The MILP uses integer-cent blocks for large amounts. A separate search checks all necessary start orders. Proven conflicts exclude infeasible sets and their supersets. The final schedule is checked again against daily capacity. The current result and its budget scenarios share a 15-second solve limit. An unproven optimum returns `no_optimal_portfolio`.
 - `total_staff` and `peak_staff` report peak occupancy. `staff_assignments` sums project headcounts. `staff_days` sums person-days. `completion_days` is the last scheduled workday. The budget plot shows up to seven distinct solved points. With a penalty, the adjusted objective is nondecreasing with budget even when nominal net falls.
+
+After approval, [review execution and reschedule pending projects](opsd-portfolio-replanning.md#english) when a site is delayed, a crew shrinks or observed savings fall short.
 
 ### API and verification
 

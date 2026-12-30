@@ -164,7 +164,8 @@ def asset(asset: str):
              "opsd_tasks.js": "text/javascript", "task_view.js": "text/javascript",
              "window_view.js": "text/javascript", "portfolio_view.js": "text/javascript",
              "portfolio_opt_view.js": "text/javascript", "portfolio_plan_view.js": "text/javascript",
-             "opsd_tasks.css": "text/css",
+             "portfolio_replan.js": "text/javascript", "portfolio_replan_view.js": "text/javascript",
+             "portfolio_replan.css": "text/css", "opsd_tasks.css": "text/css",
              "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:
         return JSONResponse({"detail": "资源不存在"}, 404)

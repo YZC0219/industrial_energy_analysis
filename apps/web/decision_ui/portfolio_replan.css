@@ -1,0 +1,81 @@
+/* Portfolio replanning uses the existing light/dark decision workbench palette. */
+#opDesk:has(#opReplan) {width:min(1180px,96vw);font-variant-numeric:tabular-nums}
+#opDesk .rp-entry,.rp-heading,.rp-label {display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
+#opDesk .rp-entry {margin:10px 0}
+#opDesk .rp-entry button {font-size:14px}
+.rp-entry span,.rp-heading p,.rp-label span,.rp-band span,.rp-totals span,.rp-heading small,
+#opDesk #opReplan :is(.rp-foot,.rp-note) {font-size:13px;color:var(--sub);line-height:1.55}
+.rp-heading {justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:16px;margin-bottom:18px}
+#opReplan :is(h3,legend) {font-weight:650;line-height:1.45;color:var(--ink);font-size:16px;margin:0}
+#opReplan .rp-heading h3 {font-size:19px;margin:0 0 5px}
+.rp-heading small {font-weight:500;margin-left:4px}
+#rpStatus:not(:empty) {color:var(--primary);background:var(--tint);margin-bottom:16px;padding:10px 14px;border-radius:6px;font-size:14px}
+#rpLayout {display:grid;align-items:start;gap:clamp(16px,2.2vw,28px);grid-template-columns:minmax(296px,30%) minmax(0,1fr)}
+#rpLayout.rp-only {grid-template-columns:minmax(0,1fr)}
+#opDesk #rpControls {background:var(--paper);padding:16px;border:1px solid var(--rule);border-radius:10px}
+#opDesk #rpControls label {line-height:1.4}
+#opDesk #rpControls fieldset {display:block}
+#opDesk #rpControls legend {font-size:14px;padding:0;margin-bottom:7px}
+#rpControls .rp-grid,#rpControls [data-manual] {display:grid;gap:9px 12px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+#rpControls [data-manual] {grid-template-columns:minmax(0,1fr);padding-top:8px}
+#opDesk #opReplan :is(input,select) {width:100%;min-width:0;margin-top:5px;background:var(--surface)}
+#opDesk #opReplan :is(button,summary) {min-height:42px;white-space:normal}
+#opDesk #opReplan details {padding:0;margin:0;border:0}
+#opDesk #opReplan summary {font-size:14px;font-weight:600;line-height:1.5;padding:10px 0;color:var(--primary);cursor:pointer}
+#opDesk #opReplan #rpEvidence {border-block:1px solid var(--rule)}
+#opDesk #opReplan .rp-basis {padding:4px 0 12px}
+#opDesk #opReplan .rp-basis .op-hint:empty {margin:0}
+#rpResult {min-width:0;container-type:inline-size;scroll-margin:12px}
+#rpResult:focus-visible,#rpStatus:focus-visible {outline:2px solid var(--primary);outline-offset:4px;border-radius:4px}
+#opDesk #opReplan .rp-totals {display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;margin:15px 0 10px;
+  gap:14px;background:var(--tint);border-radius:9px;padding:15px 16px;align-items:start}
+.rp-totals strong,.rp-totals span {display:block}
+.rp-totals strong {font-size:clamp(18px,2vw,23px);line-height:1.3;color:var(--ink);margin:4px 0}
+.rp-totals>div:first-child strong {color:var(--primary)}
+#opDesk #opReplan .rp-audit summary {font-weight:500}
+#opDesk #opReplan :is(.rp-warning,.rp-alert) {color:var(--warn);font-size:13px;font-weight:600;line-height:1.65}
+.rp-alert {padding:12px 15px;background:var(--peach);border-radius:6px;margin:14px 0}
+.rp-lines {list-style:none;padding:0;margin:0 0 9px}
+.rp-lines li {padding:16px 0;border-bottom:1px solid var(--rule);break-inside:avoid}
+.rp-label {gap:4px 12px;margin-bottom:9px}
+.rp-label strong {font-size:15px}
+.rp-label b {font-size:13px;margin-left:auto;color:var(--primary)}
+.rp-band {display:grid;grid-template-columns:5em minmax(0,1fr) 7.4em minmax(6em,auto);gap:10px;align-items:center;
+  font-size:14px;min-height:26px}
+.rp-band b {font-weight:600;justify-self:end}
+.rp-band svg {width:100%;height:10px;background:var(--tint);border-radius:2px}
+.rp-band rect {fill:var(--primary)}
+.rp-band[data-kind="before"] rect {fill:var(--sub)}
+.rp-band[data-kind="fixed"] rect {fill:var(--compare)}
+.rp-note {margin-top:6px}
+#opDesk #rpConfirm {grid-template-columns:minmax(100px,1fr) minmax(140px,2.5fr) auto;align-items:end;margin:18px 0 4px;gap:12px}
+#opDesk #rpConfirm p {grid-column:1/-1}
+.rp-history {border-top:1px solid var(--rule);margin-top:24px;padding:18px 0 10px}
+#opDesk #opReplan .rp-history summary {font-weight:500}
+#opDesk #opReplan .rp-history details[open] {padding-bottom:10px}
+#opDesk #opReplan .rp-history details>div {padding:0 12px;border-left:2px solid var(--rule)}
+@container (max-width:660px) {
+  #opDesk #opReplan .rp-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #opDesk #rpConfirm {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:900px) {
+  #rpLayout {grid-template-columns:minmax(0,1fr)}
+  #opDesk #opReplan .rp-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px) {
+  #opDesk:has(#opReplan) {--g:14px;max-height:96dvh}
+  #opDesk:has(#opReplan) #opBody {padding-block:14px;scrollbar-gutter:auto}
+  #opDesk:has(#opReplan) .op-top {gap:8px;padding-block:12px}
+  #opDesk:has(#opReplan) #opTitle {font-size:17px}
+  #opDesk #opReplan :is(input,select,button,summary),#opDesk .rp-entry button {min-height:44px}
+  #opDesk #opReplan .rp-totals {padding:12px}
+  .rp-band {grid-template-columns:minmax(4em,auto) minmax(0,1fr) auto;gap:4px 8px;margin-bottom:11px}
+  .rp-band svg {grid-column:1/-1;grid-row:2}
+  #opDesk #rpControls {padding:12px}
+  #opDesk #rpConfirm {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:374px) {
+  #opDesk #opReplan .rp-totals,#rpControls .rp-grid {grid-template-columns:minmax(0,1fr)}
+}
+.rp-variance {color:var(--ink);font-size:14px;font-weight:600;line-height:1.6;margin:8px 0 4px}
+#opDesk #opReplan input::placeholder {color:var(--sub);opacity:1}

@@ -11,6 +11,20 @@ def duration(row: dict) -> int:
     return max(row["lead_days"], int(row["staff"] > 0))
 
 
+def release_bounds(rows, policy):
+    """Staff-days available after each earliest start, net of fixed assignments."""
+    ready = policy.get("_ready", {})
+    if not ready:
+        return
+    for day in sorted({ready[r["id"]] for r in rows if ready.get(r["id"], 0) > 0}):
+        required = {i: r["staff"] * duration(r) for i, r in enumerate(rows)
+                    if ready.get(r["id"], 0) >= day and r["staff"]}
+        available = policy["staff_limit"] * (policy["max_lead_days"] - day)
+        available -= sum(max(0, finish - day) * staff for finish, staff in policy.get("_busy", ()))
+        if sum(required.values()) > available:
+            yield required, available
+
+
 def place(rows: list[dict], policy: dict, deadline: float) -> dict[str, int] | None:
     """Return zero-based starts, or None only after proving no schedule fits.
 
@@ -20,10 +34,14 @@ def place(rows: list[dict], policy: dict, deadline: float) -> dict[str, int] | N
     orders suffices, without a binary variable per project per calendar day.
     """
     limit, horizon = policy["staff_limit"], policy["max_lead_days"]
-    starts = {r["id"]: 0 for r in rows}
-    if any(duration(r) > horizon or r["staff"] > limit for r in rows):
+    # During replanning the unfinished work and any temporary shortage
+    # occupy capacity from the first day. Their end times are fixed.
+    initial = tuple(sorted(policy.get("_busy", ())))
+    ready = policy.get("_ready", {})
+    starts = {r["id"]: ready.get(r["id"], 0) for r in rows}
+    if any(starts[r["id"]] + duration(r) > horizon or r["staff"] > limit for r in rows):
         return None
-    if sum(r["staff"] for r in rows) <= limit:
+    if sum(r["staff"] for r in rows) + sum(s for _, s in initial) <= limit:
         return starts
     if policy["schedule_mode"] == "parallel":
         return None
@@ -33,13 +51,14 @@ def place(rows: list[dict], policy: dict, deadline: float) -> dict[str, int] | N
     ids = {}
     for r in sorted(rows, key=lambda x: x["id"], reverse=True):
         if r["staff"]:
-            ids.setdefault((duration(r), r["staff"]), []).append(r["id"])
-    sizes = tuple(sorted(ids, key=lambda pair: (-pair[0] * pair[1], -pair[0], -pair[1])))
+            ids.setdefault((duration(r), r["staff"], starts[r["id"]]), []).append(r["id"])
+    sizes = tuple(sorted(ids, key=lambda pair: (-pair[0] * pair[1], -pair[0], -pair[1], pair[2])))
 
     # Waiting while people are idle permanently uses up part of the horizon.
     # Track these lost person-days, especially for near-full schedules.
     slack = limit * horizon - sum(duration(r) * r["staff"] for r in rows)
-    if slack < 0:
+    slack -= sum(finish * staff for finish, staff in initial)
+    if slack < 0 or any(release_bounds(rows, policy)):
         return None
 
     @lru_cache(maxsize=8192)
@@ -50,13 +69,16 @@ def place(rows: list[dict], policy: dict, deadline: float) -> dict[str, int] | N
             return ()
         # busy entries are (exclusive finish, headcount), sorted by finish.
         free = limit - sum(staff for _, staff in busy)
-        for i, (days, staff) in enumerate(sizes):
+        for i, (days, staff, release) in enumerate(sizes):
             if not counts[i]:
                 continue
             start, available, pos, left = now, free, 0, spare
-            while available < staff:
-                left -= (busy[pos][0] - start) * available
-                start = busy[pos][0]
+            while available < staff or start < release:
+                # Waiting for a site must also release any crews that finish in the meantime.
+                event = busy[pos][0] if pos < len(busy) else horizon
+                next_start = min(event, release) if available >= staff else event
+                left -= (next_start - start) * available
+                start = next_start
                 while pos < len(busy) and busy[pos][0] == start:
                     available += busy[pos][1]
                     pos += 1
@@ -74,7 +96,7 @@ def place(rows: list[dict], policy: dict, deadline: float) -> dict[str, int] | N
         return None
 
     try:
-        order = search(tuple(len(ids[size]) for size in sizes), 0, (), slack, 0)
+        order = search(tuple(len(ids[size]) for size in sizes), 0, initial, slack, 0)
     finally:
         search.cache_clear()
     if order is None:

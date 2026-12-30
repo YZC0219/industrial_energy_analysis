@@ -9,7 +9,7 @@ import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import coo_matrix
 
-from .portfolio_schedule import duration, place
+from .portfolio_schedule import duration, place, release_bounds
 
 
 class _Model:
@@ -102,7 +102,10 @@ def _crew_bounds(model, rows, policy):
         model.constrain({i: r["staff"] for i, r in enumerate(rows)}, staff)
         return
     # Necessary bounds only. Even if all pass, placement may be impossible.
-    model.constrain({i: r["staff"] * duration(r) for i, r in enumerate(rows)}, staff * days)
+    for group, available in release_bounds(rows, policy):
+        model.constrain(group, available)
+    reserved = sum(finish * count for finish, count in policy.get("_busy", ()))
+    model.constrain({i: r["staff"] * duration(r) for i, r in enumerate(rows)}, staff * days - reserved)
     sizes = {(r["staff"], duration(r)) for r in rows if r["staff"]}
     for size, length in sorted(sizes):
         # Jobs at least this large can be partitioned into at most staff//size
@@ -133,9 +136,11 @@ def _crew_bounds(model, rows, policy):
             model.constrain(group, limit)
 
 
-def _exclude_conflict(model, rows, blocked):
+def _exclude_conflict(model, rows, blocked, ready):
     """Exclude this infeasible multiset of crew demands, including interchangeable IDs."""
-    sizes = [(r["staff"], duration(r)) for r in rows]
+    # A late release can make a set impossible even when the same sizes
+    # released earlier would fit. Preserve this distinction in every cut.
+    sizes = [(r["staff"], duration(r), ready.get(r["id"], 0)) for r in rows]
     required = Counter(sizes[i] for i in blocked)
     if sum(size in required for size in sizes) == len(blocked):
         model.constrain(dict.fromkeys(blocked, 1), len(blocked) - 1)
@@ -161,7 +166,7 @@ def solve(eligible: list[dict], policy: dict, deadline: float) -> dict[str, int]
                    and r["staff"] <= policy["staff_limit"]
                    and (risk_cap is None or r["risk_hours"] <= risk_cap)), key=lambda r: r["id"])
     if len(rows) <= 1:
-        return {r["id"]: 0 for r in rows}
+        return place(rows, policy, deadline) or {}
     n = len(rows)
     model = _Model(n)
     groups = {}
@@ -198,4 +203,4 @@ def solve(eligible: list[dict], policy: dict, deadline: float) -> dict[str, int]
             smaller = [k for k in blocked if k != i]
             if place([rows[k] for k in smaller], policy, deadline) is None:
                 blocked = smaller
-        _exclude_conflict(model, rows, blocked)
+        _exclude_conflict(model, rows, blocked, policy.get("_ready", {}))

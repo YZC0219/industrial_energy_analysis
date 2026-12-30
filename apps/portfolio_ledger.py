@@ -59,6 +59,24 @@ def _work_window(item: dict) -> dict:
     return {key: item[key] for key in ("start_day", "end_day", "staff")}
 
 
+def replan_history(prop: dict) -> list[dict]:
+    if [e["revision"] for e in prop["events"]] != list(range(1, prop["revision"] + 1)):
+        raise Conflict("changed_replan")
+    decisions_log = [e["operation"] for e in prop["events"] if e["operation"] != "replan"]
+    expected = ["submit", "approve"] + (["dispatch"] if prop["status"] == "dispatched" else [])
+    if decisions_log != expected:
+        raise Conflict("changed_replan")
+    history = [event for event in prop["events"] if event["operation"] == "replan"]
+    for event in history:
+        plan = event.get("plan") or {}
+        if (plan.get("proposal_id") != prop["id"]
+                or plan.get("portfolio_token") != prop["snapshot"]["portfolio_token"]
+                or plan.get("revision") != event["revision"] - 1
+                or decisions.fingerprint(plan) != event.get("plan_token")):
+            raise Conflict("changed_replan")
+    return history
+
+
 def _scope() -> str:
     return decisions.fingerprint([
         "opsd-portfolio-proposals-v1",
@@ -113,8 +131,10 @@ class PortfolioLedger:
             return []
         with self.connection() as db:
             rows = db.execute(
-                "SELECT id, status, revision, created_at, updated_at, payload "
-                "FROM portfolio_proposals WHERE scope=? ORDER BY rowid DESC",
+                """SELECT p.*,
+                    (SELECT COUNT(*) FROM portfolio_proposal_events e WHERE e.proposal_id=p.id
+                        AND e.revision>=3 AND json_extract(e.payload,'$.operation')='replan') AS replan_count
+                    FROM portfolio_proposals p WHERE p.scope=? ORDER BY p.rowid DESC""",
                 (self.scope,),
             ).fetchall()
         items = []
@@ -139,6 +159,7 @@ class PortfolioLedger:
                 **_schedule_summary(snap),
                 "total_risk_hours": s["total_risk_hours"],
                 "dispatched": row["status"] == "dispatched",
+                "replan_count": row["replan_count"],
                 "dispatched_at": disp.get("dispatched_at"),
                 "dispatch_kind": disp.get("kind"),
                 "dispatch_window_days": disp.get("window_days"),
@@ -152,18 +173,22 @@ class PortfolioLedger:
         if not self.path.is_file():
             raise LookupError("proposal_not_found")
         with self.connection() as db:
-            row = db.execute(
-                "SELECT id, status, revision, created_at, updated_at, payload "
-                "FROM portfolio_proposals WHERE id=? AND scope=?",
-                (proposal_id, self.scope),
-            ).fetchone()
-            if not row:
-                raise LookupError("proposal_not_found")
-            ev_rows = db.execute(
-                "SELECT revision, recorded_at, payload "
-                "FROM portfolio_proposal_events WHERE proposal_id=? ORDER BY revision ASC",
-                (proposal_id,),
-            ).fetchall()
+            db.execute("BEGIN")
+            return self.read_in_tx(db, proposal_id)
+
+    def read_in_tx(self, db, proposal_id: str) -> dict:
+        row = db.execute(
+            "SELECT id, status, revision, created_at, updated_at, payload "
+            "FROM portfolio_proposals WHERE id=? AND scope=?",
+            (proposal_id, self.scope),
+        ).fetchone()
+        if not row:
+            raise LookupError("proposal_not_found")
+        ev_rows = db.execute(
+            "SELECT revision, recorded_at, payload "
+            "FROM portfolio_proposal_events WHERE proposal_id=? ORDER BY revision ASC",
+            (proposal_id,),
+        ).fetchall()
         data = json.loads(row["payload"])
         events = [
             {"revision": e["revision"], "recorded_at": e["recorded_at"], **json.loads(e["payload"])}
@@ -335,6 +360,8 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
         due_date_source = "auto_replay_timeline"
 
     prepared = []
+    history = replan_history(prop)
+    current = {r["id"]: r["after"] for r in history[-1]["plan"]["items"]} if history else {}
     short_tok = snapshot["portfolio_token"][:12]
     for site, item, option_key, scenario, plan_prop in staged:
         title_text = item.get("title") or item["id"]
@@ -356,6 +383,8 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
             **_work_window(item),
         }
         case_key, task_data = opsd_tasks.prepare_assignment(site, task_body, portfolio_ref=portfolio_ref)
+        if history:
+            task_data["execution_plan"] = current[item["id"]]
         prepared.append((site, item, option_key, case_key, task_data))
 
     # Phase 2 (single BEGIN IMMEDIATE transaction on shared SQLite database; zero nested write locks).
@@ -381,6 +410,9 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
         _check_plan(cur_snap)
         if cur_snap.get("portfolio_token") != snapshot["portfolio_token"]:
             raise Conflict("changed_portfolio")
+
+        if history and replan_history(repo.read_in_tx(db, proposal_id)) != history:
+            raise Conflict("changed_replan")
 
         dispatched_tasks = []
         for site, item, option_key, case_key, task_data in prepared:
@@ -623,6 +655,7 @@ def execution_status(proposal_id: str) -> dict:
                 "tracking_stage": status,
                 "task_status": status,
                 "task_revision": row["revision"],
+                **({"execution_plan": task_data["execution_plan"]} if "execution_plan" in task_data else {}),
                 "kind": task_kind,
                 "window_days": task_data.get("window_days", 1),
                 "owner": task_data.get("owner"),

@@ -50,11 +50,18 @@ def summary(task: dict, latest: dict) -> dict:
         "actual_saving_yuan": review.get("actual_saving_yuan"),
         "actual_saved_kwh": review.get("actual_saved_kwh"),
         "comparable": latest.get("comparable"),
+        **({"execution_plan": task["execution_plan"]} if "execution_plan" in task else {}),
     }
 
 
 def detail(task: dict) -> dict:
     return {**task, **summary(task, task["events"][-1])}
+
+
+def assignment_key(site: str, kind: str, first: str, window_days: int) -> str:
+    # Retain every existing single-day key. Rehearsals may explore multiple horizons.
+    return decisions.fingerprint([site, kind, first, window_days] if kind == "replay" and window_days > 1
+                                 else [site, kind, first])
 
 
 def prepare_assignment(site: str, body: dict, *, portfolio_ref: dict | None = None) -> tuple[str, dict]:
@@ -89,9 +96,7 @@ def prepare_assignment(site: str, body: dict, *, portfolio_ref: dict | None = No
     first = snapshot["baseline"]["date_utc"]
     if body["due_date"] <= first:
         raise ValueError("early_due")
-    # Retain every existing single-day key. Rehearsals may explore multiple horizons.
-    key = decisions.fingerprint([site, kind, first, window_days] if kind == "replay" and window_days > 1
-                                else [site, kind, first])
+    key = assignment_key(site, kind, first, window_days)
     task = {k: body[k] for k in ("kind", "owner", "reason", "action", "due_date")}
     task["window_days"] = window_days
     task["snapshot"] = snapshot
@@ -155,6 +160,8 @@ def record(site: str, task_id: str, body: dict, actor: str) -> dict:
     task = store.get(task_id)
     op, rev = body["operation"], body["revision"]
     advance(task, op, rev)
+    if op == "start" and task.get("execution_plan", {}).get("deferred"):
+        raise Conflict("task_deferred")
     fields = {"implement": {"execution_ref", "implemented_on"},
               "review": {"review_token", "after", "comparable"}}
     if body.keys() - {"operation", "revision", "note", "actor"} - fields.get(op, set()):

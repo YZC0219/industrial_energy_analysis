@@ -53,6 +53,13 @@ const messages = {
   custom_portfolio_not_dispatchable:t('10 万元自定义演练立项未绑定真实电表，仅德国三厂已批准组合支持一键下发。','Custom demo proposals are not bound to real OPSD meters and cannot be batch-dispatched.'),
   unsupported_option_preset:t('所选方案预设不受支持，无法下发。','Unsupported plan preset for batch dispatch.'),
   proposal_not_found:t('未找到该组合审批记录。','Portfolio proposal not found.'),
+  task_deferred:t('此任务已暂缓，请先在组合重排中恢复。','This task is on hold. Reschedule it in the portfolio first.'),
+  replan_link_changed:t('任务与立项记录不一致，请核对原始下发记录。','A task does not match the original dispatch. Check the task links.'),
+  changed_replan:t('数据或执行进度已变化，请刷新排期后重新试算。','Execution data changed. Reload the schedule and preview again.'),
+  unmatched_field_result:t('核验记录与当前方案不匹配，请重新选择依据。','The field review does not match this plan. Choose another basis.'),
+  invalid_restore_day:t('恢复日须晚于当前日，且在审批工期内。','Recovery must follow the current day within the approved window.'),
+  need_remaining_days:t('请核对所有在建项目的剩余工期。','Check the remaining days of all ongoing projects.'),
+  outside_approval:t('可用人数和日期不得超过审批上限。','Check the approved headcount and time window.'),
   invalid:t('请检查填写内容，必填项不能只含空格。','Check the required fields. Blank entries are invalid.')
 };
 
@@ -234,6 +241,13 @@ export function open(site, meter, plan, portfolioContext=null) {
 
     for (const card of body.querySelectorAll('[data-proposal]')) {
       if (card.dataset.proposal === focusId) nextFocus = card;
+      const adjust = card.querySelector('[data-replan]');
+      if (adjust) adjust.onclick = ()=>run(async ()=>{
+        const {openReplan} = await import('./portfolio_replan.js');
+        const id = card.dataset.proposal;
+        await openReplan({id, $, page, request, run, back:()=>portfolioOpt(savedRequest,id),
+          focus:node=>{ nextFocus = node; }});
+      });
       const retry = card.querySelector('.op-reload-exec');
       if (retry) retry.onclick = ()=>run(async ()=>{
         const result = await execution(card.dataset.proposal);

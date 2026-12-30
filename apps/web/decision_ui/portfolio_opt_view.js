@@ -155,7 +155,8 @@ export function executionSection(exec) {
       <span class="op-exec-meta">
         <span class="op-state" data-state="${esc(it.tracking_stage)}">${esc(stageText)}</span>
         ${it.owner ? `<span>${esc(it.owner)}</span>` : ''}
-        ${it.start_day != null ? `<span>${t('计划', 'Plan')} ${daySpan(it)}</span>` : ''}
+        ${it.start_day != null ? `<span>${it.execution_plan ? t('立项', 'Approved') : t('计划', 'Plan')} ${daySpan(it)}</span>` : ''}
+        ${it.execution_plan ? `<strong>${t('当前', 'Current')} · ${it.execution_plan.deferred ? t('暂缓', 'On hold') : esc(daySpan(it.execution_plan))}</strong>` : ''}
         ${it.window_days ? `<span>${t('核验', 'Review')} ${it.window_days} ${t('天', it.window_days === 1 ? 'day' : 'days')}</span>` : ''}
         ${href ? `<a class="op-jump" href="${href}" target="_blank" rel="noopener">${t('查看站点任务 ↗', 'View task ↗')}</a>` : ''}
       </span>
@@ -246,6 +247,11 @@ function approvalSection(result, proposalsState, executionMap = {}) {
         <summary>${t('查看立项时的人员排期', 'View submitted crew schedule')}</summary>
         <div aria-live="polite"></div>
       </details>` : ''}
+      ${item.staff_days != null && ['approved','dispatched'].includes(item.status) ? `<div class="rp-entry">
+        <button type="button" class="secondary" data-replan>${t('执行偏差与重排','Review & reschedule')}</button>
+        <span>${item.replan_count ? t(`已调整 ${item.replan_count} 次 · 可查历史版本`,`${item.replan_count} revisions · View history`)
+          : t('核对开工日、人手和预计收益','Check start dates, crews and returns')}</span>
+      </div>` : ''}
       ${actions}
       ${dispatchBox}
       ${execHtml}

@@ -35,6 +35,8 @@ Try an example with CNY 6 upfront, CNY 0.50 per run and 12 comparable runs. Allo
 
 **Can one crew cover two sites?** Open **Tasks → Portfolio optimizer** locally. On the November 29, 2016 German forecasts, a CNY 15 budget with one person over 14 days selects only Site 3 for parallel starts, projecting CNY 27.36 net. Staggered starts give each site seven days and raise projected net to **CNY 37.80**. Inspect daily staffing, cost, risk and exclusions, import your own projects or try the CNY 100,000 example. [See schedules, approvals and dispatch](docs/opsd-portfolio-optimization.md#english)
 
+**What if a worker drops out after approval?** Approve both sites with two people. If neither site has started by day 2 and only one worker is available, only Site 3 fits in the remaining window, projecting CNY 27.36 net. A second worker returning on day 3 makes both feasible again. **Review & reschedule** also handles site delays and below-target field reviews. Every revision keeps the original approval. [Try the example](docs/opsd-portfolio-replanning.md#english)
+
 ## Did Site 3 actually save CNY 5.83?
 
 On November 29, Site 3 bought **424 kWh more** than on the previous Tuesday. At the same hourly rates, that would cost **CNY 486.16 more**. The archive has no record of anyone implementing the plan. The comparison stays in the historical view and actual savings remain blank.

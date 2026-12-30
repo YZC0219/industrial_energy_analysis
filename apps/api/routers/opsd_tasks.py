@@ -3,9 +3,9 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import Field, StrictBool, field_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
-from apps import opsd_portfolio, opsd_portfolio_plan, opsd_priorities, opsd_tasks as service, portfolio_ledger
+from apps import opsd_portfolio, opsd_portfolio_plan, opsd_priorities, opsd_tasks as service, portfolio_ledger, portfolio_replans
 from apps.api.auth import (
     Principal, auth_mode, authorize_plant, get_current_principal, require_writer, workspace_plant,
 )
@@ -340,6 +340,69 @@ def dispatch_portfolio_proposal(proposal_id: str, body: PortfolioProposalDispatc
 def portfolio_proposal_execution(proposal_id: str, principal: Reader):
     """Track live remediation execution and strictly separated expected/replay/verified outcomes."""
     return portfolio_ledger.execution_status(proposal_id)
+
+
+PositiveDay = Annotated[int, Field(ge=1, le=3650, strict=True)]
+
+
+class ReplanReference(Input):
+    field_task_id: str | None = Field(None, pattern="^[a-f0-9]{32}$")
+    reported_net_yuan: float | None = Field(None, ge=-1e9, le=1e9, strict=True, allow_inf_nan=False)
+    source: Text | None = None
+
+    @model_validator(mode="after")
+    def one_basis(self):
+        if self.field_task_id is not None:
+            if self.reported_net_yuan is not None or self.source is not None:
+                raise ValueError("ambiguous_reference")
+        elif self.reported_net_yuan is None or self.source is None:
+            raise ValueError("need_report_source")
+        else:
+            scaled(abs(self.reported_net_yuan), 100, 10**9)
+        return self
+
+
+class ReplanConditions(Input):
+    as_of_day: PositiveDay
+    staff_limit: int = Field(ge=0, le=10000, strict=True)
+    restore_day: PositiveDay | None = None
+    ready_days: dict[Name, PositiveDay] = Field(default_factory=dict, max_length=100)
+    remaining_days: dict[Name, PositiveDay] = Field(default_factory=dict, max_length=100)
+    references: dict[Name, ReplanReference] = Field(default_factory=dict, max_length=100)
+
+
+class ReplanPreview(Input):
+    revision: int = Field(ge=1, strict=True)
+    conditions: ReplanConditions
+
+    def request(self):
+        data = self.model_dump(mode="json", exclude_none=True)
+        data["conditions"].setdefault("restore_day", None)
+        return data
+
+
+class ReplanApply(ReplanPreview):
+    preview_token: Token
+    actor: Name
+    note: Text
+
+
+@router.get("/portfolio/proposals/{proposal_id}/replan", tags=["OPSD"])
+def replan_context(proposal_id: str, principal: Reader):
+    """Read the original approval, effective plan, task states and eligible reference observations."""
+    return {**portfolio_replans.context(proposal_id), "subject": _subject(principal), "can_write": principal.can_write}
+
+
+@router.post("/portfolio/proposals/{proposal_id}/replan/preview", tags=["OPSD"])
+def preview_replan(proposal_id: str, body: ReplanPreview, principal: Reader):
+    """Compare schedules without changing the proposal or any tasks."""
+    return portfolio_replans.preview(proposal_id, body.request())
+
+
+@router.post("/portfolio/proposals/{proposal_id}/replan", tags=["OPSD"])
+def apply_replan(proposal_id: str, body: ReplanApply, principal: Writer):
+    """Record a reviewed schedule and its affected, not-yet-started tasks together."""
+    return portfolio_replans.apply(proposal_id, body.request(), _subject(principal) or body.actor)
 
 
 @router.post("/portfolio/optimize", tags=["OPSD"])

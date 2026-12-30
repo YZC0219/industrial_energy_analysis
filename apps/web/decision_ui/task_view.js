@@ -12,6 +12,7 @@ const status = {
   cancelled:t('已取消','Cancelled')
 };
 const events = {
+  replan:t('调整排期','Rescheduled'),
   assign:t('分派','Assigned'), start:t('开始执行','Started'), log:t('执行记录','Progress'),
   implement:t('完成执行','Implemented'), review:t('效果核验','Reviewed'), cancel:t('取消任务','Cancelled')
 };
@@ -24,7 +25,9 @@ const checks = p => p.review_count == null ?
   p.review_count ? t(`按当日实测复核，${p.review_count} 个小时需要调整。执行前请核对设备和功率限制。`,
     `${p.review_count} hours need revision against historical readings. Check equipment and power limits before implementation.`) : '';
 const state = item => `<span class="op-state" data-state="${item.status}">${status[item.status]}</span>`;
-const track = item => kind(item.kind === 'field')+' · '+horizon(item.window_days || 1);
+const windowName = w => w.deferred ? t('暂缓','On hold') : esc(daySpan(w));
+const track = item => kind(item.kind === 'field')+' · '+horizon(item.window_days || 1)
+  + (item.execution_plan && item.status === 'assigned' ? ' · '+windowName(item.execution_plan) : '');
 const actual = item => {
   if (item.kind === 'replay') return t('演练不计收益','Rehearsal only');
   if (item.status === 'cancelled') return t('已取消','Cancelled');
@@ -117,6 +120,7 @@ function timeline(item) {
       <div class="op-intro"><b>${events[e.operation]} · ${esc(e.actor)}</b>
         <time datetime="${esc(e.recorded_at)}">${esc(e.recorded_at.slice(0,16).replace('T',' '))} UTC</time></div>
       <p>${esc(e.note)}</p>
+      ${e.execution_plan ? `<p>${windowName(e.previous_plan)} → ${windowName(e.execution_plan)} · v${e.proposal_revision}</p>` : ''}
       ${e.implemented_on?`<p>${e.simulated?t('模拟实施日','Simulated changeover'):t('实施日','Implemented')} ${esc(e.implemented_on)}
         ${e.execution_ref?` · ${t('凭据','Reference')} ${esc(e.execution_ref)}`:''}</p>`:''}
     </li>`).join('')}</ol></details>`;
@@ -172,6 +176,8 @@ export function taskDetail(item, canWrite) {
   return `<div class="op-intro">${state(item)} ${track(item)} · ${esc(item.owner)} · ${t('截止','Due')} ${esc(item.due_date)}
       <span>№ ${esc(item.id.slice(0,8))}</span></div>
     <h3 class="op-action">${esc(item.action)}</h3>
+    ${item.execution_plan ? `<p class="op-hint" id="opCurrentWindow"><strong>${t('当前排期','Current schedule')} · ${windowName(item.execution_plan)}</strong>
+      ${item.status === 'assigned' && item.execution_plan.deferred ? t('请先在投资组合中恢复排期，再开工。','Restore the schedule in the portfolio before starting.') : ''}</p>` : ''}
     ${work?.start_day != null ? `<p class="op-hint" id="opWorkWindow">${t('立项排期', 'Approved schedule')} ·
       ${esc(daySpan(work))} · ${esc(work.staff)} ${t('人', work.staff === 1 ? 'person' : 'people')}</p>` : ''}
     <div class="op-benefits">
@@ -184,7 +190,8 @@ export function taskDetail(item, canWrite) {
           observed(item.actual_saved_kwh)}</div>
     </div>
     ${end.comparable===false?`<p class="op-hint">${t('核验人判定工况不可比，本次只保留读数。','The reviewer marked the days as non-comparable. Only the observations are recorded.')}</p>`:''}
-    ${open ? `<div class="op-controls"><button class="primary" data-operation="${next[0]}">${next[1]}</button>
+    ${open ? `<div class="op-controls">
+      ${item.execution_plan?.deferred && item.status === 'assigned' ? '' : `<button class="primary" data-operation="${next[0]}">${next[1]}</button>`}
       ${item.status==='in_progress'?`<button class="secondary" data-operation="log">${t('补充执行记录','Log progress')}</button>`:''}
       <button class="op-cancel" data-operation="cancel">${t('取消任务','Cancel task')}</button></div>` : ''}
     ${end.review ? comparison(end.review,baseline,end.observation) :
