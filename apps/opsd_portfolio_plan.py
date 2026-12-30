@@ -41,7 +41,7 @@ DEFAULT_OPSD_POLICY: dict = {
     "confirm_idle": False,
 }
 
-# Enterprise-scale illustrative example (CNY 100,000 budget across 3 plants, 9 mutually-exclusive/independent projects).
+# Enterprise-scale illustrative example (CNY 100,000 budget across 3 plants, 8 mutually-exclusive/independent projects).
 ENTERPRISE_DEMO: dict = {
     "policy": {
         "budget_yuan": 100000.0,
@@ -100,6 +100,8 @@ def _portfolio_token(payload: dict) -> str:
         "date_utc": payload.get("date_utc"),
         "mode": payload.get("mode"),
         "runs": payload.get("runs"),
+        "site_meta": payload.get("site_meta"),
+        "site_errors": payload.get("site_errors"),
         "policy": payload["policy"],
         "summary": payload["summary"],
         "selected": payload["selected"],

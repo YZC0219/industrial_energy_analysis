@@ -113,10 +113,10 @@ def _screen(candidate: dict, policy: dict) -> dict:
     }
 
 
-def _solve_milp(eligible: list[dict], policy: dict) -> list[int]:
+def _solve_milp(eligible: list[dict], policy: dict) -> tuple[list[int], bool]:
     n = len(eligible)
     if n == 0:
-        return []
+        return [], True
     budget_cents = policy["_budget_cents"]
     staff_limit = policy["staff_limit"]
     max_total_risk = policy["max_total_risk_hours"]
@@ -161,7 +161,7 @@ def _solve_milp(eligible: list[dict], policy: dict) -> list[int]:
     # Drop candidates with non-positive risk-adjusted utility so we never pick a net-negative choice.
     upper_bounds = np.array([1.0 if utilities[i] > 0 else 0.0 for i in range(n)], dtype=float)
     if not np.any(upper_bounds > 0):
-        return [0] * n
+        return [0] * n, True
 
     matrix = coo_matrix((vals, (rows, col_ids)), shape=(len(ub), n)).tocsc()
     lower = np.full(len(ub), -np.inf)
@@ -179,42 +179,50 @@ def _solve_milp(eligible: list[dict], policy: dict) -> list[int]:
     )
     if not res1.success:
         raise ValueError("no_optimal_portfolio")
-    x1 = np.rint(res1.x).astype(int)
-    best_utility = int(sum(int(utilities[i]) * int(x1[i]) for i in range(n)))
+    x = np.rint(res1.x).astype(int)
+    best_utility = int(sum(int(utilities[i]) * int(x[i]) for i in range(n)))
     if best_utility <= 0:
-        return [0] * n
+        return [0] * n, True
 
-    # Pass 2: among all portfolios achieving best_utility, minimize total risk, then upfront cost, then lead days.
+    # Exact sequential lexicographic tie-breaking (risk -> upfront cents -> lead days)
+    # without composite float64 scaling overflow or index-sum collisions.
+    secondary_optimal = True
     if n > 1:
-        r_util = len(ub)
-        rows2 = rows + [r_util] * n
-        cols2 = col_ids + list(range(n))
-        vals2 = vals + [float(-utilities[i]) for i in range(n)]
-        ub2 = ub + [float(-best_utility)]
-        matrix2 = coo_matrix((vals2, (rows2, cols2)), shape=(len(ub2), n)).tocsc()
-        # Lexicographic secondary cost: risk dominates upfront cost, upfront dominates lead days & index.
-        max_upfront = max(1, int(np.sum(upfronts)))
-        max_lead = max(1, int(np.sum(leads)))
-        secondary = (
-            risks * float((max_upfront + 1) * (max_lead + 1))
-            + upfronts * float(max_lead + 1)
-            + leads
-            + np.arange(n, dtype=float) * 1e-6
-        )
-        res2 = milp(
-            c=secondary,
-            integrality=integrality,
-            bounds=bounds,
-            constraints=LinearConstraint(matrix2, np.full(len(ub2), -np.inf), np.array(ub2, dtype=float)),
-            options={"time_limit": 15, "mip_rel_gap": 0.0},
-        )
-        if res2.success:
-            x2 = np.rint(res2.x).astype(int)
-            u2 = int(sum(int(utilities[i]) * int(x2[i]) for i in range(n)))
-            if u2 >= best_utility:
-                x1 = x2
+        r_acc, c_acc, v_acc, u_acc = list(rows), list(col_ids), list(vals), list(ub)
+        r_util = len(u_acc)
+        r_acc.extend([r_util] * n)
+        c_acc.extend(range(n))
+        v_acc.extend(float(-utilities[i]) for i in range(n))
+        u_acc.append(float(-best_utility))
 
-    return [int(v) for v in x1]
+        for vec in (risks, upfronts, leads):
+            mat_k = coo_matrix((v_acc, (r_acc, c_acc)), shape=(len(u_acc), n)).tocsc()
+            res_k = milp(
+                c=vec,
+                integrality=integrality,
+                bounds=bounds,
+                constraints=LinearConstraint(mat_k, np.full(len(u_acc), -np.inf), np.array(u_acc, dtype=float)),
+                options={"time_limit": 15, "mip_rel_gap": 0.0},
+            )
+            if not res_k.success:
+                secondary_optimal = False
+                break
+            xk = np.rint(res_k.x).astype(int)
+            uk = int(sum(int(utilities[i]) * int(xk[i]) for i in range(n)))
+            if uk < best_utility:
+                secondary_optimal = False
+                break
+            best_k = int(sum(int(vec[i]) * int(xk[i]) for i in range(n)))
+            cur_k = int(sum(int(vec[i]) * int(x[i]) for i in range(n)))
+            if best_k <= cur_k:
+                x = xk
+            r_idx = len(u_acc)
+            r_acc.extend([r_idx] * n)
+            c_acc.extend(range(n))
+            v_acc.extend(float(vec[i]) for i in range(n))
+            u_acc.append(float(min(best_k, cur_k)))
+
+    return [int(v) for v in x], secondary_optimal
 
 
 def _verify_selection(eligible: list[dict], chosen_flags: list[int], policy: dict) -> None:
@@ -282,7 +290,7 @@ def optimize_portfolio(
 
     screened = [_screen(c, policy) for c in candidates]
     eligible = [r for r in screened if r["status"] == "eligible"]
-    flags = _solve_milp(eligible, policy)
+    flags, secondary_optimal = _solve_milp(eligible, policy)
     _verify_selection(eligible, flags, policy)
 
     selected_groups = set()
@@ -365,9 +373,12 @@ def optimize_portfolio(
             "remaining_staff": rem_staff,
             "staff_utilization_pct": round(100.0 * total_staff / staff_cap, 2) if staff_cap > 0 else 0.0,
             "max_lead_days": max_selected_lead,
+            "total_lead_days": sum(item["lead_days"] for item in selected_items),
             "total_risk_hours": total_risk,
             "remaining_risk_hours": rem_risk,
             "binding_constraints": sorted(binding),
+            "primary_optimal": True,
+            "secondary_optimal": secondary_optimal,
             "reconciled": True,
         },
         "selected": selected_clean,

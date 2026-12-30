@@ -207,6 +207,8 @@ def submit_proposal(body: dict, actor: str) -> dict:
         if not req.get("projects"):
             raise ValueError("missing_projects")
         if req.get("max_risk_hours") is None:
+            if req.get("max_review_hours") is None:
+                raise ValueError("missing_max_risk_hours")
             req = {**req, "max_risk_hours": req["max_review_hours"]}
         fresh = opsd_portfolio_plan.optimize_custom(req)
     else:
