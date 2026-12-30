@@ -25,6 +25,11 @@ const reasonLabels = {
   lead_time: () => t('周期超限', 'Lead time'),
   risk: () => t('复核超限', 'Risk limit'),
   payback: () => t('回收期超限', 'Payback'),
+  unknown_date: () => t('当日无电表记录', 'No meter record'),
+  missing_history: () => t('历史读数不足', 'Insufficient history'),
+  estimated_history: () => t('历史读数包含估算值', 'Estimated readings in history'),
+  empty_profile: () => t('无法建立负荷曲线', 'No load profile'),
+  missing_prices: () => t('分时电价不完整', 'Incomplete hourly prices'),
   idle: () => t('停机未确认', 'Idle unconfirmed'),
   cost: () => t('缺成本', 'Missing cost'),
   uneconomic: () => t('净收益≤0', 'Net <= 0'),
@@ -332,7 +337,7 @@ export function portfolioOptView(result, defaults, customProjects = [], proposal
       ${result.fallbackFrom ? `<p class="op-warning">${esc(result.fallbackFrom)} ${t('没有可用预测，已显示示例日期 ', 'has no forecasts. Showing example date ')}${esc(result.date_utc)}</p>` : ''}
       <p id="opOptDirty" class="op-warning" role="status" hidden>${t('条件已修改，以下仍是上次结果。请重新求解后再导出或提交。',
        'Inputs changed. These are previous results. Recalculate before exporting or submitting.')}</p>
-      ${siteErrs.length ? `<p class="op-warning">${t('当日缺少预测，已跳过 ', 'No forecast, skipped ')}${esc(siteErrs.map(([k,v]) => `${fmtSite(k)} (${v})`).join(', '))}</p>` : ''}
+      ${siteErrs.length ? `<p class="op-warning" id="opSkippedSites">${t('本次未纳入 ', 'Excluded from this calculation ')}${esc(siteErrs.map(([k,v]) => `${fmtSite(k)} (${fmtReason([v])})`).join(t('、', ', ')))}</p>` : ''}
       <div class="op-opt-kpis" aria-live="polite">
         <div>${t('预计净收益', 'Projected net')}<strong id="opOptNet">${money(s.total_net_yuan)}</strong>
           ${t(`候选 ${s.candidate_count} 项 · 初筛通过 ${s.eligible_count} 项 · 入选 ${s.selected_count} 项`,

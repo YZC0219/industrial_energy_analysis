@@ -21,6 +21,8 @@
 
 用电历史来自德国工业电表，电价取奥地利日前参考价，投入、人力和天数为示例假设。排期从相对实施日第 1 天起算，和预测日期、演练基准日、核验窗口分开。这里的收益都属于预计值。
 
+三块电表的记录起止日不同。将预测日期改为 2017-08-02，保留其余默认值，只有工厂 1 能参与计算，预计净收益 8.04 元。界面会列出未纳入的工厂和原因，接口的 `site_errors` 会记录工厂 2、3 当天没有数据。所有工厂都没有当天记录时，接口返回 `404 unknown_date`。日期在记录期内但没有可用预测时，返回 `409 no_portfolio_candidates`。
+
 ## 10 万元多厂预算演练
 
 切换到「自定义多厂项目」，内置 8 项候选。按 10 万元预算、45 天窗口、单项风险上限 24 小时、组合上限 45 小时，60 天的保温升级超期，32 小时的停机项目超限且未确认。8 人同时开工时选入下表四项。人员收紧到 5 人，同时开工的预计净收益降至 114,000 元。改成错峰开工，可在 43 天内完成同样四项。
@@ -62,6 +64,8 @@ Start `python -m apps.platform --demo`. Open the [local German meter example](ht
 Keep the CNY 15 budget, 12 comparable runs, 14-day window and 24-hour risk caps. Set daily staff to one. Parallel starts select only Site 3 for a projected CNY 27.36 net. Staggered starts fit Site 1 on days 1–7 and Site 3 on days 8–14. The two buffered shifts cost CNY 12 upfront and project **CNY 37.80 net**. Shorten the window to 13 days or cut the budget to CNY 8 and only Site 3 remains. A risk charge of CNY 0.25/hour reduces the two-site objective by CNY 2.75 to **CNY 35.05**.
 
 These estimates use frozen forecasts for German industrial meters on November 29, 2016, Austrian day-ahead reference prices and illustrative staffing, duration and cost assumptions. Risk hours are review signals. Implementation days are relative to the project start and independent of meter observation dates.
+
+Meter histories cover different dates. On August 2, 2017, only Site 1 contributes to the default forecast, with CNY 8.04 projected net. The workbench lists the excluded sites and reasons from `site_errors`. The API returns `404 unknown_date` when every requested meter lacks that day and `409 no_portfolio_candidates` for an in-range date without a usable forecast.
 
 **Custom projects** opens eight example proposals. At CNY 100,000 with five people over 45 days, parallel starts yield a projected CNY 114,000 net. Staggered starts fit four projects in 43 days with **CNY 97,000 upfront and CNY 154,500 projected net**. Three people work on waste heat recovery for days 1–40. Two cover chiller controls on days 1–18 and pump controls on days 19–33. One then works on buffered shifting on days 34–43. The plan uses 196 person-days with a peak of five.
 

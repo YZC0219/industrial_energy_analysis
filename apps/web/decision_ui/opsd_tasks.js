@@ -38,6 +38,7 @@ const messages = {
   window_gap:t('日期不连续，请核对缺失日。','Check for missing calendar days.'),
   unreliable_adjustment:t('这段记录无法可靠校正，只能保留对比。','Adjustment is unreliable. Keep the observations without credit.'),
   no_optimal_portfolio:t('未能在时限内确认最优解，请减少候选或收紧项目数上限后重新求解。','Optimality could not be confirmed. Reduce the candidate or project count and retry.'),
+  unknown_date:t('所选工厂在这一天都没有电表记录，请换一个日期。','No selected site has meter readings for this date. Choose another day.'),
   no_portfolio_candidates:t('这天缺少可用的工厂预测，请换一天试算。','No site forecasts for this date. Choose another day.'),
   invalid_portfolio_csv_headers:t('CSV 表头不匹配，请先下载标准候选模板再填写。','CSV headers do not match. Download the template first.'),
   invalid_portfolio_csv:t('CSV 字段格式有误，请核对金额（最多两位小数）、整数项和布尔值。','Invalid CSV fields. Check amounts (<=2 decimals), integers and booleans.'),

@@ -213,3 +213,41 @@ def test_csv_and_api_share_budget_bounds_and_staff_schedule(client):
     extreme = client.post(OPT, json={**req, "budget_yuan": 1_000_000_000}).json()
     assert extreme["frontier"][-1]["is_current"]
     assert all(pt["budget_yuan"] <= 1_000_000_000 for pt in extreme["frontier"])
+
+
+def test_meter_outside_its_date_range_does_not_hide_other_sites(client):
+    # German meters 2 and 3 end in June 2017. Meter 1 still has a valid forecast in August.
+    request = {**DEFAULT_OPSD_POLICY, "date_utc": "2017-08-02", "schedule_mode": "staggered"}
+    only = client.post(OPT, json={**request, "sites": ["industrial1"]})
+    all_sites = client.post(OPT, json=request)
+    assert only.status_code == all_sites.status_code == 200
+    data, single = all_sites.json(), only.json()
+    assert data["date_utc"] == request["date_utc"]
+    assert data["site_errors"] == {"industrial2": "unknown_date", "industrial3": "unknown_date"}
+    assert list(data["site_meta"]) == ["industrial1"]
+    assert data["summary"]["total_net_yuan"] == 8.04
+    assert {r["site"] for r in data["candidates"]} == {"industrial1"}
+    for key in ("summary", "selected", "schedule", "frontier"):
+        assert data[key] == single[key]
+    assert data["portfolio_token"] != single["portfolio_token"]
+
+    # A recorded day with no forecast differs from a day outside every requested meter.
+    unavailable = client.post(OPT, json={**request, "date_utc": "2015-11-28"})
+    assert unavailable.status_code == 409 and unavailable.json()["detail"] == "no_portfolio_candidates"
+    for payload in ({"date_utc": "2026-01-01"}, {"sites": ["industrial2", "industrial3"]}):
+        outside = client.post(OPT, json={**request, **payload})
+        assert outside.status_code == 404 and outside.json()["detail"] == "unknown_date"
+
+
+def test_bad_snapshot_field_is_not_a_skipped_meter(client, monkeypatch):
+    from apps import opsd_priorities
+
+    compare = opsd_priorities.compare
+
+    def broken(site, request):
+        if site == "industrial2":
+            raise KeyError("unknown_date")
+        return compare(site, request)
+
+    monkeypatch.setattr(opsd_priorities, "compare", broken)
+    assert client.post(OPT, json=DEFAULT_OPSD_POLICY).status_code == 503

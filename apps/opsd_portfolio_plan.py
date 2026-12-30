@@ -291,6 +291,13 @@ def optimize_opsd(request: dict) -> dict:
         except Conflict as exc:
             site_errors[site] = str(exc)
             continue
+        except LookupError as exc:
+            # Meters have different coverage. Never mask a damaged snapshot
+            # (KeyError is also a LookupError) or an unrelated lookup failure.
+            if type(exc) is not LookupError or exc.args != ("unknown_date",):
+                raise
+            site_errors[site] = "unknown_date"
+            continue
 
         site_meta[site] = {
             "model": comp["model"],
@@ -337,6 +344,8 @@ def optimize_opsd(request: dict) -> dict:
             })
 
     if not candidates and site_errors:
+        if all(reason == "unknown_date" for reason in site_errors.values()):
+            raise LookupError("unknown_date")
         raise Conflict("no_portfolio_candidates")
 
     solved = _optimize(candidates, request, request["max_review_hours"])

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 
 from apps.opsd_portfolio_plan import _portfolio_token
 from tools.verify_decision_browser import run_browser
@@ -291,6 +292,20 @@ def exercise(page, url, folder):
     expect(page.locator("#opOptSchedule")).to_have_count(0)
     expect(page.locator("#opOptProposeBox")).to_have_count(0)
     inspect("empty-portfolio")
+
+    # A later day only covered by Site 1 must not fall back to the three-meter example.
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{url}/decisions?source=opsd&site=industrial1&date=2017-08-02&mode=auto&view=shift&lang=zh")
+    page.click("#opTasks")
+    page.click("#opPortfolioOpt")
+    expect(page.locator("#opOptNet")).to_contain_text("8.04")
+    expect(form.locator('[name="date_utc"]')).to_have_value("2017-08-02")
+    expect(page.locator("#opSkippedSites")).to_contain_text("工厂 2 (当日无电表记录)、工厂 3 (当日无电表记录)")
+    expect(page.locator("#opOptSelected tbody tr")).to_have_count(1)
+    expect(page.locator("#opOptSelected a.op-jump")).to_have_attribute(
+        "href", re.compile("site=industrial1&date=2017-08-02"))
+    expect(page.locator("#opSkippedSites")).to_be_in_viewport()
+    inspect("partial-coverage-zh", 390, 844)
     return {"errors": errors, "wrong": wrong}
 
 
