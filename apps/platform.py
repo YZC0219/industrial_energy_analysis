@@ -65,7 +65,7 @@ def asset(asset: str):
              "model_review.js": "text/javascript",
              "opsd_tasks.js": "text/javascript", "task_view.js": "text/javascript",
              "window_view.js": "text/javascript", "portfolio_view.js": "text/javascript",
-             "portfolio_opt_view.js": "text/javascript",
+             "portfolio_opt_view.js": "text/javascript", "portfolio_plan_view.js": "text/javascript",
              "opsd_tasks.css": "text/css",
              "curves.js": "text/javascript", "electricity.css": "text/css"}
     if asset not in types:

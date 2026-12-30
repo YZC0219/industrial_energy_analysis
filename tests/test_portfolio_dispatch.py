@@ -398,3 +398,47 @@ def test_t19_to_t27_windows_due_date_legacy_and_mismatch_guards(client, monkeypa
     pid_old, _ = _create_approved_opsd(session, title="旧记录兼容")
     assert session.get(f"{PROPOSALS}/{pid_old}").json()["dispatch"] is None
     assert session.get(f"{PROPOSALS}/{pid_old}/execution").status_code == 200
+
+
+def test_temporal_approval_binds_crew_plan_and_dispatch_keeps_replay_separate(client):
+    session, _ = client
+    req = {**DEFAULT_OPSD_POLICY, "schedule_mode": "staggered", "staff_limit": 1}
+    pid, approved = _create_approved_opsd(session, policy=req)
+    snap = approved["snapshot"]
+    stale = session.post(PROPOSALS, json={
+        "title": "Wrong policy", "actor": "planner", "rationale": "Different crew constraint",
+        "request": {**req, "schedule_mode": "parallel"}, "portfolio_token": snap["portfolio_token"],
+    })
+    assert stale.status_code == 409 and stale.json()["detail"] == "changed_portfolio"
+    entry = session.get(PROPOSALS).json()["items"][0]
+    assert entry["schedule_mode"] == "staggered" and entry["completion_days"] == 14
+    endpoint = f"{PROPOSALS}/{pid}"
+    before = session.get(endpoint + "/execution").json()
+    dispatch = session.post(endpoint + "/dispatch", json={
+        "revision": 2, "owner": "shared crew", "actor": "writer", "window_days": 1,
+    })
+    assert dispatch.status_code == 200, dispatch.text
+    result = session.get(endpoint + "/execution").json()
+    for trace in (before, result):
+        assert trace["expected"]["peak_staff"] == 1
+        assert trace["expected"]["completion_days"] == 14
+        assert trace["verified_actual"]["actual_saving_yuan"] is None
+        assert sorted((r["start_day"], r["end_day"], r["staff"]) for r in trace["items"]) == [
+            (1, 7, 1), (8, 14, 1)]
+    assert all(item["window_days"] == 1 for item in result["items"])
+    assert result["device_control"] is False
+
+
+def test_modified_schedule_rejected_before_any_dispatch(client):
+    session, path = client
+    pid, approved = _create_approved_opsd(session)
+    with sqlite3.connect(path) as db:
+        record, = db.execute("SELECT payload FROM portfolio_proposals WHERE id=?", (pid,)).fetchone()
+        data = json.loads(record)
+        data["snapshot"]["schedule"][0]["staff"] += 1
+        db.execute("UPDATE portfolio_proposals SET payload=? WHERE id=?", (json.dumps(data), pid))
+    dispatch = session.post(f"{PROPOSALS}/{pid}/dispatch", json={
+        "revision": approved["revision"], "owner": "crew", "actor": "writer",
+    })
+    assert dispatch.status_code == 409 and dispatch.json()["detail"] == "changed_portfolio"
+    assert session.get(f"{PROPOSALS}/{pid}").json()["status"] == "approved"

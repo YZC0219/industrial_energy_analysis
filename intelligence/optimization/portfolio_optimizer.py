@@ -5,11 +5,11 @@ All monetary arithmetic uses integer cents. Mutual exclusivity is enforced per g
 """
 from __future__ import annotations
 
-import numpy as np
-from scipy.optimize import Bounds, LinearConstraint, milp
-from scipy.sparse import coo_matrix
+from time import monotonic
 
 from domain.energy.grid_cost import scaled
+from .portfolio_milp import solve
+from .portfolio_schedule import duration, reconcile
 
 STATUS_ORDER = (
     "selected",
@@ -42,7 +42,9 @@ def _cents_signed(value, name: str, limit: int = 10**12) -> int:
 
 
 def _screen(candidate: dict, policy: dict) -> dict:
-    row = {**candidate}
+    # Re-solving an audited candidate list must not retain a previous time slot.
+    row = {k: v for k, v in candidate.items()
+           if k not in {"start_day", "end_day", "risk_adjusted_utility_yuan"}}
     cid = str(row.get("id", "")).strip()
     site = str(row.get("site", "")).strip()
     group = str(row.get("group") or site).strip()
@@ -80,7 +82,7 @@ def _screen(candidate: dict, policy: dict) -> dict:
             reasons.append("payback")
         elif payback is not None and payback > policy["max_payback_runs"]:
             reasons.append("payback")
-    if lead_days > policy["max_lead_days"]:
+    if duration({"lead_days": lead_days, "staff": staff}) > policy["max_lead_days"]:
         reasons.append("lead_time")
     if risk_hours > policy["max_risk_hours"]:
         reasons.append("risk")
@@ -106,6 +108,7 @@ def _screen(candidate: dict, policy: dict) -> dict:
         "confirm_idle": confirm_idle,
         "_upfront_cents": upfront_cents,
         "_net_cents": net_cents,
+        "_utility": None if net_cents is None else net_cents - policy["_risk_penalty_cents"] * risk_hours,
         "_saving_cents": saving_cents,
         "selected": False,
         "status": status,
@@ -113,131 +116,13 @@ def _screen(candidate: dict, policy: dict) -> dict:
     }
 
 
-def _solve_milp(eligible: list[dict], policy: dict) -> tuple[list[int], bool]:
-    n = len(eligible)
-    if n == 0:
-        return [], True
-    budget_cents = policy["_budget_cents"]
-    staff_limit = policy["staff_limit"]
-    max_total_risk = policy["max_total_risk_hours"]
-    max_projects = policy["max_projects"]
-    risk_penalty_cents = policy["_risk_penalty_cents"]
-
-    utilities = np.array(
-        [e["_net_cents"] - risk_penalty_cents * e["risk_hours"] for e in eligible],
-        dtype=float,
-    )
-    upfronts = np.array([e["_upfront_cents"] for e in eligible], dtype=float)
-    staffs = np.array([e["staff"] for e in eligible], dtype=float)
-    risks = np.array([e["risk_hours"] for e in eligible], dtype=float)
-    leads = np.array([e["lead_days"] for e in eligible], dtype=float)
-
-    rows, col_ids, vals, ub = [], [], [], []
-
-    def add_row(coeffs: dict[int, float], limit: float):
-        r = len(ub)
-        for col, val in coeffs.items():
-            rows.append(r)
-            col_ids.append(col)
-            vals.append(float(val))
-        ub.append(float(limit))
-
-    # 1. Resource caps
-    add_row({i: upfronts[i] for i in range(n)}, budget_cents)
-    add_row({i: staffs[i] for i in range(n)}, staff_limit)
-    if max_total_risk is not None:
-        add_row({i: risks[i] for i in range(n)}, max_total_risk)
-    if max_projects is not None:
-        add_row({i: 1.0 for i in range(n)}, max_projects)
-
-    # 2. Mutual exclusivity per group
-    groups: dict[str, list[int]] = {}
-    for i, item in enumerate(eligible):
-        groups.setdefault(item["group"], []).append(i)
-    for idxs in groups.values():
-        if len(idxs) > 1:
-            add_row({i: 1.0 for i in idxs}, 1.0)
-
-    # Drop candidates with non-positive risk-adjusted utility so we never pick a net-negative choice.
-    upper_bounds = np.array([1.0 if utilities[i] > 0 else 0.0 for i in range(n)], dtype=float)
-    if not np.any(upper_bounds > 0):
-        return [0] * n, True
-
-    matrix = coo_matrix((vals, (rows, col_ids)), shape=(len(ub), n)).tocsc()
-    lower = np.full(len(ub), -np.inf)
-    upper = np.array(ub, dtype=float)
-    integrality = np.ones(n, dtype=int)
-    bounds = Bounds(np.zeros(n), upper_bounds)
-
-    # Pass 1: maximize exact integer-cent risk-adjusted net utility.
-    res1 = milp(
-        c=-utilities,
-        integrality=integrality,
-        bounds=bounds,
-        constraints=LinearConstraint(matrix, lower, upper),
-        options={"time_limit": 15, "mip_rel_gap": 0.0},
-    )
-    if not res1.success:
-        raise ValueError("no_optimal_portfolio")
-    x = np.rint(res1.x).astype(int)
-    best_utility = int(sum(int(utilities[i]) * int(x[i]) for i in range(n)))
-    if best_utility <= 0:
-        return [0] * n, True
-
-    # Exact sequential lexicographic tie-breaking (risk -> upfront cents -> lead days)
-    # without composite float64 scaling overflow or index-sum collisions.
-    secondary_optimal = True
-    if n > 1:
-        r_acc, c_acc, v_acc, u_acc = list(rows), list(col_ids), list(vals), list(ub)
-        r_util = len(u_acc)
-        r_acc.extend([r_util] * n)
-        c_acc.extend(range(n))
-        v_acc.extend(float(-utilities[i]) for i in range(n))
-        u_acc.append(float(-best_utility))
-
-        for vec in (risks, upfronts, leads):
-            mat_k = coo_matrix((v_acc, (r_acc, c_acc)), shape=(len(u_acc), n)).tocsc()
-            res_k = milp(
-                c=vec,
-                integrality=integrality,
-                bounds=bounds,
-                constraints=LinearConstraint(mat_k, np.full(len(u_acc), -np.inf), np.array(u_acc, dtype=float)),
-                options={"time_limit": 15, "mip_rel_gap": 0.0},
-            )
-            if not res_k.success:
-                secondary_optimal = False
-                break
-            xk = np.rint(res_k.x).astype(int)
-            uk = int(sum(int(utilities[i]) * int(xk[i]) for i in range(n)))
-            if uk < best_utility:
-                secondary_optimal = False
-                break
-            best_k = int(sum(int(vec[i]) * int(xk[i]) for i in range(n)))
-            cur_k = int(sum(int(vec[i]) * int(x[i]) for i in range(n)))
-            if best_k <= cur_k:
-                x = xk
-            r_idx = len(u_acc)
-            r_acc.extend([r_idx] * n)
-            c_acc.extend(range(n))
-            v_acc.extend(float(vec[i]) for i in range(n))
-            u_acc.append(float(min(best_k, cur_k)))
-
-    return [int(v) for v in x], secondary_optimal
-
-
-def _verify_selection(eligible: list[dict], chosen_flags: list[int], policy: dict) -> None:
-    chosen = [item for item, flag in zip(eligible, chosen_flags, strict=True) if flag == 1]
-    if any(flag not in (0, 1) for flag in chosen_flags):
-        raise ValueError("nonbinary_portfolio")
-    seen_groups = set()
-    for item in chosen:
-        if item["group"] in seen_groups:
-            raise ValueError("group_exclusivity_violation")
-        seen_groups.add(item["group"])
+def _verify_selection(chosen: list[dict], policy: dict) -> None:
+    if len({r["group"] for r in chosen}) != len(chosen):
+        raise ValueError("group_exclusivity_violation")
+    if any(r["_utility"] <= 0 for r in chosen):
+        raise ValueError("utility_violation")
     if sum(item["_upfront_cents"] for item in chosen) > policy["_budget_cents"]:
         raise ValueError("budget_violation")
-    if sum(item["staff"] for item in chosen) > policy["staff_limit"]:
-        raise ValueError("staff_violation")
     if policy["max_total_risk_hours"] is not None:
         if sum(item["risk_hours"] for item in chosen) > policy["max_total_risk_hours"]:
             raise ValueError("total_risk_violation")
@@ -256,10 +141,14 @@ def optimize_portfolio(
     max_projects: int | None = None,
     max_payback_runs: int | None = None,
     risk_penalty_yuan: float = 0.0,
+    schedule_mode: str = "parallel",
+    _deadline: float | None = None,
 ) -> dict:
     """Solve the cross-plant 0-1 portfolio selection problem and explain every decision."""
-    if not isinstance(candidates, list):
+    if not isinstance(candidates, list) or not all(isinstance(c, dict) for c in candidates):
         raise ValueError("invalid_candidates")
+    if schedule_mode not in ("parallel", "staggered"):
+        raise ValueError("invalid_schedule_mode")
     ids = [str(c.get("id", "")).strip() for c in candidates]
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate_candidate_id")
@@ -277,6 +166,7 @@ def optimize_portfolio(
 
     policy = {
         "budget_yuan": budget_cents / 100,
+        "schedule_mode": schedule_mode,
         "staff_limit": staff_cap,
         "max_lead_days": lead_cap,
         "max_risk_hours": risk_cap,
@@ -290,22 +180,20 @@ def optimize_portfolio(
 
     screened = [_screen(c, policy) for c in candidates]
     eligible = [r for r in screened if r["status"] == "eligible"]
-    flags, secondary_optimal = _solve_milp(eligible, policy)
-    _verify_selection(eligible, flags, policy)
+    starts = solve(eligible, policy, _deadline if _deadline is not None else monotonic() + 15)
+    selected_items = [item for item in eligible if item["id"] in starts]
+    _verify_selection(selected_items, policy)
+    schedule = reconcile(selected_items, starts, policy)
+    selected_groups = {r["group"] for r in selected_items}
+    for item in selected_items:
+        item.update(selected=True, status="selected")
 
-    selected_groups = set()
-    for item, flag in zip(eligible, flags, strict=True):
-        if flag == 1:
-            item["selected"] = True
-            item["status"] = "selected"
-            selected_groups.add(item["group"])
-
-    total_upfront_cents = sum(item["_upfront_cents"] for item in eligible if item["selected"])
-    total_net_cents = sum(item["_net_cents"] for item in eligible if item["selected"])
-    total_saving_cents = sum(item["_saving_cents"] or 0 for item in eligible if item["selected"])
-    total_staff = sum(item["staff"] for item in eligible if item["selected"])
-    total_risk = sum(item["risk_hours"] for item in eligible if item["selected"])
-    selected_items = [item for item in eligible if item["selected"]]
+    total_upfront_cents = sum(item["_upfront_cents"] for item in selected_items)
+    total_net_cents = sum(item["_net_cents"] for item in selected_items)
+    total_saving_cents = sum(item["_saving_cents"] or 0 for item in selected_items)
+    total_staff = max((segment["staff"] for segment in schedule), default=0)
+    staff_days = sum(duration(item) * item["staff"] for item in selected_items)
+    total_risk = sum(item["risk_hours"] for item in selected_items)
     max_selected_lead = max((item["lead_days"] for item in selected_items), default=0)
 
     rem_budget_cents = budget_cents - total_upfront_cents
@@ -318,7 +206,7 @@ def optimize_portfolio(
         if item["selected"]:
             continue
         reasons = []
-        if item["_net_cents"] - penalty_cents * item["risk_hours"] <= 0:
+        if item["_utility"] <= 0:
             item["status"] = "uneconomic"
             item["reasons"] = ["risk_adjusted_nonpositive"]
             continue
@@ -331,7 +219,7 @@ def optimize_portfolio(
             if item["_upfront_cents"] > rem_budget_cents:
                 reasons.append("budget")
                 binding.add("budget")
-            if item["staff"] > rem_staff:
+            if item["staff"] > (rem_staff if schedule_mode == "parallel" else staff_cap):
                 reasons.append("staff")
                 binding.add("staff")
             if rem_risk is not None and item["risk_hours"] > rem_risk:
@@ -340,12 +228,21 @@ def optimize_portfolio(
             if rem_projects is not None and rem_projects <= 0:
                 reasons.append("max_projects")
                 binding.add("max_projects")
+            if schedule_mode == "staggered" and "staff" not in reasons:
+                # If every other cap allows this strictly positive addition,
+                # an optimal set can only exclude it for lack of a feasible slot.
+                if not reasons or staff_days + duration(item) * item["staff"] > staff_cap * lead_cap:
+                    reasons.append("schedule")
+                    binding.add("schedule")
             if not reasons:
                 reasons.append("tradeoff")
         item["reasons"] = reasons
 
     def clean(row: dict) -> dict:
-        return {k: v for k, v in row.items() if not k.startswith("_")}
+        clean_row = {k: v for k, v in row.items() if not k.startswith("_")}
+        if row.get("_utility") is not None:
+            clean_row["risk_adjusted_utility_yuan"] = row["_utility"] / 100
+        return clean_row
 
     ordered = [clean(r) for r in screened]
     ordered.sort(key=lambda r: (
@@ -360,16 +257,23 @@ def optimize_portfolio(
 
     return {
         "policy": public_policy,
+        "schedule": schedule,
         "summary": {
             "candidate_count": len(ordered),
-            "eligible_count": len(eligible),
+            "eligible_count": sum(r["_utility"] > 0 for r in eligible),
             "selected_count": len(selected_clean),
             "total_upfront_yuan": total_upfront_cents / 100,
             "remaining_budget_yuan": rem_budget_cents / 100,
             "budget_utilization_pct": round(100.0 * total_upfront_cents / budget_cents, 2) if budget_cents > 0 else 0.0,
             "total_net_yuan": total_net_cents / 100,
             "total_single_run_saving_yuan": total_saving_cents / 100,
+            "risk_adjusted_utility_yuan": (total_net_cents - penalty_cents * total_risk) / 100,
+            "risk_deduction_yuan": penalty_cents * total_risk / 100,
             "total_staff": total_staff,
+            "peak_staff": total_staff,
+            "staff_assignments": sum(r["staff"] for r in selected_items),
+            "staff_days": staff_days,
+            "completion_days": max((r["end_day"] for r in selected_items), default=0),
             "remaining_staff": rem_staff,
             "staff_utilization_pct": round(100.0 * total_staff / staff_cap, 2) if staff_cap > 0 else 0.0,
             "max_lead_days": max_selected_lead,
@@ -378,7 +282,7 @@ def optimize_portfolio(
             "remaining_risk_hours": rem_risk,
             "binding_constraints": sorted(binding),
             "primary_optimal": True,
-            "secondary_optimal": secondary_optimal,
+            "secondary_optimal": True,
             "reconciled": True,
         },
         "selected": selected_clean,
@@ -397,17 +301,31 @@ def portfolio_frontier(
     max_projects: int | None = None,
     max_payback_runs: int | None = None,
     risk_penalty_yuan: float = 0.0,
+    schedule_mode: str = "parallel",
     budget_points: list[float] | None = None,
 ) -> list[dict]:
     """Compute exact MILP budget-sensitivity frontier across sorted budget caps."""
-    current_cents = _cents_nonneg(budget_yuan, "budget_yuan")
-    penalty_cents = _cents_nonneg(risk_penalty_yuan, "risk_penalty_yuan")
+    return _frontier(candidates, dict(
+        budget_yuan=budget_yuan, staff_limit=staff_limit, max_lead_days=max_lead_days,
+        max_risk_hours=max_risk_hours, max_total_risk_hours=max_total_risk_hours,
+        max_projects=max_projects, max_payback_runs=max_payback_runs,
+        risk_penalty_yuan=risk_penalty_yuan, schedule_mode=schedule_mode,
+    ), budget_points, monotonic() + 15)
+
+
+def optimize_with_frontier(candidates: list[dict], **policy) -> dict:
+    """Share a solve deadline and the exact current point across all UI scenarios."""
+    deadline = monotonic() + 15
+    current = optimize_portfolio(candidates, **policy, _deadline=deadline)
+    points = _frontier(candidates, policy, None, deadline, current=current, max_budget=10**9)
+    return {**current, "frontier": points}
+
+
+def _frontier(candidates, policy, budget_points, deadline, *, current=None, max_budget=10**12):
+    current_cents = _cents_nonneg(policy["budget_yuan"], "budget_yuan")
     if budget_points is None:
-        if current_cents == 0:
-            cap_cents = [0]
-        else:
-            raw = [round(current_cents * frac) for frac in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5)]
-            cap_cents = sorted(set(raw))
+        cap_cents = sorted({min(round(current_cents * i / 4), max_budget * 100)
+                            for i in (0, 1, 2, 3, 4, 5, 6)})
     else:
         if not isinstance(budget_points, list) or not 1 <= len(budget_points) <= 20:
             raise ValueError("invalid_budget_points")
@@ -416,20 +334,14 @@ def portfolio_frontier(
     points = []
     prev_utility = None
     for cents in cap_cents:
-        solved = optimize_portfolio(
-            candidates,
-            budget_yuan=cents / 100,
-            staff_limit=staff_limit,
-            max_lead_days=max_lead_days,
-            max_risk_hours=max_risk_hours,
-            max_total_risk_hours=max_total_risk_hours,
-            max_projects=max_projects,
-            max_payback_runs=max_payback_runs,
-            risk_penalty_yuan=risk_penalty_yuan,
-        )
+        if current is not None and cents == current_cents:
+            solved = current
+        else:
+            solved = optimize_portfolio(candidates, **{**policy, "budget_yuan": cents / 100},
+                                        _deadline=deadline)
         s = solved["summary"]
-        net_cents = _cents_signed(s["total_net_yuan"], "total_net_yuan")
-        utility = net_cents - penalty_cents * s["total_risk_hours"]
+        utility = sum(_cents_signed(r["risk_adjusted_utility_yuan"], "utility")
+                      for r in solved["selected"])
         if prev_utility is not None and utility < prev_utility:
             raise ValueError("nonmonotonic_frontier")
         prev_utility = utility
@@ -441,7 +353,11 @@ def portfolio_frontier(
             "selected_ids": [r["id"] for r in solved["selected"]],
             "total_upfront_yuan": upfront,
             "total_net_yuan": s["total_net_yuan"],
+            "risk_adjusted_utility_yuan": s["risk_adjusted_utility_yuan"],
             "total_staff": s["total_staff"],
+            "peak_staff": s["peak_staff"],
+            "completion_days": s["completion_days"],
+            "total_lead_days": s["total_lead_days"],
             "total_risk_hours": s["total_risk_hours"],
             "roi_pct": round(100.0 * s["total_net_yuan"] / upfront, 2) if upfront > 0 else None,
             "binding_constraints": s["binding_constraints"],

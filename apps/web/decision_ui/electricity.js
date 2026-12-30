@@ -150,7 +150,9 @@ async function openTasks(plan) {
   try {
     taskDesk ??= await import('/decisions/opsd_tasks.js');
     if (ticket !== generation || meter !== data) return;
-    taskDesk.open(meter.site, meter.meter, plan);
+    taskDesk.open(meter.site, meter.meter, plan, {
+      date_utc:days[chosen]?.date_utc, mode:auto ? 'auto' : 'baseline'
+    });
   } catch {
     $('loadState').hidden = false;
     $('loadState').textContent = t('台账未能加载，请刷新重试。','Could not load tasks. Refresh to retry.');

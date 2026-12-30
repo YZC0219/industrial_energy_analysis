@@ -190,6 +190,7 @@ class PortfolioOptimizeQuery(Input):
     sites: list[Site] | None = Field(None, min_length=1, max_length=3)
     runs: int = Field(12, ge=1, le=10000, strict=True)
     budget_yuan: Amount = 15.0
+    schedule_mode: Literal["parallel", "staggered"] = "parallel"
     staff_limit: int = Field(2, ge=0, le=10000, strict=True)
     max_lead_days: int = Field(14, ge=0, le=3650, strict=True)
     max_payback_runs: int | None = Field(6, ge=0, le=10000, strict=True)
@@ -231,6 +232,7 @@ def portfolio_optimize_defaults(principal: Reader):
 class PortfolioCsvImportQuery(Input):
     csv: str = Field(min_length=1, max_length=131072)
     budget_yuan: Amount = 100000.0
+    schedule_mode: Literal["parallel", "staggered"] = "parallel"
     staff_limit: int = Field(8, ge=0, le=10000, strict=True)
     max_lead_days: int = Field(45, ge=0, le=3650, strict=True)
     max_risk_hours: int = Field(24, ge=0, le=10000, strict=True)

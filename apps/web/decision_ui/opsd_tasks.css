@@ -147,9 +147,8 @@
 #opDesk :is(p.period-error,p.period-warning) {font-size:13px;color:var(--sub);line-height:1.65;margin:7px 0}
 #opDesk p.period-warning {color:var(--warn);padding:10px 14px;background:var(--peach);border-radius:7px}
 #opDesk .op-nav-row,#opDesk .op-opt-switch {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-#opDesk .op-opt-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 #opDesk .op-check {display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:8px 0}
-#opDesk .op-check input {width:auto;margin-top:3px;flex:none}
+#opDesk .op-check input {width:16px;height:16px;min-height:16px;margin-top:3px;flex:none;accent-color:var(--primary)}
 #opDesk .op-frontier-wrap {border:1px solid var(--rule);border-radius:9px;padding:10px;background:var(--surface);margin-bottom:12px}
 #opDesk .op-frontier-pills {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #opDesk .op-frontier-pills button {font-size:12px;padding:5px 9px}
@@ -171,3 +170,120 @@
 #opDesk .op-exec-list {list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 #opDesk .op-exec-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:12px;padding-top:6px;border-top:1px dashed var(--rule)}
 #opDesk .op-exec-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+
+
+/* Investment workbench. Keep the controls and the result in view together. */
+#opDesk:has(#opOptLayout) {width:min(1230px,96vw);font-variant-numeric:tabular-nums}
+#opDesk .op-opt-switch {align-items:center;margin:0 0 18px}
+#opDesk .op-opt-switch span {flex:1 1 290px;padding-inline:6px;color:var(--sub);font-size:13px;line-height:1.6}
+#opOptLayout {display:grid;grid-template-columns:minmax(318px,30%) minmax(0,1fr);gap:clamp(18px,2vw,32px);align-items:start}
+#opDesk #opOptSettings {border:1px solid var(--rule);background:var(--paper);padding:14px 16px;border-radius:11px;margin:0;min-width:0}
+#opOptSettings summary {font-size:15px}
+#opOptSettings summary span {display:block;font-size:13px;font-weight:500;color:var(--sub);margin-top:6px}
+#opOptSettings[open] summary span {display:none}
+#opDesk #opOptForm {gap:12px;margin-top:14px}
+#opDesk #opOptForm label {font-size:13px}
+#opDesk #opOptForm :is(input:not([type=checkbox]),select) {margin-top:4px;background-color:var(--surface);width:100%;min-width:0}
+#opDesk #opOptForm :is(.op-pair,.op-forecast-settings) {display:grid;gap:10px 12px;align-items:end}
+#opDesk .op-forecast-settings {grid-template-columns:minmax(155px,1.3fr) minmax(0,1fr)}
+#opOptForm .op-submit button {flex:auto;font-size:14px;padding-inline:10px;white-space:normal}
+#opDesk #opOptModeHint {font-size:12px;line-height:1.55;margin:-6px 0 0}
+#opDesk #opOptForm .op-check {margin:0;line-height:1.55}
+#opOptResult {min-width:0;container-type:inline-size}
+#opOptResult .op-warning {padding:10px 12px;background:var(--peach);border-left:3px solid var(--warn);line-height:1.55}
+#opOptResult .op-opt-kpis {display:grid;grid-template-columns:1.16fr 1.08fr 1fr .86fr;font-size:13px;
+  color:var(--sub);gap:12px;line-height:1.55;align-items:start}
+.op-opt-kpis>div {min-width:0}
+.op-opt-kpis strong {display:block;font-size:clamp(18px,3.12cqw,25px);line-height:1.35;
+  margin:4px 0;color:var(--ink);letter-spacing:-.02em}
+#opDesk #opOptNet {color:var(--primary)}
+#opOptUtility {display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px;
+  border-top:1px solid var(--rule);padding-top:12px;margin-top:12px}
+#opOptUtility strong {color:var(--primary);font-size:18px}
+#opOptUtility span {margin-left:auto;color:var(--sub);font-size:13px}
+#opDesk #opOptResult .op-export-btns {margin:0}
+#opDesk .op-export-btns button {padding:6px 10px;font-size:13px;min-height:36px}
+#opDesk #opOptResult .table-wrap {margin-top:9px}
+#opDesk #opOptResult :is(td,th) {padding:10px 8px;font-size:13px}
+#opDesk #opOptSelected :is(th,td):nth-child(2) {text-align:left;white-space:normal;min-width:9em;max-width:24em}
+#opDesk :is(#opOptSelected,#opOptProjectList) a:hover {text-decoration:underline}
+#opDesk :is(#opOptEditor,#opOptAll,#opOptProposeBox) summary {font-size:14px}
+#opDesk #opOptProposeBox {border-top:1px solid var(--rule);padding-top:16px}
+#opDesk #opOptProposeBox summary {font-size:16px}
+#opDesk .op-locked summary {font-size:13px}
+#opDesk .op-csv-bar>* {min-width:0}
+#opDesk .op-csv-upload {max-width:100%}
+#opDesk :is(.op-opt-switch,.op-export-btns,.op-frontier-pills) button {max-width:100%;white-space:normal}
+#opDesk .op-frontier-wrap {padding:14px 16px;margin-bottom:0}
+#opOptFrontierSvg {display:block;max-height:225px;overflow:visible}
+#opOptFrontierSvg text {font-size:13px;fill:var(--sub)}
+#opDesk .op-frontier-pills button {min-height:38px;line-height:1.5}
+#opDesk .op-frontier-wrap .op-hint {margin:9px 0 0;font-size:12px}
+#opDesk #opOptResult .op-frontier-pills {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+#opDesk :is(.op-frontier-pills,.op-opt-switch) button[aria-pressed=true] {font-weight:700}
+#opDesk :is(#opOptForm,#opOptResult) :disabled {cursor:not-allowed;opacity:.56}
+#opDesk .op-schedule {margin:17px 0 19px;padding:14px 0 12px;border-block:1px solid var(--rule);container-type:inline-size}
+.op-schedule ul {list-style:none;margin:0;padding:0;max-height:310px;overflow:auto}
+.op-schedule :is(li,.op-capacity) {display:grid;align-items:center;gap:12px;
+  grid-template-columns:minmax(130px,1fr) minmax(80px,1.5fr) minmax(132px,.95fr);padding:8px 0;font-size:13px;line-height:1.5}
+.op-schedule li small {display:block;color:var(--sub);font-size:12px}
+.op-schedule :is(li,.op-capacity)>span:last-child {text-align:right}
+.op-schedule .op-capacity {margin-top:9px;color:var(--sub)}
+.op-schedule .op-track {width:100%;min-width:0;height:11px;overflow:hidden;background:var(--tint);border-radius:3px}
+.op-schedule .op-track rect {fill:var(--primary);rx:3px}
+.op-schedule .op-capacity .op-track {height:26px;border-top:1px dashed var(--sub);border-radius:0;background:var(--paper)}
+.op-schedule .op-capacity rect {fill:var(--compare);stroke:var(--surface);stroke-width:1px;rx:0}
+#opDesk .op-load-detail {margin:5px 0;padding:3px 0;border-top:0;font-size:13px}
+#opDesk .op-load-detail :is(th,td):last-child {white-space:normal;text-align:left}
+#opDesk .op-schedule>p {font-size:12px;color:var(--sub);line-height:1.6;margin:7px 0 0}
+@container (max-width:680px) {
+  #opOptResult .op-opt-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #opDesk .op-export-btns button {min-height:42px}
+}
+@container (max-width:540px) {
+  .op-schedule :is(li,.op-capacity) {grid-template-columns:1fr auto;gap:6px}
+  .op-schedule .op-track {grid-column:1/-1;grid-row:2}
+  .op-schedule :is(li,.op-capacity)>span:last-child {max-width:43cqw}
+  #opOptFrontierSvg text {font-size:18px}
+}
+@media(max-width:979px) {
+  #opOptLayout {grid-template-columns:minmax(0,1fr)}
+  #opDesk #opOptSettings {padding:12px}
+  #opDesk #opOptSettings:not([open]) summary span {display:inline;margin-left:10px}
+  #opDesk #opOptForm .op-submit {justify-content:stretch}
+  #opDesk .op-opt-switch {margin-bottom:12px}
+  #opDesk .op-opt-switch span {padding:0}
+}
+@media(max-width:610px) {
+  #opDesk:has(#opOptLayout) {--g:14px;max-height:96dvh}
+  #opDesk:has(#opOptLayout) #opBody {padding-top:14px;scrollbar-gutter:auto}
+  #opDesk .op-opt-switch button {flex:1;padding:6px;font-size:13px}
+  #opDesk .op-opt-switch span {font-size:12px}
+  #opDesk :is(.op-frontier-pills,.op-export-btns,.op-opt-switch,.op-submit) button {min-height:44px}
+  #opDesk .op-frontier-wrap {padding:12px}
+  #opDesk #opOptSettings:not([open]) summary span {display:block;margin-left:0}
+  #opDesk :is(#opOptAll,.op-load-detail,.op-locked) summary {padding-block:8px}
+  #opDesk #opOptForm .op-pair {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:380px) {
+  #opDesk #opOptForm :is(.op-pair,.op-forecast-settings) {grid-template-columns:minmax(0,1fr)}
+  #opDesk .op-opt-switch button {flex-basis:100%}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .op-schedule .op-track rect {animation:op-reveal .18s ease-out}
+  @keyframes op-reveal {from {opacity:.55} to {opacity:1}}
+}
+
+@container (max-width:700px) {
+  #opDesk #opOptResult .op-chosen {max-height:none;overflow:visible}
+  #opDesk #opOptSelected,#opDesk #opOptSelected tbody {display:block;white-space:normal}
+  #opDesk #opOptSelected thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #opDesk #opOptSelected tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;
+    gap:9px 16px;border-top:1px solid var(--rule);padding:12px 0}
+  #opDesk #opOptResult #opOptSelected td {border:0;text-align:left;padding:0;min-width:0;font-size:14px}
+  #opDesk #opOptSelected td::before {content:attr(data-label);display:block;color:var(--sub);font-size:12px}
+  #opDesk #opOptSelected td:nth-child(2) {font-weight:620}
+  #opDesk #opOptSelected td:nth-child(9) {grid-column:1/-1}
+  #opDesk #opOptSelected td:nth-child(9)::before {display:none}
+  #opDesk #opOptSelected a {display:inline-block;padding-block:8px}
+}

@@ -2,6 +2,7 @@
 import {t} from './locale.js';
 import {esc} from './evidence.js';
 import {money, table} from './window_view.js';
+import {daySpan, planTitle as fmtTitle, modeName, scheduleView, frontierView} from './portfolio_plan_view.js';
 
 const statusLabels = {
   selected: () => t('入选', 'Selected'),
@@ -14,7 +15,8 @@ const statusLabels = {
 };
 
 const reasonLabels = {
-  group_exclusivity: () => t('同厂互斥', 'Same-site exclusive'),
+  group_exclusivity: () => t('同组已有入选项目', 'Group already selected'),
+  schedule: () => t('排期内无连续人手', 'No feasible crew window'),
   budget: () => t('预算不足', 'Budget'),
   staff: () => t('人员不足', 'Staff'),
   total_risk: () => t('总风险超限', 'Total risk'),
@@ -31,57 +33,15 @@ const reasonLabels = {
 
 const fmtReason = list => (list || []).map(r => (reasonLabels[r] ? reasonLabels[r]() : r)).join(' · ') || '—';
 const fmtStatus = code => statusLabels[code] ? statusLabels[code]() : code;
-const fmtSite = id => id.startsWith('industrial') ? t('工厂 ', 'Site ') + id.slice(-1) : id;
-const fmtTitle = row => t(row.title || row.id, row.title_en || row.title || row.id);
+const fmtSite = id => /^industrial[123]$/.test(id) ? t('工厂 ', 'Site ') + id.slice(-1) : id;
 const fmtBinding = list => (list && list.length)
   ? list.map(r => reasonLabels[r] ? reasonLabels[r]() : r).join(' / ')
   : t('无资源瓶颈', 'No resource bottleneck');
 
-function shortMoney(v) {
-  if (v >= 10000) return (v / 10000).toFixed(v % 10000 === 0 ? 0 : 1) + t('万', '0k');
-  return String(Number(v.toFixed(2)));
-}
-
-function frontierSvg(points) {
-  if (!points || points.length < 2) return '';
-  const w = 560, h = 186, left = 64, right = 540, top = 18, floor = 148;
-  const maxX = Math.max(...points.map(p => p.budget_yuan), 1);
-  const maxY = Math.max(...points.map(p => p.total_net_yuan), 1);
-  const x = v => +(left + (right - left) * (v / maxX)).toFixed(2);
-  const y = v => +(floor - (floor - top) * (v / maxY)).toFixed(2);
-  const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
-    const yy = y(maxY * f);
-    return `<line x1="${left}" x2="${right}" y1="${yy}" y2="${yy}" stroke="var(--rule)"/>
-      <text x="${left - 8}" y="${yy + 4}" text-anchor="end" fill="var(--sub)" font-size="11">${esc(shortMoney(maxY * f))}</text>`;
-  }).join('');
-  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.budget_yuan)},${y(p.total_net_yuan)}`).join(' ');
-  const area = `${path} L${x(points[points.length - 1].budget_yuan)},${floor} L${x(points[0].budget_yuan)},${floor} Z`;
-  const dots = points.map(p => {
-    const cx = x(p.budget_yuan), cy = y(p.total_net_yuan);
-    const guide = p.is_current
-      ? `<line x1="${cx}" x2="${cx}" y1="${top}" y2="${floor}" stroke="var(--primary)" stroke-dasharray="4 3"/>`
-      : '';
-    const r = p.is_current ? 5.5 : 3.5;
-    const fill = p.is_current ? 'var(--primary)' : 'var(--surface)';
-    return `${guide}<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="var(--primary)" stroke-width="2"/>`;
-  }).join('');
-  const xLabels = points.filter((_, i) => i === 0 || i === points.length - 1 || i % 2 === 0).map(p =>
-    `<text x="${x(p.budget_yuan)}" y="${h - 14}" text-anchor="middle" fill="var(--sub)" font-size="11">${esc(shortMoney(p.budget_yuan))}</text>`
-  ).join('');
-  const label = t('预算-净收益有效前沿（横轴：预算元，纵轴：预计净收益元）',
-    'Budget vs. projected net savings frontier (X: budget CNY, Y: projected net CNY)');
-  return `<div class="op-frontier-wrap">
-    <svg id="opOptFrontierSvg" role="img" aria-label="${esc(label)}" viewBox="0 0 ${w} ${h}" width="100%">
-      ${grid}
-      <path d="${area}" fill="var(--primary)" fill-opacity="0.10"/>
-      <path d="${path}" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linejoin="round"/>
-      ${dots}${xLabels}
-    </svg>
-    <div class="op-frontier-pills" role="group" aria-label="${t('点击切换预算档位', 'Jump to budget tier')}">
-      ${points.filter(p => p.budget_yuan > 0).map(p => `<button type="button" data-frontier-budget="${esc(String(p.budget_yuan))}" class="${p.is_current ? 'primary' : 'secondary'}">
-        ${esc(shortMoney(p.budget_yuan))} → ${esc(money(p.total_net_yuan))} (${p.selected_count})</button>`).join('')}
-    </div>
-  </div>`;
+function replayLink(site, date, mode, key) {
+  const params = new URLSearchParams({source:'opsd', site, date, mode, view:'shift', lang:t('zh','en')});
+  if (key) params.set('scenario', key);
+  return esc('/decisions?' + params);
 }
 
 function customEditor(projects) {
@@ -97,7 +57,7 @@ function customEditor(projects) {
       <a id="opOptSampleCsv" class="op-jump" href="/api/v2/decisions/opsd/portfolio/template.csv?sample=true" download>${t('下载 10 万示例 CSV ↓', 'Sample 100k CSV ↓')}</a>
       <label class="op-csv-upload">${t('批量导入项目 CSV', 'Import projects CSV')}<input type="file" id="opOptCsvFile" accept=".csv"></label>
     </div>
-    <div class="table-wrap"><table id="opOptProjectList">
+    <div class="table-wrap" tabindex="0"><table id="opOptProjectList">
       <thead><tr><th>${t('工厂', 'Site')}</th><th>${t('互斥组', 'Group')}</th><th>${t('项目名称', 'Project')}</th>
         <th>${t('投入', 'Upfront')}</th><th>${t('预计净收益', 'Net')}</th><th>${t('人员', 'Staff')}</th>
         <th>${t('周期', 'Lead')}</th><th>${t('风险', 'Risk')}</th><th>${t('操作', 'Action')}</th></tr></thead>
@@ -128,24 +88,18 @@ function customEditor(projects) {
 
 function selectedTable(result) {
   const isOpsd = result.source === 'opsd';
+  const columns = [t('工厂', 'Site'), t('方案', 'Plan'), t('一次投入', 'Upfront'), t('预计净收益', 'Net'),
+    t('人员', 'Staff'), t('实施日', 'Workdays'), t('风险', 'Risk'), t('回本次数', 'Payback')];
+  if (isOpsd) columns.push(t('执行联动', 'Action'));
   const rows = result.selected.map(r => {
-    const action = isOpsd
-      ? `<td><a class="op-jump" href="/decisions?source=opsd&site=${encodeURIComponent(r.site)}&date=${encodeURIComponent(result.date_utc)}&mode=${encodeURIComponent(result.mode)}&view=shift&priority=1">${t('查看逐时与分派 ↗', 'Inspect & assign ↗')}</a></td>`
-      : '';
-    return `<tr>
-      <td>${esc(fmtSite(r.site))}</td><td>${esc(fmtTitle(r))}</td>
-      <td>${esc(money(r.upfront_yuan))}</td><td>${esc(money(r.net_yuan))}</td>
-      <td>${r.staff}</td><td>${r.lead_days}d</td><td>${r.risk_hours}h</td>
-      <td>${r.payback_runs == null ? '—' : r.payback_runs}</td>${action}
-    </tr>`;
+    const name = isOpsd ? fmtTitle(r).replace(/^(?:工厂|Site) \d · /, '') : fmtTitle(r);
+    const values = [esc(fmtSite(r.site)), esc(name), money(r.upfront_yuan), money(r.net_yuan),
+      r.staff, daySpan(r), `${r.risk_hours} h`, r.payback_runs ?? '—'];
+    if (isOpsd) values.push(`<a class="op-jump" href="${replayLink(r.site, result.date_utc, result.mode, r.option_key)}&amp;priority=1">${t('查看逐时 ↗', 'Hourly plan ↗')}</a>`);
+    return `<tr>${values.map((v,i)=>`<td data-label="${columns[i]}">${v}</td>`).join('')}</tr>`;
   }).join('');
-  return `<div class="table-wrap"><table id="opOptSelected">
-    <thead><tr>
-      <th>${t('工厂', 'Site')}</th><th>${t('方案', 'Plan')}</th><th>${t('一次投入', 'Upfront')}</th>
-      <th>${t('预计净收益', 'Net')}</th><th>${t('人员', 'Staff')}</th><th>${t('周期', 'Lead')}</th>
-      <th>${t('风险', 'Risk')}</th><th>${t('回本次数', 'Payback')}</th>
-      ${isOpsd ? `<th>${t('执行联动', 'Action')}</th>` : ''}
-    </tr></thead>
+  return `<div class="table-wrap op-chosen" tabindex="0"><table id="opOptSelected">
+    <thead><tr>${columns.map(v=>`<th scope="col">${v}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
 }
@@ -184,15 +138,14 @@ function executionSection(exec) {
   const mode = exec.mode || 'auto';
   const rows = (exec.items || []).map(it => {
     const stageText = stageLabels[it.tracking_stage] ? stageLabels[it.tracking_stage]() : it.tracking_stage;
-    const href = exec.date_utc
-      ? `?source=opsd&site=${encodeURIComponent(it.site)}&date=${encodeURIComponent(exec.date_utc)}&mode=${encodeURIComponent(mode)}&view=shift`
-      : '';
+    const href = exec.date_utc ? replayLink(it.site, exec.date_utc, mode, it.option_key) : '';
     return `<li class="op-exec-row" data-exec-site="${esc(it.site)}" data-exec-stage="${esc(it.tracking_stage)}">
       <span><strong>${esc(fmtSite(it.site))}</strong> · ${esc(t(it.title, it.title_en || it.title))}</span>
       <span class="op-exec-meta">
         <span class="op-state" data-state="${esc(it.tracking_stage)}">${esc(stageText)}</span>
         ${it.owner ? `<span>${esc(it.owner)}</span>` : ''}
-        ${it.window_days ? `<span>${it.window_days}d</span>` : ''}
+        ${it.start_day != null ? `<span>${t('计划', 'Plan')} ${daySpan(it)}</span>` : ''}
+        ${it.window_days ? `<span>${t('核验', 'Review')} ${it.window_days}d</span>` : ''}
         ${href ? `<a class="op-jump" href="${href}">${t('查看站点任务 ↗', 'Site tasks ↗')}</a>` : ''}
       </span>
     </li>`;
@@ -214,13 +167,13 @@ function executionSection(exec) {
 
 function approvalSection(result, proposalsState, executionMap = {}) {
   const items = proposalsState?.items || [];
-  const canWrite = proposalsState?.can_write !== false;
+  const canWrite = proposalsState?.can_write === true;
   const subject = proposalsState?.subject || '';
   const defaultTitle = result.source === 'custom'
     ? t('多厂节能组合立项', 'Multi-plant portfolio proposal')
     : t(`${result.date_utc} 三厂组合立项`, `${result.date_utc} 3-site portfolio`);
 
-  const submitForm = canWrite && result.summary.selected_count > 0 ? `<details id="opOptProposeBox">
+  const submitForm = canWrite && result.summary.selected_count > 0 && result.summary.secondary_optimal ? `<details id="opOptProposeBox">
     <summary>${t('提交当前最优组合立项审批', 'Submit optimal portfolio for approval')}</summary>
     <form id="opOptProposeForm" class="op-add-form">
       <div class="op-pair">
@@ -277,7 +230,11 @@ function approvalSection(result, proposalsState, executionMap = {}) {
       </div>
       <p class="op-hint">${esc(item.actor)} · ${t(`入选 ${item.selected_count} 项`, `${item.selected_count} selected`)} ·
         ${t('投入 ', 'Upfront ')}${esc(money(item.total_upfront_yuan))} · ${t('预计净收益 ', 'Net ')}${esc(money(item.total_net_yuan))} ·
-        ${t('人员 ', 'Staff ')}${item.total_staff} · <span class="op-token">${esc(item.portfolio_token.slice(0, 10))}</span></p>
+        ${modeName(item.schedule_mode)} · ${t('峰值 ', 'Peak ')}${item.peak_staff ?? item.total_staff} · <span class="op-token">${esc(item.portfolio_token.slice(0, 10))}</span></p>
+      ${item.staff_days != null ? `<details class="op-locked" data-locked-plan="${esc(item.id)}">
+        <summary>${t('查看立项时的人员排期', 'View submitted crew schedule')}</summary>
+        <div aria-live="polite"></div>
+      </details>` : ''}
       ${actions}
       ${dispatchBox}
       ${execHtml}
@@ -304,93 +261,103 @@ export function portfolioOptView(result, defaults, customProjects = [], proposal
     fmtStatus(r.status),
     r.upfront_yuan == null ? '—' : money(r.upfront_yuan),
     r.net_yuan == null ? '—' : money(r.net_yuan),
+    money(r.risk_adjusted_utility_yuan),
     r.staff == null ? '—' : `${r.staff}`,
     r.lead_days == null ? '—' : `${r.lead_days}d`,
     r.risk_hours == null ? '—' : `${r.risk_hours}h`,
     fmtReason(r.reasons),
   ]);
 
+  const limits = [
+    ['budget_yuan', t('总预算（元）', 'Budget (CNY)'), 1000000000, '0.01'],
+    ['staff_limit', t('每日可用人数', 'Staff per day'), 10000],
+    ['max_lead_days', t('排期窗口（天）', 'Window (days)'), 3650],
+    ['max_projects', t('入选项目总数上限', 'Max projects in total'), 100, '1', 1, true],
+    ['max_risk_hours', t('单项风险上限（时）', 'Risk per plan (h)'), isCustom ? 10000 : 96],
+    ['max_total_risk_hours', t('总风险上限（时）', 'Total risk (h)'), 100000, '1', 0, true],
+    ['risk_penalty_yuan', t('风险折减（元/时）', 'Risk cost (CNY/h)'), 1000000000, '0.01'],
+    ['max_payback_runs', t('最多回本次数', 'Max payback runs'), 10000, '1', 0, true],
+  ].map(([key,label,max,step='1',min=0,optional=false]) => `<label>${label}
+      <input type="number" name="${key}" min="${min}" max="${max}" step="${step}" value="${p[key] ?? ''}"
+        ${optional ? `placeholder="${t('不限','No cap')}"` : 'required'}></label>`).join('');
   const modeControls = isCustom ? '' : `
-    <div class="op-pair">
+    <div class="op-forecast-settings">
       <label>${t('预测日期 · UTC', 'Forecast date · UTC')}<input type="date" name="date_utc" value="${esc(result.date_utc)}" required></label>
-      <label>${t('预测模式', 'Forecast mode')}<select name="mode">
-        <option value="auto"${result.mode === 'auto' ? ' selected' : ''}>${t('自动选模', 'Auto model')}</option>
-        <option value="baseline"${result.mode === 'baseline' ? ' selected' : ''}>${t('四周中位数', '4-week median')}</option>
-      </select></label>
+      <label>${t('试算次数', 'Runs')}<input type="number" name="runs" min="1" max="10000" step="1" value="${result.runs}" required></label>
     </div>
-    <div class="op-pair">
-      <label>${t('试算次数', 'Comparable runs')}<input type="number" name="runs" min="1" max="10000" step="1" value="${esc(String(result.runs ?? 12))}" required></label>
-      <label>${t('最长回本次数', 'Max payback runs')}<input type="number" name="max_payback_runs" min="0" max="10000" step="1" value="${esc(String(p.max_payback_runs ?? 6))}" required></label>
-    </div>`;
+    <label>${t('预测模式', 'Forecast mode')}<select name="mode">
+      <option value="auto"${result.mode === 'auto' ? ' selected' : ''}>${t('自动选模', 'Auto model')}</option>
+      <option value="baseline"${result.mode === 'baseline' ? ' selected' : ''}>${t('四周中位数', '4-week median')}</option>
+    </select></label>
+    <label class="op-check"><input type="checkbox" name="confirm_idle"${result.confirm_idle ? ' checked' : ''}>
+      ${t('已核实可停机且无需补产，纳入停机方案', 'Include shutdowns after confirming no make-up production is needed')}</label>`;
+  const siteErrs = Object.entries(result.site_errors || {});
+  const staggered = p.schedule_mode === 'staggered';
+  const price = p.risk_penalty_yuan;
 
-  const idleCheck = isCustom ? '' : `
-    <label class="op-check"><input type="checkbox" name="confirm_idle"${result.candidates.some(c => c.requires_idle_confirm && c.confirm_idle) ? ' checked' : ''}>
-      ${t('确认允许停机方案参与组合（需现场核实可停机、无需补产）', 'Allow idle-shutdown options (requires field confirmation)')}</label>`;
-
-  const siteErrs = result.site_errors && Object.keys(result.site_errors).length
-    ? `<p class="period-warning">${t('部分站点该日缺少完整预测已跳过：', 'Skipped sites with incomplete forecast on this date: ')}${esc(Object.entries(result.site_errors).map(([k, v]) => `${fmtSite(k)} (${v})`).join(', '))}</p>`
-    : '';
-
+  const basis = isCustom ? t('按录入的投入、用人和工期计算。', 'Uses entered costs, staff and durations.')
+    : t(`${result.date_utc} · 冻结预测 · ${result.runs} 次试算。投入、人手与工期采用示例值。`,
+      `${result.date_utc} · Frozen forecasts · ${result.runs} runs. Costs, staffing and durations are examples.`);
   return `<div class="op-opt-switch" role="group" aria-label="${t('组合优化数据源', 'Portfolio source')}">
-    <button type="button" id="opOptModeOpsd" class="${isCustom ? 'secondary' : 'primary'}" aria-pressed="${!isCustom}">${t('德国三厂实测数据', 'German 3-site data')}</button>
-    <button type="button" id="opOptModeCustom" class="${isCustom ? 'primary' : 'secondary'}" aria-pressed="${isCustom}">${t('10 万元多厂预算演练', 'CNY 100k multi-plant demo')}</button>
+    <button type="button" id="opOptModeOpsd" class="${isCustom ? 'secondary' : 'primary'}" aria-pressed="${!isCustom}">${t('德国三厂 · OPSD', 'German sites · OPSD')}</button>
+    <button type="button" id="opOptModeCustom" class="${isCustom ? 'primary' : 'secondary'}" aria-pressed="${isCustom}">${t('自定义多厂项目', 'Custom projects')}</button>
+    <span>${esc(basis)}</span>
   </div>
-  <p class="op-hint">${esc(note)}</p>
-  <form id="opOptForm">
-    <input type="hidden" name="source" value="${esc(result.source)}">
-    ${modeControls}
-    <div class="op-pair">
-      <label>${t('总投资预算（元）', 'Total budget (CNY)')}<input type="number" name="budget_yuan" min="0" max="1000000000" step="0.01" value="${esc(String(p.budget_yuan))}" required></label>
-      <label>${t('可用实施人员（人）', 'Staff limit')}<input type="number" name="staff_limit" min="0" max="10000" step="1" value="${esc(String(p.staff_limit))}" required></label>
-    </div>
-    <div class="op-pair">
-      <label>${t('最长实施周期（天）', 'Max lead time (days)')}<input type="number" name="max_lead_days" min="0" max="3650" step="1" value="${esc(String(p.max_lead_days))}" required></label>
-      <label>${t('单方案最大复核风险（小时）', 'Max risk per plan (h)')}<input type="number" name="max_risk_hours" min="0" max="${isCustom ? 10000 : 96}" step="1" value="${esc(String(p.max_risk_hours))}" required></label>
-    </div>
-    <div class="op-pair">
-      <label>${t('组合总风险上限（小时）', 'Portfolio risk cap (h)')}<input type="number" name="max_total_risk_hours" min="0" max="100000" step="1" value="${esc(String(p.max_total_risk_hours ?? ''))}"></label>
-      <label>${t('最多同时实施项目数', 'Max concurrent projects')}<input type="number" name="max_projects" min="1" max="100" step="1" value="${esc(String(p.max_projects ?? ''))}"></label>
-    </div>
-    ${idleCheck}
-    <div class="op-submit">
-      <button type="button" id="opOptReset" class="secondary">${t('恢复默认条件', 'Reset defaults')}</button>
-      <button type="submit" id="opOptRun" class="primary">${t('求解最优组合', 'Optimize portfolio')}</button>
-    </div>
-  </form>
   ${isCustom ? customEditor(customProjects) : ''}
-  ${siteErrs}
-  <section id="opOptResult" aria-label="${t('最优组合结果', 'Optimal portfolio result')}">
-    <div class="op-benefits op-opt-kpis" aria-live="polite">
-      <div>${t('预计组合净收益', 'Projected net savings')}<strong id="opOptNet">${money(s.total_net_yuan)}</strong>
-        ${t(`入选 ${s.selected_count} / ${s.eligible_count} 个合规候选`, `${s.selected_count} of ${s.eligible_count} eligible selected`)}</div>
-      <div>${t('预算占用', 'Budget used')}<strong id="opOptBudget">${money(s.total_upfront_yuan)}</strong>
-        ${t(`占比 ${s.budget_utilization_pct}% · 余 ${money(s.remaining_budget_yuan)}`, `${s.budget_utilization_pct}% used · ${money(s.remaining_budget_yuan)} left`)}</div>
-      <div>${t('人员占用', 'Staff used')}<strong id="opOptStaff">${s.total_staff} / ${p.staff_limit}</strong>
-        ${t(`最长周期 ${s.max_lead_days} 天`, `Max lead ${s.max_lead_days}d`)}</div>
-      <div>${t('组合复核风险', 'Total risk')}<strong id="opOptRisk">${s.total_risk_hours} h</strong>
-        ${esc(fmtBinding(s.binding_constraints))}</div>
-    </div>
-    <p class="op-hint">${t('仅用于投资决策试算，不控制现场设备；预计收益不计入已核验台账。',
-      'Decision support only (no device control). Projected estimates are kept separate from verified actuals.')}
-      ${result.portfolio_token ? `<span id="opOptToken" class="op-token">${t('快照指纹 ', 'Snapshot ')}${esc(result.portfolio_token.slice(0, 12))}</span>` : ''}</p>
-    <div class="op-intro"><strong>${t('推荐入选方案组合', 'Recommended portfolio')}</strong>
-      <span class="op-export-btns">
-        <button type="button" id="opOptExportCsv" class="secondary">${t('导出方案 CSV ↓', 'Export CSV ↓')}</button>
-        <button type="button" id="opOptExportJson" class="secondary">${t('导出审批快照 JSON ↓', 'Approval JSON ↓')}</button>
-      </span></div>
-    ${selectedRowsCount(result)}
-    ${result.frontier && result.frontier.length > 1 ? `<div class="op-intro"><strong>${t('预算敏感性与有效前沿', 'Budget sensitivity frontier')}</strong>
-      <span>${t('点击预算档位快速重算', 'Click any budget tier to recalculate')}</span></div>${frontierSvg(result.frontier)}` : ''}
-    <details id="opOptAll"><summary>${t('查看全部候选方案与筛除原因', 'Inspect all candidates and exclusion reasons')} · ${s.candidate_count}</summary>
-      ${table(
-        [t('工厂', 'Site'), t('方案', 'Plan'), t('状态', 'Status'), t('投入', 'Upfront'),
-         t('预计净收益', 'Net'), t('人员', 'Staff'), t('周期', 'Lead'), t('风险', 'Risk'), t('说明', 'Reason')],
-        allRows,
-        'opOptCandidates'
-      )}
+  <div id="opOptLayout">
+    <details id="opOptSettings"${window.matchMedia('(min-width: 980px)').matches ? ' open' : ''}>
+      <summary>${t('调整条件', 'Edit constraints')}<span>${money(p.budget_yuan)} · ${modeName(p.schedule_mode)}</span></summary>
+      <form id="opOptForm">
+        <input type="hidden" name="source" value="${esc(result.source)}">
+        <label>${t('人员安排', 'Crew policy')}<select name="schedule_mode" aria-describedby="opOptModeHint">
+          <option value="parallel"${staggered ? '' : ' selected'}>${t('同时开工', 'Parallel starts')}</option>
+          <option value="staggered"${staggered ? ' selected' : ''}>${t('错峰开工 · 跨厂共用人员', 'Staggered starts · shared crew')}</option>
+        </select></label>
+        <p id="opOptModeHint"></p>
+        <div class="op-pair">${limits}</div>
+        ${modeControls}
+        <div class="op-submit">
+          <button type="button" id="opOptReset" class="secondary">${t('恢复示例', 'Reset example')}</button>
+          <button type="submit" id="opOptRun" class="primary">${t('求解最优组合', 'Optimize portfolio')}</button>
+        </div>
+      </form>
     </details>
-    ${approvalSection(result, proposalsState, executionMap)}
-  </section>`;
+    <section id="opOptResult" aria-label="${t('组合试算结果', 'Portfolio results')}">
+      ${result.fallbackFrom ? `<p class="op-warning">${esc(result.fallbackFrom)} ${t('没有可用预测，已显示示例日期 ', 'has no forecasts. Showing example date ')}${esc(result.date_utc)}</p>` : ''}
+      <p id="opOptDirty" class="op-warning" role="status" hidden>${t('条件已修改，以下仍是上次结果。请重新求解后再导出或提交。',
+       'Inputs changed. These are previous results. Recalculate before exporting or submitting.')}</p>
+      ${siteErrs.length ? `<p class="op-warning">${t('当日缺少预测，已跳过 ', 'No forecast, skipped ')}${esc(siteErrs.map(([k,v]) => `${fmtSite(k)} (${v})`).join(', '))}</p>` : ''}
+      <div class="op-opt-kpis" aria-live="polite">
+        <div>${t('预计净收益', 'Projected net')}<strong id="opOptNet">${money(s.total_net_yuan)}</strong>
+          ${t(`入选 ${s.selected_count} / ${s.eligible_count} 项`, `${s.selected_count} / ${s.eligible_count} selected`)}</div>
+        <div>${t('一次投入', 'Upfront')}<strong id="opOptBudget">${money(s.total_upfront_yuan)}</strong>
+          ${t(`余 ${money(s.remaining_budget_yuan)}`, `${money(s.remaining_budget_yuan)} left`)}</div>
+        <div>${t('高峰用人', 'Peak staff')}<strong id="opOptStaff">${s.peak_staff} / ${p.staff_limit}</strong>
+          ${t(`用时 ${s.completion_days} / ${p.max_lead_days} 天`, `${s.completion_days} / ${p.max_lead_days} days`)}</div>
+        <div>${t('复核风险', 'Review risk')}<strong id="opOptRisk">${s.total_risk_hours} h</strong>
+          ${p.max_total_risk_hours == null ? t('未设总上限', 'Uncapped') : t(`上限 ${p.max_total_risk_hours} h`, `Limit ${p.max_total_risk_hours} h`)}</div>
+      </div>
+      ${price > 0 ? `<div id="opOptUtility">${t('折减后净收益', 'Risk-adjusted net')} <strong>${money(s.risk_adjusted_utility_yuan)}</strong>
+        <span>${money(s.total_net_yuan)} − ${money(price)} × ${s.total_risk_hours} h</span></div>` : ''}
+      ${scheduleView(result, true)}
+      <div class="op-intro"><strong>${t('入选方案', 'Selected projects')}</strong>
+        <span class="op-export-btns">
+          <button type="button" id="opOptExportCsv" class="secondary">${t('方案 CSV ↓', 'Plans CSV ↓')}</button>
+          <button type="button" id="opOptExportJson" class="secondary">${t('审批快照 JSON ↓', 'Snapshot JSON ↓')}</button>
+        </span></div>
+      ${selectedRowsCount(result)}
+      <p class="op-hint">${t('本页不控制现场设备，预计收益不计入实测。','Estimates only, no device control or credit to verified savings.')}
+        <span id="opOptToken" class="op-token">${esc(result.portfolio_token.slice(0,12))}</span></p>
+      <details id="opOptAll"><summary>${t('核对候选与落选原因', 'Candidates and exclusions')} · ${s.candidate_count}</summary>
+        <p>${t('先比较风险折减后净收益。同收益时，依次选择复核风险低、投入少、项目工期合计短的组合。', 'Maximize risk-adjusted net. Break ties by lower risk, upfront cost, then sum of project durations.')}</p>
+        <p>${esc(note)} ${esc(fmtBinding(s.binding_constraints))}</p>
+        ${table([t('工厂', 'Site'), t('方案', 'Plan'), t('状态', 'Status'), t('投入', 'Upfront'), t('预计净收益', 'Net'),
+          t('折减后', 'Adjusted'), t('人员', 'Staff'), t('周期', 'Lead'), t('风险', 'Risk'), t('说明', 'Reason')], allRows, 'opOptCandidates')}
+      </details>
+      ${frontierView(result)}
+    </section>
+  </div>
+  ${approvalSection(result, proposalsState, executionMap)}`;
 }
 
 function selectedRowsCount(result) {
@@ -407,23 +374,9 @@ function csvCell(value) {
 }
 
 export function exportPortfolioJson(result) {
-  const snapshot = {
-    version: result.version,
-    portfolio_token: result.portfolio_token,
-    source: result.source,
-    date_utc: result.date_utc ?? null,
-    mode: result.mode ?? null,
-    assumption_source: result.assumption_source,
-    device_control: false,
-    is_estimate: true,
-    note: result.note,
-    note_en: result.note_en,
-    policy: result.policy,
-    summary: result.summary,
-    selected: result.selected,
-    frontier: result.frontier,
-    candidates: result.candidates,
-  };
+  // Keep all token-bound fields, including the forecast basis, runs and crew plan.
+  // The extra CSV project list is a duplicate of the screened candidate inputs.
+  const {projects, ...snapshot} = result;
   const stamp = result.date_utc || 'custom';
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], {type: 'application/json;charset=utf-8'}));
@@ -434,7 +387,8 @@ export function exportPortfolioJson(result) {
 
 export function exportPortfolioCsv(result) {
   const headers = ['id', 'site', 'group', 'title', 'status', 'selected', 'upfront_yuan', 'net_yuan',
-    'staff', 'lead_days', 'risk_hours', 'payback_runs', 'reasons', 'is_estimate'];
+    'staff', 'lead_days', 'risk_hours', 'payback_runs', 'reasons', 'is_estimate',
+    'schedule_mode', 'start_day', 'end_day', 'risk_adjusted_utility_yuan'];
   const rows = [headers.join(',')];
   for (const r of result.candidates) {
     rows.push([
@@ -443,6 +397,7 @@ export function exportPortfolioCsv(result) {
       r.net_yuan == null ? '' : r.net_yuan.toFixed(2),
       r.staff ?? '', r.lead_days ?? '', r.risk_hours ?? '', r.payback_runs ?? '',
       (r.reasons || []).join(';'), 'true',
+      result.policy.schedule_mode, r.start_day, r.end_day, r.risk_adjusted_utility_yuan?.toFixed(2),
     ].map(csvCell).join(','));
   }
   const stamp = result.date_utc || 'custom';

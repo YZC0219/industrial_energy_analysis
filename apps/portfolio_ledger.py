@@ -35,6 +35,30 @@ def _encode(value) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
+def _check_plan(snapshot: dict) -> None:
+    # Older approvals predate schedule-bound fingerprints. Read them as saved.
+    if "schedule_mode" in snapshot.get("policy", {}) or "schedule" in snapshot:
+        if opsd_portfolio_plan._portfolio_token(snapshot) != snapshot["portfolio_token"]:
+            raise Conflict("changed_portfolio")
+
+
+def _schedule_summary(snapshot: dict) -> dict:
+    summary = snapshot["summary"]
+    return {
+        "schedule_mode": snapshot.get("policy", {}).get("schedule_mode", "parallel"),
+        "peak_staff": summary.get("peak_staff", summary["total_staff"]),
+        "completion_days": summary.get("completion_days", summary.get("max_lead_days")),
+        "staff_days": summary.get("staff_days"),
+        "risk_adjusted_utility_yuan": summary.get("risk_adjusted_utility_yuan"),
+    }
+
+
+def _work_window(item: dict) -> dict:
+    if "start_day" not in item:
+        return {}
+    return {key: item[key] for key in ("start_day", "end_day", "staff")}
+
+
 def _scope() -> str:
     return decisions.fingerprint([
         "opsd-portfolio-proposals-v1",
@@ -112,6 +136,7 @@ class PortfolioLedger:
                 "total_upfront_yuan": s["total_upfront_yuan"],
                 "total_net_yuan": s["total_net_yuan"],
                 "total_staff": s["total_staff"],
+                **_schedule_summary(snap),
                 "total_risk_hours": s["total_risk_hours"],
                 "dispatched": row["status"] == "dispatched",
                 "dispatched_at": disp.get("dispatched_at"),
@@ -182,7 +207,7 @@ class PortfolioLedger:
         stamp = _now()
         with self.connection(write=True) as db:
             row = db.execute(
-                "SELECT status, revision FROM portfolio_proposals WHERE id=? AND scope=?",
+                "SELECT status, revision, payload FROM portfolio_proposals WHERE id=? AND scope=?",
                 (proposal_id, self.scope),
             ).fetchone()
             if not row:
@@ -192,6 +217,8 @@ class PortfolioLedger:
             next_status = TRANSITIONS.get((row["status"], operation))
             if not next_status:
                 raise Conflict("invalid_transition")
+            if operation == "approve":
+                _check_plan(json.loads(row["payload"])["snapshot"])
             next_rev = revision + 1
             event = {"operation": operation, "actor": actor, "note": note, "status": next_status}
             db.execute(
@@ -262,6 +289,7 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
         raise Conflict("invalid_transition")
 
     snapshot = prop["snapshot"]
+    _check_plan(snapshot)
     if snapshot.get("source") != "opsd":
         raise Conflict("custom_portfolio_not_dispatchable")
     selected = snapshot.get("selected") or []
@@ -325,6 +353,7 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
             "portfolio_token": snapshot["portfolio_token"],
             "item_id": item["id"],
             "option_key": option_key,
+            **_work_window(item),
         }
         case_key, task_data = opsd_tasks.prepare_assignment(site, task_body, portfolio_ref=portfolio_ref)
         prepared.append((site, item, option_key, case_key, task_data))
@@ -349,6 +378,7 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
         cur_snap = cur_payload["snapshot"]
         if cur_snap.get("source") != "opsd":
             raise Conflict("custom_portfolio_not_dispatchable")
+        _check_plan(cur_snap)
         if cur_snap.get("portfolio_token") != snapshot["portfolio_token"]:
             raise Conflict("changed_portfolio")
 
@@ -372,6 +402,7 @@ def dispatch_proposal(proposal_id: str, body: dict, actor: str) -> dict:
                 "expected_saving_yuan": item.get("saving_yuan"),
                 "expected_net_yuan": item.get("net_yuan"),
                 "expected_upfront_yuan": item.get("upfront_yuan"),
+                **_work_window(item),
             })
 
         dispatch_block = {
@@ -430,6 +461,7 @@ def execution_status(proposal_id: str) -> dict:
         "total_net_yuan": summary["total_net_yuan"],
         "total_staff": summary["total_staff"],
         "total_risk_hours": summary["total_risk_hours"],
+        **_schedule_summary(snap),
     }
 
     task_rows: dict[str, sqlite3.Row] = {}
@@ -479,6 +511,7 @@ def execution_status(proposal_id: str) -> dict:
                 "window_days": None,
                 "owner": None,
                 "due_date": None,
+                **_work_window(sel),
                 "expected_net_yuan": sel.get("net_yuan"),
                 "expected_saving_yuan": sel.get("saving_yuan"),
                 "replay_outcome": None,
@@ -499,6 +532,7 @@ def execution_status(proposal_id: str) -> dict:
                 "kind": link.get("kind"),
                 "window_days": link.get("window_days"),
                 "baseline_date": link.get("baseline_date"),
+                **_work_window(link),
                 "expected_net_yuan": link.get("expected_net_yuan"),
                 "expected_saving_yuan": link.get("expected_saving_yuan"),
                 "replay_outcome": None,
@@ -522,7 +556,9 @@ def execution_status(proposal_id: str) -> dict:
             ref = task_data.get("portfolio_ref") or {}
             if (row["scope"] != expected_scope or row["case_key"] != link.get("case_key")
                     or plan_site != site or ref.get("proposal_id") != proposal_id
-                    or ref.get("item_id") != link["item_id"]):
+                    or ref.get("item_id") != link["item_id"]
+                    or ref.get("portfolio_token") != snap["portfolio_token"]
+                    or _work_window(ref) != _work_window(link)):
                 counts["mismatch"] += 1
                 items_out.append({
                     **base_item,

@@ -33,7 +33,7 @@ Checking the plan against that day's readings flags 21 hours. The [buffered plan
 
 Try an example with CNY 6 upfront, CNY 0.50 per run and 12 comparable runs. Allow up to 24 flagged hours and require payback within six runs. The **buffered 10% plan** comes first. It recovers the outlay on run three and projects **CNY 27.36 net** over all 12 runs. These are illustrative costs. [Enter your own costs and limits locally](docs/opsd-priorities.md#english).
 
-When budget and engineering staff are limited across multiple plants, open **Tasks → Portfolio optimizer** locally. An exact 0-1 MILP selects mutually exclusive plans under budget, staff, lead-time, shutdown and risk caps, plots a budget sensitivity frontier and exports the candidate audit as CSV. On the three German sites for November 29, 2016, a CNY 15 budget picks Sites 1 and 3 (**CNY 37.80 net**), while tightening to CNY 8 keeps Site 3 (**CNY 27.36 net**); an editable **CNY 100,000 multi-plant example** is also built in. [Portfolio optimization guide](docs/opsd-portfolio-optimization.md#english)
+**Can one crew cover two sites?** Open **Tasks → Portfolio optimizer** locally. On the November 29, 2016 German forecasts, a CNY 15 budget with one person over 14 days selects only Site 3 for parallel starts, projecting CNY 27.36 net. Staggered starts give each site seven days and raise projected net to **CNY 37.80**. Inspect daily staffing, cost, risk and exclusions, import your own projects or try the CNY 100,000 example. [See schedules, approvals and dispatch](docs/opsd-portfolio-optimization.md#english)
 
 ## Did Site 3 actually save CNY 5.83?
 

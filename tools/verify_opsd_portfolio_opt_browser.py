@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 
+from apps.opsd_portfolio_plan import _portfolio_token
 from tools.verify_decision_browser import run_browser
 
 
@@ -43,6 +44,59 @@ def exercise(page, url, folder):
     assert "不控制现场设备" in page.inner_text("#opOptResult")
     inspect("opsd-zh-desktop")
 
+    # The daily limit is a peak. Reusing one crew on days 8–14 recovers the second site.
+    form = page.locator("#opOptForm")
+    form.locator('[name="staff_limit"]').fill("1")
+    expect(page.locator("#opOptDirty")).to_be_visible()
+    expect(page.locator("#opOptExportJson")).to_be_disabled()
+    expect(page.locator("#opOptProposeBox")).to_be_hidden()
+    page.click("#opOptRun")
+    expect(page.locator("#opOptNet")).to_contain_text("27.36")
+    form.locator('[name="schedule_mode"]').select_option("staggered")
+    page.click("#opOptRun")
+    expect(page.locator("#opOptNet")).to_contain_text("37.80")
+    expect(page.locator("#opOptStaff")).to_have_text("1 / 1")
+    expect(page.locator("#opOptDirty")).to_be_hidden()
+    chart = page.locator("#opOptSchedule")
+    expect(chart).to_contain_text("第 8–14 天")
+    bars = chart.locator("li svg rect").evaluate_all(
+        "rs=>rs.map(r=>[r.getAttribute('x'),r.getAttribute('width'),r.getBoundingClientRect().width])")
+    assert [b[:2] for b in bars] == [["0%", "50%"], ["50%", "50%"]] and min(b[2] for b in bars) > 20
+    chart.locator("summary").focus()
+    page.keyboard.press("Enter")
+    expect(chart.locator("tbody tr")).to_have_count(2)
+    inspect("crew-zh-desktop")
+    with page.expect_download() as dl:
+        page.click("#opOptExportJson")
+    dl.value.save_as(folder / "opsd-scheduled.json")
+    locked = json.loads((folder / "opsd-scheduled.json").read_text(encoding="utf-8"))
+    assert _portfolio_token(locked) == locked["portfolio_token"]
+    assert locked["runs"] == 12 and locked["summary"]["staff_days"] == 14
+    with page.expect_download() as dl:
+        page.click("#opOptExportCsv")
+    dl.value.save_as(folder / "opsd-scheduled.csv")
+    with (folder / "opsd-scheduled.csv").open(encoding="utf-8-sig", newline="") as f:
+        intervals = sorted((int(r["start_day"]), int(r["end_day"])) for r in csv.DictReader(f)
+                           if r["selected"] == "true")
+    assert intervals == [(1, 7), (8, 14)]
+    # Check an actual click in a separate tab without losing the in-progress workbench.
+    jump = page.locator("#opOptSelected a.op-jump").first
+    jump.evaluate("el=>el.target='_blank'")
+    with page.expect_popup() as tab:
+        jump.click()
+    linked = tab.value
+    expect(linked.locator('[data-scenario="reserve"]')).to_have_attribute("aria-pressed", "true")
+    assert "site=industrial3" in linked.url and "date=2016-11-29" in linked.url
+    linked.close()
+    form.locator('[name="risk_penalty_yuan"]').fill("0.25")
+    page.click("#opOptRun")
+    expect(page.locator("#opOptUtility")).to_contain_text("35.05")
+    expect(page.locator("#opOptFrontierSvg")).to_have_attribute("aria-label", "不同预算下的风险折减后净收益")
+    inspect("crew-adjusted-desktop")
+    form.locator('[name="risk_penalty_yuan"]').fill("0")
+    page.click("#opOptRun")
+    expect(page.locator("#opOptUtility")).to_have_count(0)
+
     # 1b. Submit German 3-site portfolio -> approve -> one-click atomic dispatch -> verify execution tracker!
     page.click("#opOptProposeBox summary")
     page.fill('#opOptProposeForm [name="title"]', "德国三厂组合一键下发验收")
@@ -52,6 +106,9 @@ def exercise(page, url, folder):
     expect(page.locator("#opOptProposals")).to_contain_text("德国三厂组合一键下发验收")
     expect(page.locator("#opOptProposals")).to_contain_text("待审批 · v1")
     opsd_card = page.locator('.op-prop-card', has_text="德国三厂组合一键下发验收")
+    opsd_card.locator(".op-locked > summary").click()
+    expect(opsd_card.locator(".op-schedule")).to_contain_text("第 8–14 天")
+    opsd_card.locator(".op-locked > summary").click()
     opsd_card.locator('.op-prop-form [name="actor"]').fill("分管副总")
     opsd_card.locator('.op-prop-form [name="note"]').fill("批准并下发各厂演练")
     opsd_card.locator('.op-prop-form button[value="approve"]').click()
@@ -65,6 +122,8 @@ def exercise(page, url, folder):
     expect(opsd_card.locator(".op-exec-box")).to_contain_text("执行追踪 · 2/2")
     assert opsd_card.locator(".op-exec-row").count() == 2
     assert opsd_card.locator(".op-exec-row a.op-jump").count() == 2
+    expect(opsd_card.locator(".op-exec-box")).to_contain_text("计划 第 8–14 天")
+    opsd_card.locator(".op-exec-box").scroll_into_view_if_needed()
     inspect("opsd-dispatched-desktop")
     inspect("opsd-dispatched-mobile", 390, 844)
 
@@ -102,7 +161,7 @@ def exercise(page, url, folder):
     json_path = folder / "portfolio-snapshot.json"
     jdl.value.save_as(json_path)
     snap = json.loads(json_path.read_text(encoding="utf-8"))
-    assert len(snap["portfolio_token"]) == 64
+    assert len(snap["portfolio_token"]) == 64 and _portfolio_token(snap) == snap["portfolio_token"]
     assert snap["device_control"] is False and snap["is_estimate"] is True
     assert snap["summary"]["total_net_yuan"] == 154500.0 and len(snap["frontier"]) == 7
     assert snap["portfolio_token"][:12] in page.inner_text("#opOptToken")
@@ -167,6 +226,25 @@ def exercise(page, url, folder):
     inspect("opsd-en-dark", 1440, 960)
     inspect("opsd-en-dark-mobile", 390, 844)
 
+    # Recalculate in the narrow layout. Exercise dark mode, keyboard and reduced motion.
+    page.emulate_media(reduced_motion="reduce")
+    form.locator('[name="staff_limit"]').fill("1")
+    form.locator('[name="schedule_mode"]').select_option("staggered")
+    page.click("#opOptRun")
+    expect(page.locator("#opOptStaff")).to_have_text("1 / 1")
+    expect(chart).to_contain_text("Days 8–14")
+    assert chart.locator("li rect").first.evaluate("r=>getComputedStyle(r).animationName") == "none"
+    assert page.locator("#opOptSelected a.op-jump").first.get_attribute("href").find("lang=en") > 0
+    for w in (320, 390, 768, 1440):
+        page.locator("#opBody").evaluate("e=>e.scrollTop=0")
+        inspect(f"crew-en-dark-{w}", w, 960)
+    page.locator("#opOptSettings summary").click()
+    form.locator('[name="staff_limit"]').fill("0")
+    page.click("#opOptRun")
+    expect(page.locator("#opOptNet")).to_contain_text("0.00")
+    expect(page.locator("#opOptSchedule")).to_have_count(0)
+    expect(page.locator("#opOptProposeBox")).to_have_count(0)
+    inspect("empty-portfolio")
     return {"errors": errors, "wrong": wrong}
 
 

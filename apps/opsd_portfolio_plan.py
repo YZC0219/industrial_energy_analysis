@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import csv
 import io
-import math
+from decimal import Decimal, InvalidOperation
 
 from apps import opsd_priorities
 from apps.opsd_portfolio import SITES
 from domain.energy.grid_cost import scaled
 from domain.energy.remediation import Conflict
-from intelligence.optimization.portfolio_optimizer import optimize_portfolio, portfolio_frontier
+from intelligence.optimization.portfolio_optimizer import optimize_with_frontier
 
 VERSION = "opsd-portfolio-opt-v1"
 CSV_COLUMNS = (
@@ -32,6 +32,7 @@ DEFAULT_OPSD_POLICY: dict = {
     "runs": 12,
     "budget_yuan": 15.0,
     "staff_limit": 2,
+    "schedule_mode": "parallel",
     "max_lead_days": 14,
     "max_payback_runs": 6,
     "max_review_hours": 24,
@@ -46,6 +47,7 @@ ENTERPRISE_DEMO: dict = {
     "policy": {
         "budget_yuan": 100000.0,
         "staff_limit": 8,
+        "schedule_mode": "parallel",
         "max_lead_days": 45,
         "max_risk_hours": 24,
         "max_total_risk_hours": 45,
@@ -91,10 +93,19 @@ OPTION_LABELS = {
 }
 
 
+def _json_numbers(value):
+    """Browser JSON export writes 12.0 as 12. Give both the same fingerprint."""
+    if isinstance(value, dict):
+        return {k: _json_numbers(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_numbers(v) for v in value]
+    return int(value) if type(value) is float and value.is_integer() else value
+
+
 def _portfolio_token(payload: dict) -> str:
     from apps.decisions import fingerprint
 
-    return fingerprint({
+    fields = {
         "version": payload["version"],
         "source": payload["source"],
         "date_utc": payload.get("date_utc"),
@@ -107,7 +118,13 @@ def _portfolio_token(payload: dict) -> str:
         "selected": payload["selected"],
         "candidates": payload["candidates"],
         "frontier": payload["frontier"],
-    })
+    }
+    if "schedule" in payload:
+        fields.update(schedule=payload["schedule"], sites=payload.get("sites"),
+                      confirm_idle=payload.get("confirm_idle"),
+                      assumption_source=payload["assumption_source"])
+        fields = _json_numbers(fields)
+    return fingerprint(fields)
 
 
 def projects_csv_template(sample: bool = False) -> str:
@@ -159,13 +176,16 @@ def _parse_money(raw: str, *, allow_negative: bool = False, optional: bool = Fal
             return None
         raise ValueError("invalid_portfolio_csv")
     try:
-        val = float(text)
-    except ValueError as exc:
+        val = Decimal(text)
+    except InvalidOperation as exc:
         raise ValueError("invalid_portfolio_csv") from exc
-    if not math.isfinite(val) or (not allow_negative and val < 0):
+    # Exactly the same monetary range as the approval request. Comparing
+    # with the round-tripped Decimal rejects sub-cent strings lost by float().
+    if (not val.is_finite() or val.copy_abs() > 10**9 or (not allow_negative and val < 0)
+            or Decimal(str(float(val))) != val):
         raise ValueError("invalid_portfolio_csv")
-    scaled(abs(val), 100, 10**12)
-    return val
+    scaled(abs(float(val)), 100, 10**9)
+    return float(val)
 
 
 def parse_projects_csv(raw_csv: str) -> list[dict]:
@@ -176,6 +196,7 @@ def parse_projects_csv(raw_csv: str) -> list[dict]:
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames or tuple(f.strip() for f in reader.fieldnames) != CSV_COLUMNS:
         raise ValueError("invalid_portfolio_csv_headers")
+    reader.fieldnames = list(CSV_COLUMNS)
     projects = []
     seen_ids = set()
     for row in reader:
@@ -215,6 +236,17 @@ def parse_projects_csv(raw_csv: str) -> list[dict]:
     return projects
 
 
+def _optimize(candidates: list[dict], request: dict, risk_limit: int) -> dict:
+    return optimize_with_frontier(
+        candidates, budget_yuan=request["budget_yuan"], staff_limit=request["staff_limit"],
+        schedule_mode=request.get("schedule_mode", "parallel"),
+        max_lead_days=request["max_lead_days"], max_risk_hours=risk_limit,
+        max_total_risk_hours=request.get("max_total_risk_hours"),
+        max_projects=request.get("max_projects"), max_payback_runs=request.get("max_payback_runs"),
+        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
+    )
+
+
 def optimize_opsd(request: dict) -> dict:
     """Build real frozen-forecast candidates across German industrial sites 1-3 and optimize."""
     date_utc = request["date_utc"]
@@ -222,7 +254,10 @@ def optimize_opsd(request: dict) -> dict:
     sites = tuple(request.get("sites") or SITES)
     runs = request["runs"]
     confirm_idle = request.get("confirm_idle", False)
-    overrides = request.get("option_overrides") or {}
+    # Pydantic includes None for fields omitted inside a partial override.
+    overrides = {k: {key: v for key, v in changes.items() if v is not None}
+                 for k, changes in (request.get("option_overrides") or {}).items()
+                 if any(v is not None for v in changes.values())}
     assumption_source = "entered" if overrides else "example"
 
     candidates = []
@@ -247,7 +282,8 @@ def optimize_opsd(request: dict) -> dict:
                 "scenario": {"date_utc": date_utc, "mode": mode},
                 "terms": {
                     "runs": runs,
-                    "max_payback_runs": request["max_payback_runs"],
+                    "max_payback_runs": (request["max_payback_runs"]
+                                         if request.get("max_payback_runs") is not None else 10000),
                     "max_review_hours": request["max_review_hours"],
                     "costs": costs,
                 },
@@ -303,28 +339,7 @@ def optimize_opsd(request: dict) -> dict:
     if not candidates and site_errors:
         raise Conflict("no_portfolio_candidates")
 
-    solved = optimize_portfolio(
-        candidates,
-        budget_yuan=request["budget_yuan"],
-        staff_limit=request["staff_limit"],
-        max_lead_days=request["max_lead_days"],
-        max_risk_hours=request["max_review_hours"],
-        max_total_risk_hours=request.get("max_total_risk_hours"),
-        max_projects=request.get("max_projects"),
-        max_payback_runs=request.get("max_payback_runs"),
-        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
-    )
-    frontier = portfolio_frontier(
-        candidates,
-        budget_yuan=request["budget_yuan"],
-        staff_limit=request["staff_limit"],
-        max_lead_days=request["max_lead_days"],
-        max_risk_hours=request["max_review_hours"],
-        max_total_risk_hours=request.get("max_total_risk_hours"),
-        max_projects=request.get("max_projects"),
-        max_payback_runs=request.get("max_payback_runs"),
-        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
-    )
+    solved = _optimize(candidates, request, request["max_review_hours"])
     payload = {
         "version": VERSION,
         "source": "opsd",
@@ -332,6 +347,7 @@ def optimize_opsd(request: dict) -> dict:
         "mode": mode,
         "runs": runs,
         "sites": list(sites),
+        "confirm_idle": confirm_idle,
         "site_meta": site_meta,
         "site_errors": site_errors,
         "assumption_source": assumption_source,
@@ -339,7 +355,6 @@ def optimize_opsd(request: dict) -> dict:
         "is_estimate": True,
         "note": "基于德国三厂冻结预测与奥地利日前参考电价的组合优化；投入成本、人员与实施周期默认采用示例参数，非已核验实测收益。",
         "note_en": "Optimized over frozen forecasts for German sites 1-3 and Austrian day-ahead reference prices. Default CAPEX, staff and lead days are illustrative; projected savings are not measured actuals.",
-        "frontier": frontier,
         **solved,
     }
     return {**payload, "portfolio_token": _portfolio_token(payload)}
@@ -347,28 +362,7 @@ def optimize_opsd(request: dict) -> dict:
 
 def optimize_custom(request: dict) -> dict:
     """Optimize a caller-supplied cross-plant project list (e.g. CNY 100,000 enterprise budget)."""
-    solved = optimize_portfolio(
-        request["projects"],
-        budget_yuan=request["budget_yuan"],
-        staff_limit=request["staff_limit"],
-        max_lead_days=request["max_lead_days"],
-        max_risk_hours=request["max_risk_hours"],
-        max_total_risk_hours=request.get("max_total_risk_hours"),
-        max_projects=request.get("max_projects"),
-        max_payback_runs=request.get("max_payback_runs"),
-        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
-    )
-    frontier = portfolio_frontier(
-        request["projects"],
-        budget_yuan=request["budget_yuan"],
-        staff_limit=request["staff_limit"],
-        max_lead_days=request["max_lead_days"],
-        max_risk_hours=request["max_risk_hours"],
-        max_total_risk_hours=request.get("max_total_risk_hours"),
-        max_projects=request.get("max_projects"),
-        max_payback_runs=request.get("max_payback_runs"),
-        risk_penalty_yuan=request.get("risk_penalty_yuan", 0.0),
-    )
+    solved = _optimize(request["projects"], request, request["max_risk_hours"])
     payload = {
         "version": VERSION,
         "source": "custom",
@@ -377,7 +371,6 @@ def optimize_custom(request: dict) -> dict:
         "is_estimate": True,
         "note": "基于录入的多厂候选项目参数求解全局最优组合；同一互斥组最多入选一项，预计收益须经现场实施与核验确认。",
         "note_en": "Exact global optimum over entered multi-plant candidates. At most one option is chosen per mutually exclusive group; projected savings require field verification.",
-        "frontier": frontier,
         **solved,
     }
     return {**payload, "portfolio_token": _portfolio_token(payload)}

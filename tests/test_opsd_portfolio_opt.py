@@ -173,3 +173,43 @@ def test_openapi_v1_frozen_and_v2_scoped(client):
     asset = client.get("/decisions/portfolio_opt_view.js")
     assert asset.status_code == 200 and asset.headers["content-type"].split(";")[0] == "text/javascript"
     assert asset.headers["cache-control"] == "no-cache"
+
+
+def test_staggered_shift_partial_overrides_and_adjusted_frontier(client):
+    args = {**DEFAULT_OPSD_POLICY, "schedule_mode": "staggered", "staff_limit": 1,
+            "risk_penalty_yuan": .25, "option_overrides": {"reserve": {"staff": 1}}}
+    response = client.post(OPT, json=args)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["summary"]["total_net_yuan"] == 37.8
+    assert data["summary"]["risk_adjusted_utility_yuan"] == 35.05
+    assert data["summary"]["peak_staff"] == 1
+    assert data["summary"]["staff_days"] == data["summary"]["completion_days"] == 14
+    assert data["schedule"] == [
+        {"project_ids": ["industrial1:reserve"], "start_day": 1, "end_day": 7, "staff": 1},
+        {"project_ids": ["industrial3:reserve"], "start_day": 8, "end_day": 14, "staff": 1},
+    ]
+    current = next(pt for pt in data["frontier"] if pt["is_current"])
+    assert current["selected_ids"] == [row["id"] for row in data["selected"]]
+    assert current["risk_adjusted_utility_yuan"] == 35.05
+    assert client.post(OPT, json={**args, "schedule_mode": "bad"}).status_code == 422
+    assert client.post(OPT, json={**args, "max_payback_runs": None}).status_code == 200
+
+
+def test_csv_and_api_share_budget_bounds_and_staff_schedule(client):
+    raw = client.get(TEMPLATE + "?sample=true").content.decode("utf-8-sig")
+    caps = {**ENTERPRISE_DEMO["policy"], "staff_limit": 5, "schedule_mode": "staggered"}
+    response = client.post(IMPORT_CSV, json={**caps, "csv": raw.replace("id,site,", "id, site ,")})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["summary"]["peak_staff"] == 5
+    assert result["summary"]["total_net_yuan"] == 154500
+    assert result["summary"]["staff_days"] == 196
+    req = {**caps, "source": "custom", "projects": list(reversed(result["projects"]))}
+    rerun = client.post(OPT, json=req).json()
+    assert rerun["portfolio_token"] == result["portfolio_token"]
+    for bad in ["28000.000000000001", "1000000000.01", "1.234"]:
+        assert client.post(IMPORT_CSV, json={"csv": raw.replace("28000.00", bad)}).status_code == 422
+    extreme = client.post(OPT, json={**req, "budget_yuan": 1_000_000_000}).json()
+    assert extreme["frontier"][-1]["is_current"]
+    assert all(pt["budget_yuan"] <= 1_000_000_000 for pt in extreme["frontier"])

@@ -2,6 +2,7 @@
 import {t} from './locale.js';
 import {configureEvidence} from './window_view.js';
 import {portfolioView, exportObservations} from './portfolio_view.js';
+import {scheduleView} from './portfolio_plan_view.js';
 import {portfolioOptView, exportPortfolioCsv, exportPortfolioJson} from './portfolio_opt_view.js';
 import {comparisonCurve} from './curves.js';
 import {assignForm, actionForm, comparison, taskDetail, taskList} from './task_view.js';
@@ -36,6 +37,8 @@ const messages = {
   bad_temperature:t('请核对日均温度，范围为 −90 至 60 °C，最多三位小数。','Check daily mean temperatures from −90 to 60 °C, up to three decimals.'),
   window_gap:t('日期不连续，请核对缺失日。','Check for missing calendar days.'),
   unreliable_adjustment:t('这段记录无法可靠校正，只能保留对比。','Adjustment is unreliable. Keep the observations without credit.'),
+  no_optimal_portfolio:t('未能在时限内确认最优解，请减少候选或收紧项目数上限后重新求解。','Optimality could not be confirmed. Reduce the candidate or project count and retry.'),
+  no_portfolio_candidates:t('这天缺少可用的工厂预测，请换一天试算。','No site forecasts for this date. Choose another day.'),
   invalid_portfolio_csv_headers:t('CSV 表头不匹配，请先下载标准候选模板再填写。','CSV headers do not match. Download the template first.'),
   invalid_portfolio_csv:t('CSV 字段格式有误，请核对金额（最多两位小数）、整数项和布尔值。','Invalid CSV fields. Check amounts (<=2 decimals), integers and booleans.'),
   empty_portfolio_csv:t('CSV 中没有有效项目行。','The uploaded CSV has no project rows.'),
@@ -72,7 +75,7 @@ function toggle(node, visible) {
   node.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled = !visible);
 }
 
-export function open(site, meter, plan) {
+export function open(site, meter, plan, portfolioContext=null) {
   close();
   const dialog = document.createElement('dialog');
   current = dialog;
@@ -174,20 +177,29 @@ export function open(site, meter, plan) {
   }
 
   let optDefaults, customProjects;
+  const lastPortfolio = {};
   async function portfolioOpt(payload=null) {
     if (!optDefaults) {
       optDefaults = await request('', null, '/api/v2/decisions/opsd/portfolio/optimize/defaults');
       customProjects = structuredClone(optDefaults.enterprise_demo.projects);
     }
+    const selection = plan || portfolioContext;
     const reqBody = payload || {
       ...optDefaults.opsd_policy,
-      ...(plan?.date_utc ? {date_utc:plan.date_utc, mode:plan.mode || 'auto'} : {})
+      ...(selection?.date_utc ? {date_utc:selection.date_utc, mode:selection.mode || 'auto'} : {})
     };
     const isImport = Boolean(reqBody._csvImport);
     const endpoint = isImport ? '/api/v2/decisions/opsd/portfolio/import-csv' : '/api/v2/decisions/opsd/portfolio/optimize';
     const sendBody = isImport ? (({ _csvImport, ...rest }) => rest)(reqBody) : reqBody;
     const [result, proposalsState] = await Promise.all([
-      request('', sendBody, endpoint),
+      request('', sendBody, endpoint).catch(async err=>{
+        if (payload || err.message !== 'no_portfolio_candidates' || reqBody.date_utc === optDefaults.opsd_policy.date_utc) throw err;
+        // Keep the optimizer accessible on days without any historical forecasts.
+        const unavailable = reqBody.date_utc;
+        Object.assign(sendBody, optDefaults.opsd_policy);
+        const fallback = await request('', sendBody, endpoint);
+        return {...fallback, fallbackFrom:unavailable};
+      }),
       request('', null, '/api/v2/decisions/opsd/portfolio/proposals')
     ]);
     const dispatchedIds = (proposalsState?.items || []).filter(i => i.status === 'dispatched').map(i => i.id);
@@ -198,30 +210,65 @@ export function open(site, meter, plan) {
       );
       dispatchedIds.forEach((id, idx) => { if (execs[idx]) executionMap[id] = execs[idx]; });
     }
-    if (isImport && Array.isArray(result.projects)) customProjects = result.projects;
+    // Commit editor changes only after a successful response.
+    if (result.source === 'custom') customProjects = isImport ? result.projects : sendBody.projects;
     const savedRequest = isImport
       ? { source: 'custom', ...(({ csv, ...rest }) => rest)(sendBody), projects: customProjects }
       : sendBody;
+    lastPortfolio[result.source] = savedRequest;
     page(t('跨厂投资组合优化','Cross-plant portfolio optimizer'),portfolioOptView(result,optDefaults,customProjects,proposalsState,executionMap),list);
     $('opMeter').textContent = result.source === 'custom'
-      ? t('10 万元多厂预算演练 · 0-1 MILP 全局最优','CNY 100k multi-plant demo · Exact 0-1 MILP')
-      : t('德国工业电表 1–3 · 预算/人员/周期/风险组合优化','German meters 1–3 · Budget/staff/lead/risk MILP');
+      ? t('自定义项目 · 按预算、人员和风险选择组合','Custom projects · Budget, staffing and risk')
+      : t('德国工业电表 1–3 · 按历史预测试算','German meters 1–3 · Historical forecasts');
 
+    const form = $('opOptForm');
+    function modeHint() {
+      $('opOptModeHint').textContent = form.elements.schedule_mode.value === 'staggered'
+        ? t('允许同一批人接续施工。所有项目都要在窗口内完工。','Crews may move between projects. All work must finish within the window.')
+        : t('所有入选项目从第 1 天开始，用人合计不能超限。','All projects start on day 1. Combined staffing cannot exceed the limit.');
+    }
+    modeHint();
+    const conditions = () => JSON.stringify([...new FormData(form)]);
+    const solvedConditions = conditions();
+    const refreshState = () => {
+      modeHint();
+      const dirty = conditions() !== solvedConditions;
+      $('opOptDirty').hidden = !dirty;
+      $('opOptExportCsv').disabled = $('opOptExportJson').disabled = dirty;
+      if ($('opOptProposeBox')) $('opOptProposeBox').hidden = dirty;
+      for (const btn of body.querySelectorAll('[data-frontier-budget]')) btn.disabled = dirty;
+    };
+    form.oninput = form.onchange = refreshState;
+    for (const box of body.querySelectorAll('[data-locked-plan]')) {
+      box.ontoggle = async () => {
+        if (!box.open || box.querySelector('.op-schedule')) return;
+        const host = box.querySelector('div');
+        host.textContent = t('正在读取…', 'Loading…');
+        try {
+          const proposal = await request('', null, '/api/v2/decisions/opsd/portfolio/proposals/'+encodeURIComponent(box.dataset.lockedPlan));
+          host.innerHTML = scheduleView(proposal.snapshot);
+        } catch {
+          host.textContent = t('暂时无法读取，收起后可重试。', 'Could not load the saved schedule. Close and reopen to retry.');
+        }
+      };
+    }
     const readForm = (overrideBudget=null) => {
       const fd = new FormData($('opOptForm'));
       const numVal = k => fd.get(k) === '' || fd.get(k) == null ? null : Number(fd.get(k));
-      const intVal = k => fd.get(k) === '' || fd.get(k) == null ? null : parseInt(String(fd.get(k)), 10);
+      const intVal = numVal;
       const src = fd.get('source');
       const budget = overrideBudget !== null ? overrideBudget : numVal('budget_yuan');
       return src === 'custom' ? {
         source:'custom',
         budget_yuan:budget,
+        schedule_mode:fd.get('schedule_mode'),
+        risk_penalty_yuan:numVal('risk_penalty_yuan'),
         staff_limit:intVal('staff_limit'),
         max_lead_days:intVal('max_lead_days'),
         max_risk_hours:intVal('max_risk_hours'),
         max_total_risk_hours:intVal('max_total_risk_hours'),
         max_projects:intVal('max_projects'),
-        max_payback_runs:optDefaults.enterprise_demo.policy.max_payback_runs,
+        max_payback_runs:intVal('max_payback_runs'),
         projects:customProjects
       } : {
         source:'opsd',
@@ -229,6 +276,8 @@ export function open(site, meter, plan) {
         mode:String(fd.get('mode')),
         runs:intVal('runs'),
         budget_yuan:budget,
+        schedule_mode:fd.get('schedule_mode'),
+        risk_penalty_yuan:numVal('risk_penalty_yuan'),
         staff_limit:intVal('staff_limit'),
         max_lead_days:intVal('max_lead_days'),
         max_payback_runs:intVal('max_payback_runs'),
@@ -239,14 +288,13 @@ export function open(site, meter, plan) {
       };
     };
 
-    $('opOptModeOpsd').onclick = ()=>run(()=>portfolioOpt({...optDefaults.opsd_policy}));
-    $('opOptModeCustom').onclick = ()=>run(()=>portfolioOpt({
+    $('opOptModeOpsd').onclick = ()=>run(()=>portfolioOpt(lastPortfolio.opsd));
+    $('opOptModeCustom').onclick = ()=>run(()=>portfolioOpt(lastPortfolio.custom || {
       source:'custom', ...optDefaults.enterprise_demo.policy, projects:customProjects
     }));
     $('opOptReset').onclick = ()=>{
       if (result.source === 'custom') {
-        customProjects = structuredClone(optDefaults.enterprise_demo.projects);
-        run(()=>portfolioOpt({source:'custom', ...optDefaults.enterprise_demo.policy, projects:customProjects}));
+        run(()=>portfolioOpt({source:'custom', ...optDefaults.enterprise_demo.policy, projects:structuredClone(optDefaults.enterprise_demo.projects)}));
       } else {
         run(()=>portfolioOpt({...optDefaults.opsd_policy}));
       }
@@ -263,10 +311,10 @@ export function open(site, meter, plan) {
           error.hidden = false;
           return;
         }
-        const csvText = await file.text();
-        const formVals = readForm();
-        const { source, projects, ...caps } = formVals;
-        run(()=>portfolioOpt({ _csvImport: true, csv: csvText, ...caps }));
+        if (!form.reportValidity()) return;
+        const {source, projects, ...caps} = readForm();
+        e.target.value = '';
+        run(async ()=>portfolioOpt({_csvImport:true, csv:await file.text(), ...caps}));
       };
     }
     body.querySelectorAll('[data-frontier-budget]').forEach(btn=>{
@@ -275,9 +323,8 @@ export function open(site, meter, plan) {
     body.querySelectorAll('[data-del-project]').forEach(btn=>{
       btn.onclick = ()=>{
         const idx = Number(btn.dataset.delProject);
-        if (customProjects.length <= 1) return;
-        customProjects = customProjects.filter((_, i) => i !== idx);
-        run(()=>portfolioOpt(readForm()));
+        if (customProjects.length <= 1 || !form.reportValidity()) return;
+        run(()=>portfolioOpt({...readForm(), projects:customProjects.filter((_, i) => i !== idx)}));
       };
     });
     if ($('opOptAddForm')) {
@@ -289,7 +336,8 @@ export function open(site, meter, plan) {
         const title = String(fd.get('title') || '').trim();
         const id = `${siteId}-custom-${Date.now().toString(36).slice(-5)}`;
         const pb = fd.get('payback_runs');
-        customProjects = [...customProjects, {
+        if (!form.reportValidity()) return;
+        const projects = [...customProjects, {
           id, site:siteId, group:groupId, title, title_en:title,
           upfront_yuan:Number(fd.get('upfront_yuan')),
           net_yuan:Number(fd.get('net_yuan')),
@@ -298,12 +346,13 @@ export function open(site, meter, plan) {
           risk_hours:parseInt(String(fd.get('risk_hours')), 10),
           payback_runs:pb === '' || pb == null ? null : parseInt(String(pb), 10)
         }];
-        run(()=>portfolioOpt(readForm()));
+        run(()=>portfolioOpt({...readForm(), projects}));
       };
     }
     if ($('opOptProposeForm')) {
       $('opOptProposeForm').onsubmit = e=>{
         e.preventDefault();
+        if (conditions() !== solvedConditions) return refreshState();
         const fd = new FormData(e.target);
         run(async ()=>{
           await request('', {
