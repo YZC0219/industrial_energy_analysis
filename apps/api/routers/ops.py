@@ -50,7 +50,10 @@ _DYNAMIC_ROUTE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(/assets/(?:equipment|lines|meters|plants|workshops))/([^/]+)"), r"\1/{id}"),
     (re.compile(r"(/bindings)/([^/]+)"), r"\1/{id}"),
     (re.compile(r"(/semantic/(?:definitions|metrics|queries))/([^/]+)"), r"\1/{id}"),
-    (re.compile(r"(/api/v2/decisions/data/(?:quality|quarantine))/([^/]+)"), r"\1/{plant_id}"),
+    (
+        re.compile(r"(/api/v2/decisions/data/(?:quality|quarantine|analytics|portfolio-candidates))/([^/]+)"),
+        r"\1/{plant_id}",
+    ),
     (re.compile(r"(/api/v2/decisions/opsd)/(?!portfolio(?:/|$))([^/]+)"), r"\1/{site}"),
     (re.compile(r"\A(/decisions)/(?!openapi\.json$|docs$)([^/]+)\Z"), r"\1/{asset}"),
     (re.compile(r"\A(/studio)/(.+)\Z"), r"\1/{asset_path}"),
@@ -197,6 +200,11 @@ def _ledger_path() -> Path:
     return Path(os.getenv("ENERGY_DECISIONS_DB", ROOT / "var/decisions.sqlite3"))
 
 
+def _enterprise_db_path() -> Path:
+    env_val = os.getenv("ENERGY_ENTERPRISE_DB", "").strip()
+    return Path(env_val) if env_val else ROOT / "var/enterprise_data.db"
+
+
 def _probe_ledger_read_only(path: Path) -> tuple[bool, bool]:
     """Return (exists, healthy) without ever creating SQLite files or directories."""
     if not path.is_file():
@@ -207,6 +215,35 @@ def _probe_ledger_read_only(path: Path) -> tuple[bool, bool]:
         return True, True
     except (sqlite3.Error, OSError):
         return True, False
+
+
+def _enterprise_db_counts() -> tuple[int, int]:
+    """Read-only enterprise plant and telemetry row counts; never creates SQLite files."""
+    path = _enterprise_db_path()
+    if not path.is_file():
+        return 0, 0
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            tables = {
+                row[0]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name IN ('enterprise_plants', 'meter_telemetry')"
+                ).fetchall()
+            }
+            plants = (
+                int(db.execute("SELECT COUNT(*) FROM enterprise_plants").fetchone()[0])
+                if "enterprise_plants" in tables
+                else 0
+            )
+            telemetry = (
+                int(db.execute("SELECT COUNT(*) FROM meter_telemetry").fetchone()[0])
+                if "meter_telemetry" in tables
+                else 0
+            )
+        return plants, telemetry
+    except (sqlite3.Error, OSError):
+        return 0, 0
 
 
 def _proposal_status_counts() -> dict[str, int]:
@@ -287,6 +324,7 @@ def render_prometheus_metrics() -> str:
     requests, duration_sum_ms, duration_count = _METRICS.snapshot()
     mode, _ = _inspect_auth_state()
     proposal_counts = _proposal_status_counts()
+    enterprise_plants, enterprise_telemetry_rows = _enterprise_db_counts()
 
     lines: list[str] = [
         "# HELP energytrace_uptime_seconds Seconds since the EnergyTrace platform process started.",
@@ -329,6 +367,15 @@ def render_prometheus_metrics() -> str:
             f'energytrace_portfolio_proposals_total{{status="{_escape_prom_label(status)}"}} {count}'
         )
 
+    lines.extend([
+        "# HELP energytrace_enterprise_plants_total Registered enterprise plants in the telemetry store.",
+        "# TYPE energytrace_enterprise_plants_total gauge",
+        f"energytrace_enterprise_plants_total {enterprise_plants}",
+        "# HELP energytrace_enterprise_telemetry_rows_total Clean ingested enterprise meter telemetry rows.",
+        "# TYPE energytrace_enterprise_telemetry_rows_total gauge",
+        f"energytrace_enterprise_telemetry_rows_total {enterprise_telemetry_rows}",
+    ])
+
     return "\n".join(lines) + "\n"
 
 
@@ -342,8 +389,9 @@ def ops_health(response: Response) -> dict[str, Any]:
     mode, auth_ready = _inspect_auth_state()
     data_backend, backend_valid = _inspect_data_backend()
     ledger_exists, ledger_healthy = _probe_ledger_read_only(_ledger_path())
+    ent_exists, ent_healthy = _probe_ledger_read_only(_enterprise_db_path())
     v1_count = _v1_paths_count()
-    healthy = auth_ready and backend_valid and ledger_healthy and v1_count == 33
+    healthy = auth_ready and backend_valid and ledger_healthy and ent_healthy and v1_count == 33
     return {
         "status": "ok" if healthy else "degraded",
         "service": SERVICE_NAME,
@@ -352,6 +400,7 @@ def ops_health(response: Response) -> dict[str, Any]:
         "data_backend": data_backend,
         "studio_built": _studio_built(),
         "ledger_file_exists": ledger_exists,
+        "enterprise_db_exists": ent_exists,
         "uptime_seconds": uptime_seconds(),
         "v1_paths_count": v1_count,
     }

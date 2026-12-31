@@ -224,9 +224,61 @@ def test_api_demo_endpoint(client):
     assert res2.json()["std_net_yuan"] == 0.0
     assert res2.json()["mean_net_yuan"] == pytest.approx(37.8)
 
-    # Out-of-range query param -> 422 via DecisionRoute
+    # Out-of-range query param -> 422 via FastAPI Query validation
     bad = client.get(f"{BASE}/demo", params={"tariff_volatility": 2.5})
     assert bad.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"simulations": 999999},
+        {"simulations": 10},
+        {"tariff_volatility": 2.5},
+        {"tariff_volatility": -0.01},
+        {"forecast_error_std": 1.2},
+        {"forecast_bias": 0.9},
+        {"forecast_bias": -0.6},
+        {"tariff_correlation": 1.1},
+        {"tariff_volatility": "nan"},
+        {"forecast_error_std": "inf"},
+        {"forecast_bias": "-inf"},
+        {"tariff_correlation": "nan"},
+    ],
+)
+def test_api_demo_rejects_out_of_range_and_non_finite_query_params(client, params):
+    resp = client.get(f"{BASE}/demo", params=params)
+    assert resp.status_code == 422
+
+
+def test_api_demo_accepts_valid_boundary_query_params(client):
+    low = client.get(
+        f"{BASE}/demo",
+        params={
+            "tariff_volatility": 0.0,
+            "forecast_error_std": 0.0,
+            "forecast_bias": -0.5,
+            "tariff_correlation": 0.0,
+            "simulations": 100,
+            "seed": 1,
+        },
+    )
+    assert low.status_code == 200
+    assert low.json()["simulations"] == 100
+
+    high = client.get(
+        f"{BASE}/demo",
+        params={
+            "tariff_volatility": 1.0,
+            "forecast_error_std": 1.0,
+            "forecast_bias": 0.5,
+            "tariff_correlation": 1.0,
+            "simulations": 10000,
+            "seed": 42,
+        },
+    )
+    assert high.status_code == 200
+    assert high.json()["simulations"] == 10000
 
 
 def test_api_analyze_endpoint(client):

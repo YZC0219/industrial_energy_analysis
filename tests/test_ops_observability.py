@@ -16,6 +16,7 @@ from apps.api.app import app as legacy
 from apps.api.routers import ops
 from apps.opsd_portfolio_plan import DEFAULT_OPSD_POLICY
 from apps.platform import ObservabilityMiddleware, app
+from pipelines.ingestion.enterprise_ingest import EnterpriseDataStore
 
 HEALTH_URL = "/api/v2/decisions/ops/health"
 METRICS_URL = "/api/v2/decisions/ops/metrics"
@@ -46,7 +47,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("ENERGY_AUTH_MODE", "disabled")
     monkeypatch.setenv("ENERGY_DATA_BACKEND", "csv")
     db_path = tmp_path / "never_created_dir" / "decisions.sqlite3"
+    ent_db_path = tmp_path / "never_created_enterprise_dir" / "enterprise_data.db"
     monkeypatch.setenv("ENERGY_DECISIONS_DB", str(db_path))
+    monkeypatch.setenv("ENERGY_ENTERPRISE_DB", str(ent_db_path))
     with TestClient(app) as session:
         yield session, db_path
 
@@ -102,6 +105,7 @@ def test_health_unauthenticated_no_leaks_and_zero_sqlite_creation(client, monkey
     assert body["data_backend"] == "csv"
     assert isinstance(body["studio_built"], bool)
     assert body["ledger_file_exists"] is False
+    assert body["enterprise_db_exists"] is False
     assert isinstance(body["uptime_seconds"], float) and body["uptime_seconds"] >= 0.0
     assert body["v1_paths_count"] == 33
     assert not db_path.exists()
@@ -414,3 +418,88 @@ def test_openapi_v1_frozen_at_33_and_v2_scoped_with_ops(client, monkeypatch):
     assert all(p.startswith("/api/v2/decisions/") for p in v2_paths)
     assert set(v2_paths[HEALTH_URL]) == {"get"}
     assert set(v2_paths[METRICS_URL]) == {"get"}
+
+
+def test_enterprise_data_route_normalization():
+    assert (
+        ops.normalize_path_group("/api/v2/decisions/data/analytics/cn_plant_01")
+        == "/api/v2/decisions/data/analytics/{plant_id}"
+    )
+    assert (
+        ops.normalize_path_group("/api/v2/decisions/data/portfolio-candidates/cn_plant_01")
+        == "/api/v2/decisions/data/portfolio-candidates/{plant_id}"
+    )
+    assert (
+        ops.normalize_path_group("/api/v2/decisions/data/quality/cn_plant_01")
+        == "/api/v2/decisions/data/quality/{plant_id}"
+    )
+    assert (
+        ops.normalize_path_group("/api/v2/decisions/data/quarantine/cn_plant_01")
+        == "/api/v2/decisions/data/quarantine/{plant_id}"
+    )
+
+
+def test_enterprise_db_health_and_metrics_observability(client, monkeypatch, tmp_path):
+    session, _ = client
+
+    missing_ent_db = tmp_path / "missing_ent_dir" / "enterprise_data.db"
+    monkeypatch.setenv("ENERGY_ENTERPRISE_DB", str(missing_ent_db))
+
+    # Absent enterprise DB: healthy, enterprise_db_exists=False, metrics report 0, zero file creation.
+    h_missing = session.get(HEALTH_URL)
+    assert h_missing.status_code == 200
+    assert h_missing.json()["status"] == "ok"
+    assert h_missing.json()["enterprise_db_exists"] is False
+    assert not missing_ent_db.exists()
+    assert not missing_ent_db.parent.exists()
+
+    m_missing = _parse_prometheus(session.get(METRICS_URL).text)
+    assert m_missing["energytrace_enterprise_plants_total"] == [("", 0.0)]
+    assert m_missing["energytrace_enterprise_telemetry_rows_total"] == [("", 0.0)]
+    assert not missing_ent_db.exists()
+    assert not missing_ent_db.parent.exists()
+
+    # Populated enterprise DB (WAL mode): health reports enterprise_db_exists=True and metrics match exact counts.
+    populated_ent_db = tmp_path / "ent_store" / "enterprise_data.db"
+    monkeypatch.setenv("ENERGY_ENTERPRISE_DB", str(populated_ent_db))
+    store = EnterpriseDataStore(populated_ent_db)
+    store.ingest_records(
+        "cn_plant_01",
+        [
+            {"meter_id": "M1", "timestamp_utc": "2026-01-15T00:00:00Z", "kwh": 100.0},
+            {"meter_id": "M1", "timestamp_utc": "2026-01-15T01:00:00Z", "kwh": 110.0},
+            {"meter_id": "M1", "timestamp_utc": "2026-01-15T02:00:00Z", "kwh": -5.0},  # quarantined
+        ],
+        plant_name="Plant One",
+    )
+    store.ingest_records(
+        "cn_plant_02",
+        [
+            {"meter_id": "M2", "timestamp_utc": "2026-01-15T00:00:00Z", "kwh": 80.0},
+        ],
+        plant_name="Plant Two",
+    )
+
+    h_populated = session.get(HEALTH_URL)
+    assert h_populated.status_code == 200
+    assert h_populated.json()["status"] == "ok"
+    assert h_populated.json()["enterprise_db_exists"] is True
+
+    m_populated = _parse_prometheus(session.get(METRICS_URL).text)
+    assert m_populated["energytrace_enterprise_plants_total"] == [("", 2.0)]
+    assert m_populated["energytrace_enterprise_telemetry_rows_total"] == [("", 3.0)]
+
+    # Corrupt enterprise DB: health becomes degraded with enterprise_db_exists=True and zero path leakage; metrics degrade gracefully to 0.
+    corrupt_ent_db = tmp_path / "corrupt_enterprise.db"
+    corrupt_ent_db.write_bytes(b"corrupt-enterprise-sqlite-bytes")
+    monkeypatch.setenv("ENERGY_ENTERPRISE_DB", str(corrupt_ent_db))
+
+    h_corrupt = session.get(HEALTH_URL)
+    assert h_corrupt.status_code == 200
+    assert h_corrupt.json()["status"] == "degraded"
+    assert h_corrupt.json()["enterprise_db_exists"] is True
+    assert str(corrupt_ent_db) not in h_corrupt.text and "corrupt_enterprise.db" not in h_corrupt.text
+
+    m_corrupt = _parse_prometheus(session.get(METRICS_URL).text)
+    assert m_corrupt["energytrace_enterprise_plants_total"] == [("", 0.0)]
+    assert m_corrupt["energytrace_enterprise_telemetry_rows_total"] == [("", 0.0)]

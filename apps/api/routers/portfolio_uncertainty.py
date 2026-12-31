@@ -1,7 +1,9 @@
 """FastAPI router for cross-plant portfolio uncertainty & stress-test analysis."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+import math
+
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
 
 from apps import portfolio_uncertainty as service
@@ -41,14 +43,22 @@ router = APIRouter(
 @router.get("/demo")
 def uncertainty_demo(
     principal: Reader,
-    tariff_volatility: float = 0.15,
-    forecast_error_std: float = 0.10,
-    forecast_bias: float = 0.0,
-    tariff_correlation: float = 0.65,
-    simulations: int = 2000,
-    seed: int = 42,
+    tariff_volatility: float = Query(0.15, ge=0.0, le=1.0, allow_inf_nan=False),
+    forecast_error_std: float = Query(0.10, ge=0.0, le=1.0, allow_inf_nan=False),
+    forecast_bias: float = Query(0.0, ge=-0.5, le=0.5, allow_inf_nan=False),
+    tariff_correlation: float = Query(0.65, ge=0.0, le=1.0, allow_inf_nan=False),
+    simulations: int = Query(2000, ge=100, le=10000),
+    seed: int = Query(42),
 ):
     """Run Monte Carlo uncertainty analysis on the default OPSD optimal portfolio."""
+    for name, value in (
+        ("tariff_volatility", tariff_volatility),
+        ("forecast_error_std", forecast_error_std),
+        ("forecast_bias", forecast_bias),
+        ("tariff_correlation", tariff_correlation),
+    ):
+        if not math.isfinite(value):
+            raise HTTPException(status_code=422, detail=f"invalid_{name}")
     return service.analyze_demo({
         "tariff_volatility": tariff_volatility,
         "forecast_error_std": forecast_error_std,

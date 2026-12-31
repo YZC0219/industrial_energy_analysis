@@ -276,6 +276,7 @@ def main():
         os.environ["ENERGY_OUTPUT_DIR"] = str(ROOT / "tests/baseline")
         os.environ["ENERGY_DIAGNOSTICS_DB"] = str(ROOT / "var/demo-feedback.sqlite3")
         os.environ["ENERGY_DECISIONS_DB"] = str(ROOT / "var/demo-decisions.sqlite3")
+        os.environ["ENERGY_ENTERPRISE_DB"] = str(ROOT / "var/demo-enterprise.sqlite3")
         os.environ["LLM_API_URL"] = os.environ["LLM_MODEL"] = ""
         os.environ["ENERGY_REPORT_HTML"] = str(_ensure_demo_report(ROOT / "var/demo-report.html"))
     url = f"http://127.0.0.1:{args.port}/decisions"

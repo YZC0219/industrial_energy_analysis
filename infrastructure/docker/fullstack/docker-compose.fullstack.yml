@@ -31,6 +31,7 @@ services:
       ENERGY_REDIS_URL: "redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0"
       ENERGY_DECISIONS_DB: /var/lib/energytrace/decisions.sqlite3
       ENERGY_DIAGNOSTICS_DB: /var/lib/energytrace/feedback.sqlite3
+      ENERGY_ENTERPRISE_DB: /var/lib/energytrace/enterprise_data.db
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_DATABASE: "${MYSQL_DATABASE:-energy_analysis}"
