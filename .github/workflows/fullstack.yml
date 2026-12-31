@@ -1,0 +1,143 @@
+name: Full-stack CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/agent-workbench/**"
+      - "apps/web/portfolio-studio/**"
+      - "apps/api/**"
+      - "apps/platform.py"
+      - "infrastructure/docker/fullstack/**"
+      - "tests/test_jwt_auth.py"
+      - "tests/test_portfolio_*.py"
+      - "tests/test_ops_observability.py"
+      - "tools/verify_fullstack_e2e.py"
+      - ".github/workflows/fullstack.yml"
+  pull_request:
+    paths:
+      - "apps/agent-workbench/**"
+      - "apps/web/portfolio-studio/**"
+      - "apps/api/**"
+      - "apps/platform.py"
+      - "infrastructure/docker/fullstack/**"
+      - "tests/test_jwt_auth.py"
+      - "tests/test_portfolio_*.py"
+      - "tests/test_ops_observability.py"
+      - "tools/verify_fullstack_e2e.py"
+      - ".github/workflows/fullstack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fullstack-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend-and-workbench:
+    name: Frontend builds and Agent Workbench tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/agent-workbench/web/package-lock.json
+            apps/web/portfolio-studio/package-lock.json
+
+      - name: Build Agent Workbench React + TypeScript UI
+        working-directory: apps/agent-workbench/web
+        run: npm ci && npm run build
+
+      - name: Build Portfolio Studio React + TypeScript UI
+        working-directory: apps/web/portfolio-studio
+        run: npm ci && npm run build
+
+      - name: Run Agent Workbench Node tests
+        working-directory: apps/agent-workbench
+        run: node --test test/workbench.test.mjs
+
+  backend-jwt-and-compose:
+    name: Backend JWT, portfolio tests, and Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project dependencies
+        run: python -m pip install -e ".[extensions,dev]"
+
+      - name: Run backend JWT, portfolio, and observability tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          TESTS=(
+            tests/test_jwt_auth.py
+            tests/test_portfolio_optimizer.py
+            tests/test_opsd_portfolio_opt.py
+            tests/test_portfolio_ledger.py
+            tests/test_portfolio_dispatch.py
+            tests/test_portfolio_robustness.py
+          )
+          if [ -f tests/test_ops_observability.py ]; then
+            TESTS+=(tests/test_ops_observability.py)
+          fi
+          python -m pytest -q "${TESTS[@]}"
+
+      - name: Validate full-stack Docker Compose YAML structure
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          compose_path = Path("infrastructure/docker/fullstack/docker-compose.fullstack.yml")
+          nginx_path = Path("infrastructure/docker/fullstack/nginx.conf")
+          assert compose_path.is_file(), f"Missing {compose_path}"
+          assert nginx_path.is_file() and nginx_path.stat().st_size > 0, (
+              f"Missing or empty {nginx_path}"
+          )
+
+          doc = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+          assert isinstance(doc, dict), "Compose file must parse to a YAML mapping"
+
+          services = doc.get("services")
+          assert isinstance(services, dict), "Missing services mapping"
+          required_services = {"nginx", "backend", "redis", "mysql"}
+          missing_services = sorted(required_services - set(services))
+          assert not missing_services, f"Missing required services: {missing_services}"
+
+          volumes = doc.get("volumes")
+          assert isinstance(volumes, dict) and "decisions_data" in volumes, (
+              "Missing decisions_data top-level volume"
+          )
+
+          backend_volumes = services["backend"].get("volumes") or []
+          assert any("decisions_data:" in str(v) for v in backend_volumes), (
+              "backend service must mount decisions_data volume"
+          )
+
+          networks = doc.get("networks")
+          assert isinstance(networks, dict) and "internal" in networks, (
+              "Missing internal network definition"
+          )
+          assert (networks["internal"] or {}).get("internal") is True, (
+              "internal network must declare internal: true"
+          )
+
+          print("Validated full-stack Compose services:", sorted(services))
+          PY

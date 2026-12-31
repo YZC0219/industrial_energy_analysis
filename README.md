@@ -104,6 +104,17 @@ Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd
 
 在决策工作台的「模拟工厂」里选「表面处理车间 · 2025-11」。想试试从新建任务到复核的全过程，可以照着[操作示例](docs/工业能源智能决策平台.md)走一遍。任务保存在本机，关掉页面后还能接着看。
 
+## 全栈能力与容器化部署
+
+在原有单进程演示工作台之外，仓库补充了独立前后端、认证与生产部署栈，均保持对既有 `/decisions` 页面与冻结 v1 API 的兼容：
+
+- **React 19 + TypeScript 跨厂投资组合工作台（`/studio`）**：位于 `apps/web/portfolio-studio/`，提供预算有效前沿交互图、CSV 批量导入、SHA-256 立项审批、原子下发与三口径（锁定预计 / 历史演练 / 现场实测）执行追踪，Access Token 仅驻留运行内存。详见[跨厂投资组合优化](docs/opsd-portfolio-optimization.md)。
+- **Node.js + SSE + React 多 Agent 协作台（`apps/agent-workbench/`）**：提供标准 `GET /api/events` 实时流推送（32 连接上限、心跳清理、双密钥脱敏与优雅关闭），配套 React 19 + TypeScript + Tailwind 前端并保留 `/legacy` 原版回退。
+- **HS256 JWT 认证与原子刷新轮换（`ENERGY_AUTH_MODE=jwt`）**：纯标准库实现 HS256 签名与 PBKDF2-SHA256 口令哈希，支持 HttpOnly `SameSite=Lax` Refresh Cookie 原子轮换（内存锁或 Redis `SET NX EX`）与权限实时重载，完整保留既有 `disabled` / `token` 模式。
+- **Docker Compose + Nginx 生产部署栈（`infrastructure/docker/fullstack/`）**：非 root FastAPI 容器与多阶段构建前端 Nginx（SSE 禁缓冲、登录限流与 TLS 模板），MySQL / Redis / FastAPI 隔离在内网，审批与任务账本由 `decisions_data` 持久卷保存。
+
+可运行 `python -m tools.verify_fullstack_e2e --skip-npm` 执行一键全栈体检（YAML 校验、Node 回归与后端 JWT / 下发回归），完整构建与容器部署步骤见[全栈部署指南](docs/fullstack-deployment.md)。
+
 ## 模拟工厂报告里有什么
 
 报告覆盖 **8 个车间、6 种能源、731 天**。下表汇总了模拟工厂 2024 至 2025 年的用能情况，复现时使用随机种子 `20240918`。
@@ -240,3 +251,4 @@ node tools/verify_filter.mjs
 | [指标字典](docs/指标字典.md) | [阶段二 · 预测与归因](docs/阶段二_预测与智能归因.md) | [学习计划](docs/两个月项目学习计划.md) |
 | [工程复盘](docs/问题发现与工程复盘.md) | [阶段三 · 实时管道](docs/阶段三_数据质量与实时管道.md) | [阶段四 · 服务化交付](docs/阶段四_服务化与可视化交付.md) |
 | [交付边界](docs/项目交付与剩余事项.md) | [阶段五 · 能效情景](docs/阶段五_能效基线与节能情景.md) | [真实数据展示页](docs/phase5.html) |
+| [全栈部署指南](docs/fullstack-deployment.md) | [跨厂投资组合优化](docs/opsd-portfolio-optimization.md) | [全栈体检脚本](tools/verify_fullstack_e2e.py) |

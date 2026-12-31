@@ -102,6 +102,17 @@ If port `8020` is busy, add `--port 8021` and use that port in the links above.
 
 For the [simulated factory](http://127.0.0.1:8020/decisions), choose **表面处理车间 · 2025-11**. The simulated factory interface is in Chinese. The [English walkthrough](docs/工业能源智能决策平台.md#energytrace-industrial-energy-decision-support) takes you from that alert to a completed review. The app saves tasks locally so you can pick up where you left off.
 
+## Full-stack capabilities and container deployment
+
+Alongside the single-process local workbench, the repository includes a modular full-stack web, authentication, and container stack while keeping the existing `/decisions` UI and frozen v1 API intact:
+
+- **React 19 + TypeScript Portfolio Studio (`/studio`)**: Built under `apps/web/portfolio-studio/`, covering interactive budget frontiers, bulk CSV import, SHA-256 proposal approval, atomic dispatch, and separated tracking for locked estimates, replay comparisons, and verified field savings with in-memory access tokens. See [Cross-site portfolio optimization](docs/opsd-portfolio-optimization.md#english).
+- **Node.js + SSE + React Multi-Agent Workbench (`apps/agent-workbench/`)**: Standard `GET /api/events` Server-Sent Events streaming (32-client cap, heartbeat cleanup, multi-secret scrubbing, graceful shutdown) paired with a React 19 + TypeScript + Tailwind frontend and `/legacy` fallback.
+- **HS256 JWT authentication & atomic refresh rotation (`ENERGY_AUTH_MODE=jwt`)**: Python stdlib HS256 signing and PBKDF2-SHA256 password hashes with HttpOnly `SameSite=Lax` refresh cookie atomic rotation (in-memory or Redis `SET NX EX`) and live permission reload, preserving existing `disabled` and `token` modes.
+- **Docker Compose + Nginx deployment stack (`infrastructure/docker/fullstack/`)**: Non-root FastAPI backend and multi-stage Node-to-Nginx frontend (SSE unbuffered proxy, login rate limiting, TLS template), isolating MySQL, Redis, and FastAPI on an internal network with persistent `decisions_data` ledger storage.
+
+Run `python -m tools.verify_fullstack_e2e --skip-npm` for a repeatable full-stack health check (Compose/CI YAML validation, Node workbench tests, and JWT/dispatch pytest suites). See the [Full-stack deployment guide](docs/fullstack-deployment.md#english) for build and container instructions.
+
 ## What’s in the simulated report?
 
 The simulation covers **8 workshops, 6 energy sources and 731 days** in 2024–2025. The data generator uses seed `20240918`.
@@ -200,3 +211,4 @@ The following guides are in Chinese.
 - [Forecasting](docs/阶段二_预测与智能归因.md) · [Real-time data](docs/阶段三_数据质量与实时管道.md) · [Recovery and retries](docs/告警与整体验收复验_20261004.md)
 - [Reports and APIs](docs/语义层消费迁移_报告与API.md) · [Metabase](docs/Metabase语义层迁移.md) · [Delivery](docs/阶段四_服务化与可视化交付.md)
 - [Energy baselines](docs/阶段五_能效基线与节能情景.md) · [Scheduling](docs/工业数据生命周期_四方向扩展.md) · [Experiments and next steps](docs/项目交付与剩余事项.md)
+- [Full-stack deployment](docs/fullstack-deployment.md#english) · [Portfolio optimization](docs/opsd-portfolio-optimization.md#english) · [Full-stack verifier](tools/verify_fullstack_e2e.py)
