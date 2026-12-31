@@ -4,14 +4,20 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
+import time
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from apps.api.routers.auth import router as auth_router
 from apps.api.routers.decisions import router
 from apps.api.routers.equipment_schedule import router as equipment_schedule
+from apps.api.routers.ops import normalize_path_group, record_http_request, router as ops_router
 from apps.api.routers.opsd_tasks import router as meter_tasks
 from apps.decisions import is_demo
 from apps.api.app import app as legacy, entry_page as application_entry_page
@@ -19,15 +25,104 @@ from apps.api.app import app as legacy, entry_page as application_entry_page
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "apps" / "web" / "decision_ui"
 STUDIO_DIST = ROOT / "apps" / "web" / "portfolio-studio" / "dist"
+_REQUEST_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,64}\Z", re.ASCII)
+_STATIC_META_PATHS = frozenset({
+    "/openapi.json",
+    "/decisions/openapi.json",
+    "/docs",
+    "/decisions/docs",
+    "/docs/oauth2-redirect",
+    "/redoc",
+})
+
+
+def _resolve_request_id(scope: Scope) -> str:
+    raw_headers = scope.get("headers") or ()
+    matches = [value for key, value in raw_headers if key.lower() == b"x-request-id"]
+    if len(matches) == 1:
+        candidate = matches[0].decode("latin-1")
+        if _REQUEST_ID_RE.fullmatch(candidate):
+            return candidate
+    return uuid4().hex[:16]
+
+
+def _resolve_path_group(scope: Scope, raw_path: str, status_code: int) -> str:
+    route = scope.get("route")
+    route_path = getattr(route, "path", None)
+    if isinstance(route_path, str) and route_path and not hasattr(route, "routes"):
+        return normalize_path_group(route_path)
+    if raw_path in _STATIC_META_PATHS:
+        return raw_path
+    if status_code == 404:
+        return "/unmatched"
+    return normalize_path_group(raw_path)
+
+
+class ObservabilityMiddleware:
+    """Lightweight pure-ASGI middleware for Request-ID, latency headers, and metrics."""
+
+    def __init__(self, asgi_app: ASGIApp) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = _resolve_request_id(scope)
+        state = scope.setdefault("state", {})
+        if isinstance(state, dict):
+            state["request_id"] = request_id
+
+        method = str(scope.get("method") or "GET")
+        raw_path = str(scope.get("path") or "/")
+        start = time.perf_counter()
+        recorded = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal recorded
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                elapsed_ms = max(0.0, (time.perf_counter() - start) * 1000.0)
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                headers["X-Response-Time-Ms"] = f"{elapsed_ms:.2f}"
+                if not recorded:
+                    recorded = True
+                    record_http_request(
+                        method,
+                        _resolve_path_group(scope, raw_path, status_code),
+                        status_code,
+                        elapsed_ms,
+                    )
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception:
+            if not recorded:
+                recorded = True
+                elapsed_ms = max(0.0, (time.perf_counter() - start) * 1000.0)
+                record_http_request(
+                    method,
+                    _resolve_path_group(scope, raw_path, 500),
+                    500,
+                    elapsed_ms,
+                )
+            raise
+
+
 app = FastAPI(
     title="能迹 EnergyTrace——工业能源智能决策平台",
     version="2.0.0", docs_url="/decisions/docs", openapi_url="/decisions/openapi.json",
     redoc_url=None, swagger_ui_oauth2_redirect_url=None,
 )
+app.add_middleware(ObservabilityMiddleware)
 app.include_router(router)
 app.include_router(meter_tasks)
 app.include_router(equipment_schedule)
 app.include_router(auth_router)
+app.include_router(ops_router)
 
 
 @app.get("/applications", include_in_schema=False)
