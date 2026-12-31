@@ -53,7 +53,9 @@ export async function openReplan({id, $, page, request, run, back, focus}) {
       function toggle() {
         manual.hidden = source.value !== 'manual';
         manual.querySelectorAll('input').forEach(input=>input.disabled=manual.hidden);
-        node.querySelector('[data-reference]').textContent = referenceHint(frame.items[node.dataset.basis],source.value);
+        const hint = referenceHint(frame.items[node.dataset.basis],source.value);
+        source.setCustomValidity(source.value === 'unavailable' ? hint : '');
+        node.querySelector('[data-reference]').textContent = hint;
       }
       source.onchange = toggle;
       toggle();

@@ -161,6 +161,26 @@ def exercise(page, url, folder):
     assert trace["expected"]["total_net_yuan"] == 37.8
     current = page.request.get(base + path).json()
     assert current["snapshot"] == proposal["snapshot"]
+    # A previously selected field reference can lose eligibility. Never silently
+    # substitute the higher approved estimate when the editor reloads.
+    def missing_reference(route):
+        response = route.fetch()
+        frame = response.json()
+        for row in frame["items"]:
+            row["reference_options"] = []
+        route.fulfill(response=response, json=frame)
+
+    page.route(base + path + "/replan", missing_reference, times=1)
+    page.click("#rpRefresh")
+    expect(evidence.locator("select")).to_have_value("unavailable")
+    assert not evidence.locator("select").evaluate("el=>el.checkValidity()")
+    expect(panel).to_contain_text("¥13.20")
+    expect(evidence).to_contain_text("no longer eligible")
+    inspect("unavailable-review", top=True)
+    evidence.locator("select").select_option("")
+    assert evidence.locator("select").evaluate("el=>el.checkValidity()")
+    page.click("#rpPreview")
+    expect(panel.locator(".rp-totals")).to_contain_text("¥37.80")
     assert not failed and not errors, (failed, errors)
     return dict(views=sizes, errors=errors, failed=failed, revisions=current["revision"])
 

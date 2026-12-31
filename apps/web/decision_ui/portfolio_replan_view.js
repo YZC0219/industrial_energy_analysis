@@ -37,12 +37,14 @@ function basis(r, i, c) {
   const ref = Object.hasOwn(c.references,r.id) ? c.references[r.id] : null;
   const manual = ref?.reported_net_yuan != null;
   const options = r.reference_options;
+  const missing = ref?.field_task_id && !options.some(o=>o.field_task_id === ref.field_task_id);
   const low = options.filter(o => o.difference_per_run_yuan < 0);
   const choice = options.map(o => `<option value="${esc(o.field_task_id)}" ${ref?.field_task_id === o.field_task_id ? 'selected' : ''}>
     ${esc(o.last_day)} · ${money(o.average_day_yuan)}${t('/天','/day')} · ${esc(o.field_task_id.slice(0,6))}</option>`).join('');
   return `<div class="rp-basis" data-basis="${i}">
     <label>${esc(planTitle(r))}
       <select data-source>
+        ${missing ? `<option value="unavailable" selected disabled>${t('原核验记录不可用','Review unavailable')}</option>` : ''}
         <option value="">${t('按立项预计','Approved estimate')} · ${money(r.net_yuan)}</option>
         ${choice}
         <option value="manual" ${manual ? 'selected' : ''}>${t('外部填报 · 仅试算','Reported · estimate only')}</option>
@@ -64,6 +66,8 @@ function basis(r, i, c) {
 
 export function referenceHint(row, value) {
   if (!value) return '';
+  if (value === 'unavailable') return t('原记录已不符合引用条件，请重新选择收益依据。',
+    'The saved review is no longer eligible. Choose a basis before previewing.');
   if (value === 'manual') return t('填入扣除投入及执行成本后的净额。','Include upfront and execution costs.');
   const f = row.reference_options.find(o=>o.field_task_id===value);
   if (!f) return '';
