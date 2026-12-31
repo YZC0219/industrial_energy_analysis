@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError, clearMemoryToken, studioApi } from './api/client';
 import { BudgetFrontier } from './components/BudgetFrontier';
+import { EquipmentScheduleTab } from './components/EquipmentScheduleTab';
 import { LoginDialog } from './components/LoginDialog';
+import { MvSummaryTab } from './components/MvSummaryTab';
 import type {
   AuthUser,
   CustomProject,
@@ -10,6 +12,14 @@ import type {
   PortfolioResult,
   ProposalsResponse,
 } from './types/portfolio';
+
+type StudioTab = 'portfolio' | 'equipment' | 'mv';
+
+const STUDIO_TABS: readonly { id: StudioTab; label: string; desc: string }[] = [
+  { id: 'portfolio', label: '跨厂投资组合优化', desc: '0-1 MILP · 审批与原子下发' },
+  { id: 'equipment', label: '设备级 MILP 排程', desc: '24 小时启停与电价避峰' },
+  { id: 'mv', label: '跨厂 M&V 实测汇总', desc: '分厂核验与四口径隔离' },
+];
 
 function fmtYuan(v: number | null | undefined): string {
   if (v == null) return '—';
@@ -25,6 +35,7 @@ const STATUS_ZH: Record<string, string> = {
 };
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<StudioTab>('portfolio');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [defaults, setDefaults] = useState<DefaultsResponse | null>(null);
@@ -254,6 +265,7 @@ export function App() {
   async function handleLogout() {
     await studioApi.logout();
     clearMemoryToken();
+    setActiveTab('portfolio');
     setUser(null);
     setResult(null);
     setProposals(null);
@@ -291,14 +303,45 @@ export function App() {
             )}
           </div>
         </div>
+        <nav
+          aria-label="工作台视图切换"
+          className="mx-auto max-w-7xl border-t border-slate-800/80 px-4 py-2"
+        >
+          <div role="tablist" className="flex flex-wrap gap-2">
+            {STUDIO_TABS.map(tab => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs transition ${
+                    selected
+                      ? 'border-emerald-500 bg-emerald-500/15 font-semibold text-emerald-200'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:bg-slate-900'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="hidden text-[10px] font-normal text-slate-400 sm:inline">
+                    {tab.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5">
-        {error && (
-          <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
-            {error}
-          </div>
-        )}
+        {activeTab === 'portfolio' && (
+          <>
+            {error && (
+              <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
+                {error}
+              </div>
+            )}
 
         {/* Controls & KPIs */}
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -625,6 +668,16 @@ export function App() {
               </div>
             </div>
           </section>
+        )}
+          </>
+        )}
+
+        {activeTab === 'equipment' && user && !needsLogin && (
+          <EquipmentScheduleTab onUnauthorized={() => setNeedsLogin(true)} />
+        )}
+
+        {activeTab === 'mv' && user && !needsLogin && (
+          <MvSummaryTab onUnauthorized={() => setNeedsLogin(true)} />
         )}
       </main>
 

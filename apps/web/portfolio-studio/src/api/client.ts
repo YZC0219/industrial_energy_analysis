@@ -1,4 +1,10 @@
 import type {
+  EquipmentDemoResponse,
+  EquipmentScheduleInputs,
+  EquipmentSimulateResponse,
+} from '../types/equipment';
+import type { MvSummaryResponse } from '../types/mv';
+import type {
   AuthUser,
   DefaultsResponse,
   ExecutionStatus,
@@ -123,4 +129,18 @@ export const studioApi = {
     }),
   executionStatus: (proposalId: string) =>
     fetchApi<ExecutionStatus>(`/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(proposalId)}/execution`),
+  equipmentDemo: () =>
+    fetchApi<EquipmentDemoResponse>('/api/v2/decisions/equipment-schedule/demo'),
+  equipmentSimulate: (payload: EquipmentScheduleInputs) =>
+    fetchApi<EquipmentSimulateResponse>('/api/v2/decisions/equipment-schedule/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  mvPortfolioSummary: (params?: { start?: string; end?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.start) query.set('start', params.start);
+    if (params?.end) query.set('end', params.end);
+    const qs = query.toString();
+    return fetchApi<MvSummaryResponse>(`/api/v2/decisions/opsd/portfolio/summary${qs ? `?${qs}` : ''}`);
+  },
 };

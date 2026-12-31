@@ -26,7 +26,7 @@ def main() -> None:
             "admin": {
                 "subject": "studio_admin",
                 "role": "plant_admin",
-                "allowed_plant_ids": ["REAL_OPSD_DE"],
+                "allowed_plant_ids": ["REAL_OPSD_DE", "P01"],
                 "password_hash": auth.hash_password("StudioPass!2026", iterations=100_000),
             }
         }
@@ -77,7 +77,50 @@ def main() -> None:
                 page.get_by_role("button", name="10 万元多厂预算演练").click()
                 expect(page.get_by_text("¥154,500.00").first).to_be_visible(timeout=10000)
 
-                # 5. Logout clears memory token & re-shows login dialog
+                # 5. Switch to Tab 2 (Equipment MILP Schedule) -> verify demo solve, adjust constraints, re-solve live
+                page.get_by_role("tab", name="设备级 MILP 排程").click()
+                expect(page.get_by_text("单日设备级 MILP 排程仿真")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("约束核验通过 (constraints_reconciled)")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("¥2,878.00")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("¥1,994.62")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("¥883.38")).to_be_visible(timeout=10000)
+                expect(page.get_by_role("img", name="24 小时设备排程功率产量与分时电价图")).to_be_visible(timeout=10000)
+
+                page.get_by_label("heat min_rate").fill("5")
+                page.get_by_label("heat min_down").fill("4")
+                page.get_by_label("heat maintenance_hours").fill("0,1,5")
+                page.get_by_label("machine min_rate").fill("5")
+                page.get_by_label("machine min_down").fill("4")
+                page.get_by_label("machine maintenance_hours").fill("0,1,5")
+                page.get_by_role("button", name="重新求解 MILP 排程").click()
+                expect(page.get_by_text("¥2,356.25")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("¥521.75")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("检修窗口")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("检修", exact=True).first).to_be_visible(timeout=10000)
+                expect(page.get_by_text("约束核验通过 (constraints_reconciled)")).to_be_visible(timeout=10000)
+                page.get_by_role("button", name="产量 vs 电价").click()
+                expect(page.get_by_role("img", name="24 小时设备排程功率产量与分时电价图")).to_be_visible(timeout=10000)
+
+                # 6. Switch to Tab 3 (Cross-Plant M&V Summary) -> verify totals, per-site cards, strict null display, UTC filter
+                page.get_by_role("tab", name="跨厂 M&V 实测汇总").click()
+                expect(page.get_by_text("全集团跨厂 M&V 总览 (all)")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("industrial1")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("industrial2")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("industrial3")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("暂无核验数据").first).to_be_visible(timeout=10000)
+                expect(page.get_by_text("2 项演练")).to_be_visible(timeout=10000)
+
+                page.get_by_label("实测开始日期 (UTC)").fill("2016-11-01")
+                page.get_by_label("实测结束日期 (UTC)").fill("2016-11-30")
+                page.get_by_role("button", name="应用 UTC 筛选").click()
+                expect(page.get_by_text("2016-11-01 → 2016-11-30 UTC")).to_be_visible(timeout=10000)
+                page.get_by_role("button", name="全部实测日").click()
+                expect(page.get_by_text("全部实测日 (UTC)")).to_be_visible(timeout=10000)
+
+                ls_len_end = page.evaluate("() => window.localStorage.length + window.sessionStorage.length")
+                assert ls_len_end == 0, f"Tokens must NEVER be stored in Web Storage, found {ls_len_end} keys"
+
+                # 7. Logout clears memory token & re-shows login dialog
                 page.get_by_role("button", name="退出登录").click()
                 expect(page.get_by_role("dialog", name="能迹 JWT 身份登录")).to_be_visible(timeout=10000)
             finally:
