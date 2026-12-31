@@ -178,6 +178,11 @@ output/extensions/browser_semantic_19b2834f6615/*
 output/extensions/browser_semantic_ef2a191c0f23/*
 !output/extensions/browser_semantic_ef2a191c0f23/report.json
 
+# Node & modern frontend build artifacts (reproducible via npm run build)
+node_modules/
+apps/agent-workbench/web/dist/
+apps/web/portfolio-studio/dist/
+
 # Local experiment copies, scratch space and reproducible paper packages
 /tmp/
 pytest_cache/

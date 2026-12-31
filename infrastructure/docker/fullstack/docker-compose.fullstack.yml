@@ -1,0 +1,92 @@
+name: energytrace-fullstack
+
+services:
+  nginx:
+    build:
+      context: ../../..
+      dockerfile: infrastructure/docker/fullstack/Dockerfile.frontend
+    ports:
+      - "${ENERGY_HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - public
+      - internal
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../../..
+      dockerfile: infrastructure/docker/fullstack/Dockerfile.backend
+    environment:
+      ENERGY_ENV: production
+      ENERGY_DATA_BACKEND: "${ENERGY_DATA_BACKEND:-csv}"
+      ENERGY_OUTPUT_DIR: /app/tests/baseline
+      ENERGY_AUTH_MODE: jwt
+      ENERGY_JWT_SECRET: "${ENERGY_JWT_SECRET:?Set a >=32 char random ENERGY_JWT_SECRET in .env}"
+      ENERGY_JWT_USERS_JSON: "${ENERGY_JWT_USERS_JSON:?Set PBKDF2-SHA256 user records in .env}"
+      ENERGY_JWT_COOKIE_SECURE: "${ENERGY_JWT_COOKIE_SECURE:-0}"
+      ENERGY_JWT_REVOCATION_BACKEND: redis
+      ENERGY_REDIS_URL: "redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0"
+      ENERGY_DECISIONS_DB: /var/lib/energytrace/decisions.sqlite3
+      ENERGY_DIAGNOSTICS_DB: /var/lib/energytrace/feedback.sqlite3
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-energy_analysis}"
+      MYSQL_USER: "${MYSQL_USER:-energy_reader}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+    volumes:
+      - decisions_data:/var/lib/energytrace
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"
+    networks:
+      - internal
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-energy_analysis}"
+      MYSQL_USER: "${MYSQL_USER:-energy_reader}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    networks:
+      - internal
+    restart: unless-stopped
+
+networks:
+  public:
+  internal:
+    internal: true
+
+volumes:
+  decisions_data:
+  redis_data:
+  mysql_data:

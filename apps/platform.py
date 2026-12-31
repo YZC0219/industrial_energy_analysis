@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
+from apps.api.routers.auth import router as auth_router
 from apps.api.routers.decisions import router
 from apps.api.routers.equipment_schedule import router as equipment_schedule
 from apps.api.routers.opsd_tasks import router as meter_tasks
@@ -17,6 +18,7 @@ from apps.api.app import app as legacy, entry_page as application_entry_page
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "apps" / "web" / "decision_ui"
+STUDIO_DIST = ROOT / "apps" / "web" / "portfolio-studio" / "dist"
 app = FastAPI(
     title="能迹 EnergyTrace——工业能源智能决策平台",
     version="2.0.0", docs_url="/decisions/docs", openapi_url="/decisions/openapi.json",
@@ -25,6 +27,7 @@ app = FastAPI(
 app.include_router(router)
 app.include_router(meter_tasks)
 app.include_router(equipment_schedule)
+app.include_router(auth_router)
 
 
 @app.get("/applications", include_in_schema=False)
@@ -79,6 +82,60 @@ def asset(asset: str):
 def readonly_meter():
     return JSONResponse({"detail": "公开电表仅支持读取 / Read-only meter data"},
                         status_code=405, headers={"Allow": "GET"})
+
+
+# Serve built React + TypeScript Portfolio Studio at /studio (leaves /decisions and v1 untouched).
+_STUDIO_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+def _studio_file(rel_path: str):
+    if not STUDIO_DIST.is_dir():
+        return JSONResponse(
+            {"detail": "React Studio 前端尚未构建，请先在 apps/web/portfolio-studio 运行 npm run build"},
+            status_code=503,
+        )
+    dist_real = STUDIO_DIST.resolve()
+    target = (dist_real / rel_path).resolve()
+    try:
+        target.relative_to(dist_real)
+    except ValueError:
+        return JSONResponse({"detail": "资源不存在"}, 404)
+    if not target.is_file():
+        return JSONResponse({"detail": "资源不存在"}, 404)
+    media = _STUDIO_MIME.get(target.suffix.lower())
+    if not media:
+        return JSONResponse({"detail": "资源不存在"}, 404)
+    cache = "public, max-age=31536000, immutable" if rel_path.startswith("assets/") else "no-cache"
+    return FileResponse(target, media_type=media, headers={
+        "Cache-Control": cache,
+        "Referrer-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+    })
+
+
+@app.get("/studio", include_in_schema=False)
+def studio_redirect():
+    return RedirectResponse("/studio/")
+
+
+@app.get("/studio/", include_in_schema=False)
+def studio_index():
+    return _studio_file("index.html")
+
+
+@app.get("/studio/{asset_path:path}", include_in_schema=False)
+def studio_asset(asset_path: str):
+    if ".." in asset_path or "\\" in asset_path or not asset_path:
+        return JSONResponse({"detail": "资源不存在"}, 404)
+    return _studio_file(asset_path)
 
 
 # Explicit routes take precedence. Mounting does not mutate the v1 route table or schema.

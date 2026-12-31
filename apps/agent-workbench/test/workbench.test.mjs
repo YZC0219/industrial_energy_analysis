@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { createApp, codexResult, googleAgentArgs, isAntigravityCli, runProcess } from '../server.mjs';
+import http from 'node:http';
+import { createApp, codexArgs, codexResult, googleAgentArgs, isAntigravityCli, runProcess, scrubSecrets, validateCodexEffort } from '../server.mjs';
 import { installedGeminiEntry } from '../gemini-entry.mjs';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -152,4 +153,190 @@ test('Antigravity CLI 通过 stdin 传参且不使用 -p，旧版 Gemini CLI 保
 test('进程适配器通过 stdin 传递 Unicode 任务，无 shell 展开', async () => {
   const output = await runProcess(process.execPath, ['-e', 'process.stdin.setEncoding("utf8"); let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>process.stdout.write(s));'], { cwd: root, input: '中文任务 $(never-execute) `literal`' });
   assert.equal(output, '中文任务 $(never-execute) `literal`');
+});
+
+async function listenApp(t, options = {}) {
+  const dataDir = fs.mkdtempSync(path.join(root, 'data', 'test-sse-'));
+  const app = createApp({ dataDir, ...options });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  t.after(async () => { await app.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  return { app, port, dataDir };
+}
+
+function openSse(port, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const events = [];
+    let buf = '';
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/events', method: 'GET', headers: { Host: `127.0.0.1:${port}`, ...headers } }, res => {
+      res.setEncoding('utf8');
+      res.on('data', chunk => {
+        buf += chunk;
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          let event = 'message', data = '';
+          for (const line of raw.split('\n')) {
+            if (line.startsWith('event:')) event = line.slice(6).trim();
+            if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          try { events.push({ event, data: JSON.parse(data) }); } catch { events.push({ event, data }); }
+        }
+      });
+      resolve({ req, res, events, close: () => { req.destroy(); res.destroy(); } });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function waitFor(predicate, timeoutMs = 3000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (predicate()) return;
+    await new Promise(r => setTimeout(r, 15));
+  }
+  throw new Error('等待条件超时');
+}
+
+test('SSE 真实连接：首包快照、任务未结束前实时日志、心跳清理与优雅关闭', async t => {
+  let release;
+  const { app, port } = await listenApp(t, {
+    sseHeartbeatMs: 40,
+    invokeOverride: async ({ onLog }) => {
+      onLog('LIVE_MIDFLIGHT_LOG_LINE');
+      await new Promise(resolve => { release = resolve; });
+      return 'FINAL_RESULT';
+    },
+  });
+  const projRes = await fetch(`http://127.0.0.1:${port}/api/projects`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'SSE项目', directory: root, description: 'test' }),
+  });
+  const proj = await projRes.json();
+
+  const sse = await openSse(port);
+  assert.equal(sse.res.statusCode, 200);
+  assert.match(sse.res.headers['content-type'], /text\/event-stream/);
+  await waitFor(() => sse.events.some(e => e.event === 'state'));
+  assert.equal(app.broker.stats().clients, 1);
+  assert.equal(app.broker.stats().heartbeatActive, true);
+
+  // Submit job and verify mid-flight job.log arrives BEFORE release()!
+  const jobRes = await fetch(`http://127.0.0.1:${port}/api/jobs`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: proj.id, goal: '流式测试', steps: [{ roleId: 'review', provider: 'deepseek' }] }),
+  });
+  assert.equal(jobRes.status, 201);
+  await waitFor(() => sse.events.some(e => e.event === 'job.log' && e.data.entry?.text === 'LIVE_MIDFLIGHT_LOG_LINE'));
+  assert.ok(sse.events.some(e => e.event === 'job.updated'));
+  release();
+  await waitFor(() => sse.events.some(e => e.event === 'job.updated' && e.data.job?.status === 'completed'));
+
+  // Active SSE client must NOT hang app.close(), and close() must be idempotent + clear heartbeat!
+  const t0 = Date.now();
+  await app.close();
+  await app.close();
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(app.broker.stats().clients, 0);
+  assert.equal(app.broker.stats().heartbeatActive, false);
+  sse.close();
+});
+
+test('SSE 并发上限（超过返回 429）、跨站 Origin 拒绝与断连自动释放', async t => {
+  const { app, port } = await listenApp(t, { maxSseClients: 2, sseHeartbeatMs: 5000, invokeOverride: async () => 'ok' });
+  const c1 = await openSse(port);
+  const c2 = await openSse(port);
+  await waitFor(() => app.broker.stats().clients === 2);
+
+  const c3 = await openSse(port);
+  assert.equal(c3.res.statusCode, 429);
+  c3.close();
+
+  const cross = await openSse(port, { Origin: 'https://evil.example' });
+  assert.equal(cross.res.statusCode, 403);
+  cross.close();
+
+  c1.close();
+  await waitFor(() => app.broker.stats().clients === 1);
+  const c4 = await openSse(port);
+  assert.equal(c4.res.statusCode, 200);
+  c2.close(); c4.close();
+  await waitFor(() => app.broker.stats().clients === 0 && app.broker.stats().heartbeatActive === false);
+});
+
+test('双密钥脱敏覆盖 REST、SSE 日志、步骤结果与错误信息', async t => {
+  isolateKey(t);
+  process.env.DEEPSEEK_API_KEY = 'ENV_SUPER_SECRET_999';
+  const { port } = await listenApp(t, {
+    sseHeartbeatMs: 5000,
+    invokeOverride: async ({ onLog }) => {
+      onLog('leak ENV_SUPER_SECRET_999 and LOCAL_SUPER_SECRET_888');
+      return 'result ENV_SUPER_SECRET_999 LOCAL_SUPER_SECRET_888';
+    },
+  });
+  await fetch(`http://127.0.0.1:${port}/api/settings`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deepseekKey: 'LOCAL_SUPER_SECRET_888', timeoutMinutes: 5 }),
+  });
+  const proj = await (await fetch(`http://127.0.0.1:${port}/api/projects`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '脱敏项目', directory: root, description: 'test' }),
+  })).json();
+  const sse = await openSse(port);
+  await waitFor(() => sse.events.some(e => e.event === 'state'));
+  await fetch(`http://127.0.0.1:${port}/api/jobs`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: proj.id, goal: '双密钥测试', steps: [{ roleId: 'review', provider: 'deepseek' }] }),
+  });
+  await waitFor(() => sse.events.some(e => e.event === 'job.updated' && e.data.job?.status === 'completed'));
+  const st = await (await fetch(`http://127.0.0.1:${port}/api/state`)).text();
+  const combined = st + JSON.stringify(sse.events);
+  assert.doesNotMatch(combined, /ENV_SUPER_SECRET_999|LOCAL_SUPER_SECRET_888/);
+  assert.match(combined, /\[密钥已隐藏\]/);
+  assert.equal(scrubSecrets('prefix SECRET_AB suffix', ['SECRET', 'SECRET_AB']), 'prefix [密钥已隐藏] suffix');
+  sse.close();
+});
+
+test('Codex 推理强度严格白名单与防 TOML 注入', async t => {
+  assert.equal(validateCodexEffort(''), '');
+  assert.equal(validateCodexEffort('high'), 'high');
+  for (const bad of ['high ', ' high', 'high\n', 'xhigh', 'LOW', 123, null, {}, []]) {
+    assert.throws(() => validateCodexEffort(bad), /无效/);
+  }
+  const plain = codexArgs('C:\\codex.exe', { allowWrite: false, reasoningEffort: '' });
+  assert.equal(plain.args.some(a => a.includes('model_reasoning_effort')), false);
+  const high = codexArgs('C:\\codex.exe', { allowWrite: false, reasoningEffort: 'high' });
+  assert.ok(high.args.includes('model_reasoning_effort="high"'));
+
+  const { request } = await setup(t, async () => 'ok');
+  assert.equal((await request('/api/settings', 'PUT', { codexReasoningEffort: 'high', timeoutMinutes: 5 })).status, 200);
+  assert.equal((await request('/api/state')).data.settings.codexReasoningEffort, 'high');
+  assert.equal((await request('/api/settings', 'PUT', { codexReasoningEffort: 'high\nevil=1', deepseekModel: 'should-not-apply', timeoutMinutes: 5 })).status, 400);
+  assert.equal((await request('/api/state')).data.settings.deepseekModel, 'deepseek-chat');
+});
+
+test('React web/dist 静态托管安全边界：允许合法构建产物，拒绝路径穿越并保持传统路由兼容', async t => {
+  const fakeDist = fs.mkdtempSync(path.join(root, 'data', 'test-dist-'));
+  fs.mkdirSync(path.join(fakeDist, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(fakeDist, 'index.html'), '<!doctype html><title>Agent 工作台 React</title><script type="module" src="/assets/app.js"></script>');
+  fs.writeFileSync(path.join(fakeDist, 'assets', 'app.js'), 'console.log("ok");');
+  t.after(() => fs.rmSync(fakeDist, { recursive: true, force: true }));
+
+  const { port } = await listenApp(t, { webDistDir: fakeDist, invokeOverride: async () => 'ok' });
+  const home = await fetch(`http://127.0.0.1:${port}/`);
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /Agent 工作台 React/);
+  const asset = await fetch(`http://127.0.0.1:${port}/assets/app.js`);
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get('cache-control') || '', /immutable/);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/app.js`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/legacy`)).status, 200);
+
+  // Raw path traversal before URL normalization must be rejected with 404
+  const rawStatus = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/assets/%2e%2e/server.mjs', method: 'GET' }, res => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject); req.end();
+  });
+  assert.equal(rawStatus, 404);
 });
