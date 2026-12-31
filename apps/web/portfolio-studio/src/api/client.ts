@@ -1,9 +1,28 @@
 import type {
+  DataIngestPayload,
+  DataIngestResponse,
+  EnterprisePlantsResponse,
+  EnterpriseQualityReport,
+  QuarantineListResponse,
+} from '../types/enterpriseData';
+import type {
   EquipmentDemoResponse,
   EquipmentScheduleInputs,
   EquipmentSimulateResponse,
 } from '../types/equipment';
 import type { MvSummaryResponse } from '../types/mv';
+import type {
+  UncertaintyAnalyzePayload,
+  UncertaintyParams,
+  UncertaintyResponse,
+} from '../types/uncertainty';
+import type {
+  ReplanApplyPayload,
+  ReplanApplyResponse,
+  ReplanContextResponse,
+  ReplanPreviewPayload,
+  ReplanPreviewResponse,
+} from '../types/replan';
 import type {
   AuthUser,
   DefaultsResponse,
@@ -82,6 +101,22 @@ async function fetchApi<T>(url: string, init: RequestInit = {}, retryAuth = true
   return parsed as T;
 }
 
+async function fetchText(url: string, retryAuth = true): Promise<string> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+  const res = await fetch(url, { headers, credentials: 'same-origin' });
+  if (res.status === 401 && retryAuth && !url.startsWith('/api/v2/decisions/auth/')) {
+    const refreshed = await refreshOnce();
+    if (refreshed) return fetchText(url, false);
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    throw new ApiError(text || `请求失败 (${res.status})`, res.status);
+  }
+  return text;
+}
+
 export const studioApi = {
   me: () => fetchApi<AuthUser>('/api/v2/decisions/auth/me'),
   login: async (username: string, password: string): Promise<AuthUser> => {
@@ -129,6 +164,24 @@ export const studioApi = {
     }),
   executionStatus: (proposalId: string) =>
     fetchApi<ExecutionStatus>(`/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(proposalId)}/execution`),
+  replanContext: (proposalId: string) =>
+    fetchApi<ReplanContextResponse>(`/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(proposalId)}/replan`),
+  previewReplan: (proposalId: string, payload: ReplanPreviewPayload) =>
+    fetchApi<ReplanPreviewResponse>(
+      `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(proposalId)}/replan/preview`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+  applyReplan: (proposalId: string, payload: ReplanApplyPayload) =>
+    fetchApi<ReplanApplyResponse>(
+      `/api/v2/decisions/opsd/portfolio/proposals/${encodeURIComponent(proposalId)}/replan`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   equipmentDemo: () =>
     fetchApi<EquipmentDemoResponse>('/api/v2/decisions/equipment-schedule/demo'),
   equipmentSimulate: (payload: EquipmentScheduleInputs) =>
@@ -143,4 +196,46 @@ export const studioApi = {
     const qs = query.toString();
     return fetchApi<MvSummaryResponse>(`/api/v2/decisions/opsd/portfolio/summary${qs ? `?${qs}` : ''}`);
   },
+  uncertaintyDemo: (params?: Partial<UncertaintyParams>) => {
+    const query = new URLSearchParams();
+    if (params?.tariff_volatility != null) query.set('tariff_volatility', String(params.tariff_volatility));
+    if (params?.forecast_error_std != null) query.set('forecast_error_std', String(params.forecast_error_std));
+    if (params?.forecast_bias != null) query.set('forecast_bias', String(params.forecast_bias));
+    if (params?.tariff_correlation != null) query.set('tariff_correlation', String(params.tariff_correlation));
+    if (params?.simulations != null) query.set('simulations', String(params.simulations));
+    if (params?.seed != null) query.set('seed', String(params.seed));
+    const qs = query.toString();
+    return fetchApi<UncertaintyResponse>(
+      `/api/v2/decisions/opsd/portfolio/uncertainty/demo${qs ? `?${qs}` : ''}`,
+    );
+  },
+  uncertaintyAnalyze: (payload: UncertaintyAnalyzePayload) =>
+    fetchApi<UncertaintyResponse>('/api/v2/decisions/opsd/portfolio/uncertainty/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uncertaintyProposal: (proposalId: string, params: UncertaintyParams) =>
+    fetchApi<UncertaintyResponse>(
+      `/api/v2/decisions/opsd/portfolio/uncertainty/proposals/${encodeURIComponent(proposalId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(params),
+      },
+    ),
+  dataPlants: () => fetchApi<EnterprisePlantsResponse>('/api/v2/decisions/data/plants'),
+  dataTemplateCsv: (sample = true) =>
+    fetchText(`/api/v2/decisions/data/template.csv?sample=${sample ? 'true' : 'false'}`),
+  dataIngest: (payload: DataIngestPayload) =>
+    fetchApi<DataIngestResponse>('/api/v2/decisions/data/ingest', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  dataQuality: (plantId: string) =>
+    fetchApi<EnterpriseQualityReport>(
+      `/api/v2/decisions/data/quality/${encodeURIComponent(plantId)}`,
+    ),
+  dataQuarantine: (plantId: string, limit = 50) =>
+    fetchApi<QuarantineListResponse>(
+      `/api/v2/decisions/data/quarantine/${encodeURIComponent(plantId)}?limit=${encodeURIComponent(String(limit))}`,
+    ),
 };

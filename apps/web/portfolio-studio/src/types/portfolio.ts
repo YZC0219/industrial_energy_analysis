@@ -123,6 +123,7 @@ export interface ProposalSummary {
   dispatched?: boolean;
   dispatched_task_count?: number;
   dispatch_window_days?: number | null;
+  replan_count?: number;
 }
 
 export interface ProposalsResponse {

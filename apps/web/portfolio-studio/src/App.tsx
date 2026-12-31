@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError, clearMemoryToken, studioApi } from './api/client';
 import { BudgetFrontier } from './components/BudgetFrontier';
+import { EnterpriseDataTab } from './components/EnterpriseDataTab';
 import { EquipmentScheduleTab } from './components/EquipmentScheduleTab';
 import { LoginDialog } from './components/LoginDialog';
 import { MvSummaryTab } from './components/MvSummaryTab';
+import { ReplanTab } from './components/ReplanTab';
+import { UncertaintyTab } from './components/UncertaintyTab';
 import type {
   AuthUser,
   CustomProject,
@@ -13,12 +16,15 @@ import type {
   ProposalsResponse,
 } from './types/portfolio';
 
-type StudioTab = 'portfolio' | 'equipment' | 'mv';
+type StudioTab = 'portfolio' | 'replan' | 'equipment' | 'mv' | 'uncertainty' | 'data';
 
 const STUDIO_TABS: readonly { id: StudioTab; label: string; desc: string }[] = [
   { id: 'portfolio', label: '跨厂投资组合优化', desc: '0-1 MILP · 审批与原子下发' },
+  { id: 'replan', label: '执行偏差与重排', desc: '动态重排 · 核验修正与版本历史' },
   { id: 'equipment', label: '设备级 MILP 排程', desc: '24 小时启停与电价避峰' },
   { id: 'mv', label: '跨厂 M&V 实测汇总', desc: '分厂核验与四口径隔离' },
+  { id: 'uncertainty', label: '收益不确定性', desc: '电价波动 · 预测误差与压力测试' },
+  { id: 'data', label: '企业数据与质量', desc: '增量接入 · 5维质量监控与隔离区' },
 ];
 
 function fmtYuan(v: number | null | undefined): string {
@@ -36,6 +42,7 @@ const STATUS_ZH: Record<string, string> = {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('portfolio');
+  const [replanProposalId, setReplanProposalId] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [defaults, setDefaults] = useState<DefaultsResponse | null>(null);
@@ -629,6 +636,21 @@ export function App() {
                         </p>
                       )}
 
+                      {(item.status === 'approved' || item.status === 'dispatched') && (
+                        <div className="mt-2 flex items-center justify-end border-t border-slate-800/70 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplanProposalId(item.id);
+                              setActiveTab('replan');
+                            }}
+                            className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                          >
+                            执行偏差与重排 →
+                          </button>
+                        </div>
+                      )}
+
                       {exec && (
                         <div className="mt-2 space-y-2 rounded-lg border border-slate-800 bg-slate-900/90 p-2.5 text-[11px]">
                           <div className="flex justify-between text-slate-300">
@@ -672,12 +694,32 @@ export function App() {
           </>
         )}
 
+        {activeTab === 'replan' && user && !needsLogin && (
+          <ReplanTab
+            proposals={proposals?.items ?? []}
+            initialProposalId={replanProposalId}
+            onUnauthorized={() => setNeedsLogin(true)}
+            onReplanApplied={loadProposalsAndExec}
+          />
+        )}
+
         {activeTab === 'equipment' && user && !needsLogin && (
           <EquipmentScheduleTab onUnauthorized={() => setNeedsLogin(true)} />
         )}
 
         {activeTab === 'mv' && user && !needsLogin && (
           <MvSummaryTab onUnauthorized={() => setNeedsLogin(true)} />
+        )}
+
+        {activeTab === 'uncertainty' && user && !needsLogin && (
+          <UncertaintyTab
+            proposals={proposals?.items ?? []}
+            onUnauthorized={() => setNeedsLogin(true)}
+          />
+        )}
+
+        {activeTab === 'data' && user && !needsLogin && (
+          <EnterpriseDataTab onUnauthorized={() => setNeedsLogin(true)} />
         )}
       </main>
 

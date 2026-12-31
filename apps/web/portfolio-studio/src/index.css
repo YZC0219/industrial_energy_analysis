@@ -1,1 +1,47 @@
 @import "tailwindcss";
+
+/* Replan timeline & comparison styling */
+.replan-track {
+  position: relative;
+  height: 0.625rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 0.9);
+  border: 1px solid rgb(51 65 85 / 0.7);
+}
+
+.replan-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 9999px;
+  min-width: 4px;
+}
+
+.replan-bar--before {
+  background: linear-gradient(90deg, rgb(100 116 139 / 0.85), rgb(148 163 184 / 0.9));
+}
+
+.replan-bar--after {
+  background: linear-gradient(90deg, rgb(16 185 129 / 0.9), rgb(52 211 153 / 0.95));
+}
+
+.replan-bar--fixed {
+  background: linear-gradient(90deg, rgb(14 165 233 / 0.85), rgb(56 189 248 / 0.9));
+}
+
+.replan-bar--deferred {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(245 158 11 / 0.25),
+    rgb(245 158 11 / 0.25) 4px,
+    rgb(245 158 11 / 0.08) 4px,
+    rgb(245 158 11 / 0.08) 8px
+  );
+  width: 100%;
+}
+
+.replan-history-card details[open] > summary .replan-chevron {
+  transform: rotate(90deg);
+}
