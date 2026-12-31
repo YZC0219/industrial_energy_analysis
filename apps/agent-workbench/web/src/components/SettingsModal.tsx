@@ -16,6 +16,7 @@ export function SettingsModal({ settings, onClose }: Props) {
   const [codexReasoningEffort, setCodexReasoningEffort] = useState<CodexReasoningEffort>(
     settings.codexReasoningEffort || '',
   );
+  const [maxConcurrency, setMaxConcurrency] = useState<number>(settings.maxConcurrency || 1);
   const [timeoutMinutes, setTimeoutMinutes] = useState(settings.timeoutMinutes);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +33,7 @@ export function SettingsModal({ settings, onClose }: Props) {
         codexPath: codexPath.trim(),
         geminiPath: geminiPath.trim(),
         codexReasoningEffort,
+        maxConcurrency: Number(maxConcurrency),
         timeoutMinutes: Number(timeoutMinutes),
       });
       onClose();
@@ -139,18 +141,33 @@ export function SettingsModal({ settings, onClose }: Props) {
             </label>
           </div>
 
-          <label className="block text-xs text-slate-300">
-            单任务超时时间（1–120 分钟）
-            <input
-              type="number"
-              min={1}
-              max={120}
-              value={timeoutMinutes}
-              onChange={e => setTimeoutMinutes(Number(e.target.value))}
-              className="mt-1 w-36 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              required
-            />
-          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-slate-300">
+              并行任务最大并发槽位（1–4）
+              <select
+                value={maxConcurrency}
+                onChange={e => setMaxConcurrency(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+              >
+                <option value={1}>1（单槽严格串行 FIFO）</option>
+                <option value={2}>2（双路并行）</option>
+                <option value={3}>3（三路并行）</option>
+                <option value={4}>4（四路最大并发）</option>
+              </select>
+            </label>
+            <label className="block text-xs text-slate-300">
+              单任务超时时间（1–120 分钟）
+              <input
+                type="number"
+                min={1}
+                max={120}
+                value={timeoutMinutes}
+                onChange={e => setTimeoutMinutes(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                required
+              />
+            </label>
+          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button

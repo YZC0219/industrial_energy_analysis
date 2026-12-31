@@ -41,6 +41,11 @@ export const workbenchApi = {
     requestJson<JobItem>('/api/jobs', { method: 'POST', body: JSON.stringify(payload) }),
   cancelJob: (jobId: string) =>
     requestJson<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: '{}' }),
+  cleanupWorktrees: (jobId: string) =>
+    requestJson<{ ok: boolean; results: Array<{ branch: string; status: string; reason?: string }> }>(
+      `/api/jobs/${encodeURIComponent(jobId)}/cleanup-worktrees`,
+      { method: 'POST', body: '{}' },
+    ),
   updateSettings: (payload: UpdateSettingsPayload) =>
     requestJson<PublicSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 };

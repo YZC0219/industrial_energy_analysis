@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { workbenchApi } from '../api/client';
 import type {
   JobItem,
+  RuntimeInfo,
   SseJobLogPayload,
   SseJobUpdatedPayload,
   WorkbenchState,
@@ -116,6 +117,16 @@ export function useWorkbenchStream() {
           return res.state;
         });
         if (needsResync) void syncSnapshot(gen);
+      } catch {
+        /* ignore malformed frame */
+      }
+    });
+
+    es.addEventListener('runtime.updated', (evt: MessageEvent<string>) => {
+      if (generationRef.current !== gen) return;
+      try {
+        const runtime = JSON.parse(evt.data) as RuntimeInfo;
+        setState(prev => (prev ? { ...prev, runtime } : prev));
       } catch {
         /* ignore malformed frame */
       }

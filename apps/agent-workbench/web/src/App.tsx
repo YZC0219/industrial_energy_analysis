@@ -7,35 +7,37 @@ import type { JobItem, ProviderId } from './types/workbench';
 interface StepDraft {
   roleId: string;
   provider: ProviderId;
+  stage: number;
+  lane: string;
 }
 
 const PRESETS: Record<string, { label: string; desc: string; steps: StepDraft[] }> = {
+  parallel: {
+    label: '并行多泳道开发',
+    desc: 'S0 架构 → S1 并行三泳道(后/前/测) → S2 汇总审查',
+    steps: [
+      { roleId: 'architecture', provider: 'gemini', stage: 0, lane: 'arch' },
+      { roleId: 'implementation', provider: 'deepseek', stage: 1, lane: 'backend' },
+      { roleId: 'implementation', provider: 'deepseek', stage: 1, lane: 'frontend' },
+      { roleId: 'testing', provider: 'deepseek', stage: 1, lane: 'tests' },
+      { roleId: 'review', provider: 'codex', stage: 2, lane: 'final-review' },
+    ],
+  },
   experiment: {
     label: '架构 → 实验 → 审核',
     desc: 'Gemini 架构 · DeepSeek 实验实现 · Codex 独立审查',
     steps: [
-      { roleId: 'architecture', provider: 'gemini' },
-      { roleId: 'implementation', provider: 'deepseek' },
-      { roleId: 'review', provider: 'codex' },
-    ],
-  },
-  delivery: {
-    label: '全流程交付',
-    desc: '需求 → 架构 → 实现 → 测试 → 审查',
-    steps: [
-      { roleId: 'requirements', provider: 'gemini' },
-      { roleId: 'architecture', provider: 'gemini' },
-      { roleId: 'implementation', provider: 'codex' },
-      { roleId: 'testing', provider: 'codex' },
-      { roleId: 'review', provider: 'deepseek' },
+      { roleId: 'architecture', provider: 'gemini', stage: 0, lane: 'arch' },
+      { roleId: 'implementation', provider: 'deepseek', stage: 1, lane: 'impl' },
+      { roleId: 'review', provider: 'codex', stage: 2, lane: 'review' },
     ],
   },
   audit: {
     label: '只读双模型会审',
     desc: 'Gemini 架构梳理 · Codex 安全与契约核验',
     steps: [
-      { roleId: 'architecture', provider: 'gemini' },
-      { roleId: 'review', provider: 'codex' },
+      { roleId: 'architecture', provider: 'gemini', stage: 0, lane: 'arch' },
+      { roleId: 'review', provider: 'codex', stage: 1, lane: 'review' },
     ],
   },
 };
@@ -63,6 +65,7 @@ export function App() {
   const [steps, setSteps] = useState<StepDraft[]>(PRESETS.experiment.steps);
   const [goal, setGoal] = useState('');
   const [allowWrite, setAllowWrite] = useState(false);
+  const [useWorktree, setUseWorktree] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAddProject, setShowAddProject] = useState(false);
@@ -108,6 +111,7 @@ export function App() {
         projectId: effectiveProjectId,
         goal: goal.trim(),
         allowWrite,
+        useWorktree: allowWrite && useWorktree,
         steps,
       });
       setSelectedJobId(created.id);
@@ -144,6 +148,15 @@ export function App() {
       await workbenchApi.cancelJob(jobId);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '取消失败');
+    }
+  }
+
+  async function handleCleanupWorktrees(jobId: string) {
+    setActionError(null);
+    try {
+      await workbenchApi.cleanupWorktrees(jobId);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '清理 worktree 失败');
     }
   }
 
@@ -184,6 +197,11 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {state?.runtime && (
+              <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+                并发槽位 {state.runtime.activeCount}/{state.runtime.maxConcurrency} · 排队 {state.runtime.queuedCount}
+              </span>
+            )}
             <button
               type="button"
               onClick={manualReconnect}
@@ -313,14 +331,18 @@ export function App() {
                 </label>
 
                 <div className="space-y-1.5">
-                  <div className="text-xs text-slate-400">执行步骤与模型分配</div>
+                  <div className="text-xs text-slate-400">执行阶段（同 Stage 并行）与模型分配</div>
                   {steps.map((step, idx) => (
                     <div
-                      key={`${step.roleId}-${idx}`}
+                      key={`${step.roleId}-${step.lane}-${idx}`}
                       className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5"
                     >
                       <span className="text-xs text-slate-200">
-                        {idx + 1}. {roleMap.get(step.roleId) || step.roleId}
+                        <span className="mr-1.5 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                          S{step.stage}
+                        </span>
+                        {roleMap.get(step.roleId) || step.roleId}
+                        <span className="ml-1.5 text-[11px] text-slate-400">({step.lane})</span>
                       </span>
                       <select
                         value={step.provider}
@@ -348,15 +370,28 @@ export function App() {
                 </label>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={allowWrite}
-                      onChange={e => setAllowWrite(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-emerald-500"
-                    />
-                    允许 Codex 写入工作区（默认只读）
-                  </label>
+                  <div className="space-y-1">
+                    <label className="flex items-center gap-2 text-xs text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={allowWrite}
+                        onChange={e => setAllowWrite(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-emerald-500"
+                      />
+                      允许 Codex 写入工作区（默认只读，Review 恒只读）
+                    </label>
+                    {allowWrite && (
+                      <label className="flex items-center gap-2 text-xs text-emerald-300">
+                        <input
+                          type="checkbox"
+                          checked={useWorktree}
+                          onChange={e => setUseWorktree(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-600 bg-slate-950 accent-emerald-500"
+                        />
+                        启用 Git Worktree 隔离沙箱（多写泳道并行零冲突）
+                      </label>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={submitting || !effectiveProjectId}
@@ -452,6 +487,16 @@ export function App() {
                           取消任务
                         </button>
                       )}
+                      {!['queued', 'running'].includes(selectedJob.status) &&
+                        Boolean(selectedJob.worktrees?.some(w => w.status !== 'cleaned')) && (
+                          <button
+                            type="button"
+                            onClick={() => handleCleanupWorktrees(selectedJob.id)}
+                            className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 hover:bg-amber-500/20"
+                          >
+                            清理干净 Worktree
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => exportJobMarkdown(selectedJob)}
@@ -495,35 +540,65 @@ export function App() {
                   </div>
                 </div>
 
-                {/* Step outputs */}
+                {/* Parallel Stage Swimlanes */}
                 <div className="space-y-3">
-                  {selectedJob.steps.map((step, idx) => (
-                    <details
-                      key={`${selectedJob.id}-step-${idx}`}
-                      open={idx === selectedJob.steps.length - 1 || step.status === 'running'}
-                      className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
-                    >
-                      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-medium text-white">
-                        <span className="flex items-center gap-2">
-                          <span className="text-slate-400">#{idx + 1}</span>
-                          <span>{roleMap.get(step.roleId) || step.roleId}</span>
-                          <span className={`rounded border px-2 py-0.5 text-xs ${PROVIDER_BADGE[step.provider]}`}>
-                            {step.provider}
+                  {Array.from(
+                    selectedJob.steps.reduce((acc, step, idx) => {
+                      const s = step.stage ?? idx;
+                      if (!acc.has(s)) acc.set(s, []);
+                      acc.get(s)!.push({ step, idx });
+                      return acc;
+                    }, new Map<number, Array<{ step: JobItem['steps'][number]; idx: number }>>()),
+                  )
+                    .sort(([a], [b]) => a - b)
+                    .map(([stageNum, group]) => (
+                      <div key={`${selectedJob.id}-stage-${stageNum}`} className="space-y-2">
+                        <div className="flex items-center justify-between text-xs text-slate-400">
+                          <span>
+                            Stage {stageNum} {group.length > 1 ? `· ${group.length} 泳道并行执行` : '· 单泳道'}
                           </span>
-                        </span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs ${
-                            STATUS_BADGE[step.status] || STATUS_BADGE.pending
-                          }`}
-                        >
-                          {step.status} · {step.result.length} 字
-                        </span>
-                      </summary>
-                      <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200">
-                        {step.result || (step.status === 'running' ? '模型正在分析中…' : '暂无输出')}
-                      </pre>
-                    </details>
-                  ))}
+                        </div>
+                        <div className={`grid grid-cols-1 gap-3 ${group.length > 1 ? 'md:grid-cols-2' : ''}`}>
+                          {group.map(({ step, idx }) => (
+                            <details
+                              key={`${selectedJob.id}-step-${idx}`}
+                              open={idx === selectedJob.steps.length - 1 || step.status === 'running'}
+                              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
+                            >
+                              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-medium text-white">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-slate-400">#{idx + 1}</span>
+                                  <span>{roleMap.get(step.roleId) || step.roleId}</span>
+                                  {step.lane && (
+                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                                      {step.lane}
+                                    </span>
+                                  )}
+                                  <span className={`rounded border px-2 py-0.5 text-xs ${PROVIDER_BADGE[step.provider]}`}>
+                                    {step.provider}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                                    STATUS_BADGE[step.status] || STATUS_BADGE.pending
+                                  }`}
+                                >
+                                  {step.status} · {step.result.length} 字
+                                </span>
+                              </summary>
+                              {step.branch && (
+                                <div className="mt-2 rounded-lg bg-slate-950/80 px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
+                                  分支：{step.branch}
+                                </div>
+                              )}
+                              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200">
+                                {step.result || (step.status === 'running' ? '模型正在分析中…' : '暂无输出')}
+                              </pre>
+                            </details>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </>
             ) : (

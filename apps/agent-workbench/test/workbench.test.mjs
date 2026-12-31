@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import http from 'node:http';
-import { createApp, codexArgs, codexResult, googleAgentArgs, isAntigravityCli, runProcess, scrubSecrets, validateCodexEffort } from '../server.mjs';
+import { createApp, codexArgs, codexResult, googleAgentArgs, isAntigravityCli, runGit, runProcess, scrubSecrets, validateCodexEffort, validateMaxConcurrency } from '../server.mjs';
 import { installedGeminiEntry } from '../gemini-entry.mjs';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -339,4 +339,216 @@ test('React web/dist 静态托管安全边界：允许合法构建产物，拒�
     req.on('error', reject); req.end();
   });
   assert.equal(rawStatus, 404);
+});
+
+test('maxConcurrency 严格白名单（1..4）且非法配置不部分生效', async t => {
+  assert.equal(validateMaxConcurrency(1), 1);
+  assert.equal(validateMaxConcurrency(4), 4);
+  for (const bad of [0, 5, -1, 1.5, '2', null, {}]) {
+    assert.throws(() => validateMaxConcurrency(bad), /并发/);
+  }
+  const { request } = await setup(t, async () => 'ok');
+  assert.equal((await request('/api/settings', 'PUT', { maxConcurrency: 3, timeoutMinutes: 5 })).status, 200);
+  assert.equal((await request('/api/state')).data.settings.maxConcurrency, 3);
+  assert.equal((await request('/api/settings', 'PUT', { maxConcurrency: 9, deepseekModel: 'bad', timeoutMinutes: 5 })).status, 400);
+  assert.equal((await request('/api/state')).data.settings.deepseekModel, 'deepseek-chat');
+});
+
+test('多任务 Worker Pool：maxConcurrency=2 时双任务真并发，第 3 个排队并推送 runtime.updated', async t => {
+  let active = 0, peak = 0;
+  const releases = [];
+  const { app, port } = await listenApp(t, {
+    sseHeartbeatMs: 5000,
+    invokeOverride: async ({ job }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => releases.push(() => { active -= 1; resolve(); }));
+      return `done-${job.goal}`;
+    },
+  });
+  await fetch(`http://127.0.0.1:${port}/api/settings`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maxConcurrency: 2, timeoutMinutes: 5 }),
+  });
+  const proj = await (await fetch(`http://127.0.0.1:${port}/api/projects`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '并发项目', directory: root, description: 'test' }),
+  })).json();
+  const sse = await openSse(port);
+  await waitFor(() => sse.events.some(e => e.event === 'state'));
+
+  const submit = async goal => (await fetch(`http://127.0.0.1:${port}/api/jobs`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: proj.id, goal, steps: [{ roleId: 'review', provider: 'deepseek' }] }),
+  })).json();
+
+  const j1 = await submit('j1'), j2 = await submit('j2'), j3 = await submit('j3');
+  await waitFor(() => releases.length === 2);
+  assert.equal(peak, 2);
+  const mid = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+  assert.equal(mid.runtime.activeCount, 2);
+  assert.equal(mid.runtime.queuedCount, 1);
+  assert.equal(mid.jobs.find(j => j.id === j3.id).status, 'queued');
+  assert.ok(sse.events.some(e => e.event === 'runtime.updated' && e.data.activeCount === 2));
+
+  releases.shift()();
+  await waitFor(() => releases.length === 2);
+  releases.shift()(); releases.shift()();
+  await waitFor(() => sse.events.filter(e => e.event === 'job.updated' && e.data.job?.status === 'completed').length === 3);
+  assert.equal(j1.status, 'queued'); assert.equal(j2.status, 'queued');
+  sse.close();
+  await app.close();
+});
+
+test('目录写锁：无 worktree 的同目录写任务严格串行，且同 stage 多写步骤提交被拒', async t => {
+  let activeWrite = 0, peakWrite = 0;
+  const releases = [];
+  const { request, project } = await setup(t, async ({ job }) => {
+    if (job.allowWrite) {
+      activeWrite += 1; peakWrite = Math.max(peakWrite, activeWrite);
+      await new Promise(resolve => releases.push(() => { activeWrite -= 1; resolve(); }));
+    }
+    return 'ok';
+  });
+  await request('/api/settings', 'PUT', { maxConcurrency: 3, timeoutMinutes: 5 });
+
+  // P0-02: >1 writable step in same stage without worktree MUST be rejected (400)
+  const bad = await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'unsafe-parallel-write', allowWrite: true, useWorktree: false,
+    steps: [
+      { roleId: 'implementation', provider: 'codex', stage: 0, lane: 'be' },
+      { roleId: 'implementation', provider: 'codex', stage: 0, lane: 'fe' },
+    ],
+  });
+  assert.equal(bad.status, 400);
+
+  // Two raw write jobs on the same directory MUST serialize even when maxConcurrency=3
+  const w1 = (await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'w1', allowWrite: true, useWorktree: false,
+    steps: [{ roleId: 'implementation', provider: 'codex' }],
+  })).data;
+  const w2 = (await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'w2', allowWrite: true, useWorktree: false,
+    steps: [{ roleId: 'implementation', provider: 'codex' }],
+  })).data;
+  await waitFor(() => releases.length === 1);
+  // Also submit a read-only job on the same dir -> MUST run concurrently without being blocked!
+  const ro = (await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'ro', allowWrite: false,
+    steps: [{ roleId: 'review', provider: 'deepseek' }],
+  })).data;
+  await waitJob(request, ro.id, ['completed']);
+  assert.equal(peakWrite, 1);
+
+  releases.shift()();
+  await waitJob(request, w1.id, ['completed']);
+  await waitFor(() => releases.length === 1);
+  releases.shift()();
+  await waitJob(request, w2.id, ['completed']);
+  assert.equal(peakWrite, 1);
+});
+
+test('任务内同 stage 多泳道真并行（屏障验证）并按输入顺序扇入汇聚至审查阶段，review 恒只读', async t => {
+  let arrived = 0, releaseBarrier;
+  const barrier = new Promise(resolve => { releaseBarrier = resolve; });
+  const seen = [];
+  const { request, project } = await setup(t, async ({ step, prompt, writable }) => {
+    seen.push({ lane: step.lane, stage: step.stage, writable, prompt });
+    if (step.stage === 1) {
+      arrived += 1;
+      if (arrived === 2) releaseBarrier();
+      await barrier;
+      return `LANE_OUT_${step.lane}`;
+    }
+    return `STAGE_${step.stage}_OK`;
+  });
+
+  const created = await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'parallel-lanes', allowWrite: true, useWorktree: false,
+    steps: [
+      { roleId: 'architecture', provider: 'gemini', stage: 0, lane: 'arch' },
+      { roleId: 'implementation', provider: 'deepseek', stage: 1, lane: 'backend' },
+      { roleId: 'testing', provider: 'deepseek', stage: 1, lane: 'tests' },
+      { roleId: 'review', provider: 'codex', stage: 2, lane: 'final' },
+    ],
+  });
+  assert.equal(created.status, 201);
+  const done = await waitJob(request, created.data.id, ['completed']);
+  assert.equal(arrived, 2);
+  const reviewCall = seen.find(s => s.lane === 'final');
+  assert.equal(reviewCall.writable, false); // P1-07: review NEVER gets write permission
+  assert.match(reviewCall.prompt, /LANE_OUT_backend/);
+  assert.match(reviewCall.prompt, /LANE_OUT_tests/);
+  assert.ok(reviewCall.prompt.indexOf('LANE_OUT_backend') < reviewCall.prompt.indexOf('LANE_OUT_tests'));
+  assert.equal(done.steps.every(s => s.status === 'completed'), true);
+});
+
+test('取消并行 stage 同时中止全部兄弟泳道', async t => {
+  let abortedCount = 0, started = 0;
+  const { request, project } = await setup(t, async ({ signal }) => {
+    started += 1;
+    await new Promise((_, reject) => signal.addEventListener('abort', () => { abortedCount += 1; reject(signal.reason); }, { once: true }));
+  });
+  const job = (await request('/api/jobs', 'POST', {
+    projectId: project.id, goal: 'cancel-parallel',
+    steps: [
+      { roleId: 'implementation', provider: 'deepseek', stage: 0, lane: 'a' },
+      { roleId: 'testing', provider: 'deepseek', stage: 0, lane: 'b' },
+      { roleId: 'review', provider: 'codex', stage: 1, lane: 'c' },
+    ],
+  })).data;
+  await waitFor(() => started === 2);
+  await request(`/api/jobs/${job.id}/cancel`, 'POST', {});
+  const cancelled = await waitJob(request, job.id, ['cancelled']);
+  assert.equal(abortedCount, 2);
+  assert.equal(cancelled.steps[2].status, 'pending');
+});
+
+test('真实 Git 仓库 Worktree 并行隔离开发与保守清理（脏目录保留、干净目录移除、主仓零改动）', async t => {
+  const repoDir = fs.mkdtempSync(path.join(root, 'data', 'test-git-repo-'));
+  t.after(() => fs.rmSync(repoDir, { recursive: true, force: true }));
+  await runGit(['init'], { cwd: repoDir });
+  await runGit(['config', 'user.email', 'test@energytrace.local'], { cwd: repoDir });
+  await runGit(['config', 'user.name', 'EnergyTrace Test'], { cwd: repoDir });
+  fs.writeFileSync(path.join(repoDir, 'README.md'), 'base\n');
+  await runGit(['add', 'README.md'], { cwd: repoDir });
+  await runGit(['commit', '-m', 'init'], { cwd: repoDir });
+
+  const cwds = {};
+  const { request } = await setup(t, async ({ step, cwd }) => {
+    cwds[step.lane] = cwd;
+    if (step.lane === 'dirty-lane') {
+      fs.writeFileSync(path.join(cwd, 'lane_output.txt'), 'uncommitted change\n');
+    }
+    return `ok-${step.lane}`;
+  });
+  const proj = (await request('/api/projects', 'POST', { name: 'GitRepo', directory: repoDir, description: 'git' })).data;
+  const created = await request('/api/jobs', 'POST', {
+    projectId: proj.id, goal: 'parallel-worktrees', allowWrite: true, useWorktree: true,
+    steps: [
+      { roleId: 'implementation', provider: 'codex', stage: 0, lane: 'clean-lane' },
+      { roleId: 'implementation', provider: 'codex', stage: 0, lane: 'dirty-lane' },
+      { roleId: 'review', provider: 'codex', stage: 1, lane: 'audit' },
+    ],
+  });
+  assert.equal(created.status, 201);
+  const done = await waitJob(request, created.data.id, ['completed']);
+  assert.notEqual(cwds['clean-lane'], cwds['dirty-lane']);
+  assert.notEqual(cwds['clean-lane'], fs.realpathSync(repoDir));
+  assert.equal(cwds.audit, fs.realpathSync(repoDir)); // read-only review does NOT create a worktree
+  assert.equal(done.worktrees.length, 2);
+  // Main repository MUST remain 100% untouched!
+  assert.equal(await runGit(['status', '--porcelain'], { cwd: repoDir }), '');
+
+  // Conservative cleanup removes clean-lane worktree, preserves dirty-lane worktree & branches!
+  const cleaned = await request(`/api/jobs/${done.id}/cleanup-worktrees`, 'POST', {});
+  assert.equal(cleaned.status, 200);
+  const byStatus = Object.fromEntries(cleaned.data.results.map(r => [r.branch.includes('clean-lane') ? 'clean' : 'dirty', r.status]));
+  assert.equal(byStatus.clean, 'cleaned');
+  assert.equal(byStatus.dirty, 'kept_dirty');
+  assert.equal(fs.existsSync(cwds['clean-lane']), false);
+  assert.equal(fs.existsSync(cwds['dirty-lane']), true);
+
+  // Clean up dirty temp worktree before temp repo deletion
+  await runGit(['worktree', 'remove', '--force', cwds['dirty-lane']], { cwd: repoDir });
 });

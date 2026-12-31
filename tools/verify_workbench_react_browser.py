@@ -75,15 +75,20 @@ def main() -> None:
                 page.get_by_role("button", name="注册项目").click()
                 expect(page.locator("select").first).to_contain_text("全栈验证项目")
 
-                # Update Codex reasoning effort via Settings modal -> SSE updates badge
+                # Update Codex reasoning effort & maxConcurrency via Settings modal -> SSE updates badges
                 page.get_by_role("button", name="连接与模型设置").click()
-                page.get_by_role("dialog", name="模型与连接设置").locator("select").select_option("high")
+                dlg = page.get_by_role("dialog", name="模型与连接设置")
+                dlg.get_by_label("Codex 推理强度（可选覆盖）").select_option("high")
+                dlg.get_by_label("并行任务最大并发槽位（1–4）").select_option("3")
                 page.get_by_role("button", name="保存配置").click()
                 expect(page.get_by_text("Codex 档位：high")).to_be_visible()
+                expect(page.get_by_text("并发槽位 0/3")).to_be_visible()
 
-                # Submit 3-model experiment preset job -> watch live SSE log & completion without reload!
-                page.get_by_placeholder("描述架构范围、需要验证的指标或待审查文件…").fill("验证 React+TS 与 SSE 全链路")
+                # Switch to Parallel Multi-Lane preset -> submit -> watch parallel Stage 1 swimlanes complete over SSE!
+                page.get_by_role("button", name="并行多泳道开发").click()
+                page.get_by_placeholder("描述架构范围、需要验证的指标或待审查文件…").fill("验证多泳道并行与 SSE 全链路")
                 page.get_by_role("button", name="启动多模型协作").click()
+                expect(page.get_by_text("Stage 1 · 3 泳道并行执行")).to_be_visible(timeout=10000)
                 expect(page.get_by_text("STREAM_LIVE_STEP_codex")).to_be_visible(timeout=10000)
                 expect(page.get_by_text("MOCK_OUTPUT_codex")).to_be_visible(timeout=10000)
 

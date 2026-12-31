@@ -21,15 +21,38 @@ export interface ProjectItem {
 export interface JobStep {
   roleId: string;
   provider: ProviderId;
+  stage?: number;
+  lane?: string;
   status: StepStatus;
   result: string;
+  error?: string;
+  branch?: string;
+  worktreePath?: string;
+  diffStat?: string;
   finishedAt?: string;
+}
+
+export interface ManagedWorktree {
+  jobId: string;
+  stepIndex: number;
+  lane: string;
+  repoRoot: string;
+  commonGitDir: string;
+  baseCommit: string;
+  branch: string;
+  worktreePath: string;
+  diffStat?: string;
+  cleanupReason?: string;
+  status: 'creating' | 'active' | 'dirty' | 'cleaned' | 'orphaned';
 }
 
 export interface JobLogEntry {
   seq: number;
   at: string;
   text: string;
+  stage?: number;
+  lane?: string;
+  stepIndex?: number;
 }
 
 export interface JobItem {
@@ -38,7 +61,10 @@ export interface JobItem {
   projectName: string;
   goal: string;
   allowWrite: boolean;
+  useWorktree?: boolean;
+  baseCommit?: string;
   steps: JobStep[];
+  worktrees?: ManagedWorktree[];
   status: JobStatus;
   revision?: number;
   nextLogSeq?: number;
@@ -55,6 +81,7 @@ export interface PublicSettings {
   codexPath: string;
   geminiPath: string;
   codexReasoningEffort: CodexReasoningEffort;
+  maxConcurrency: number;
   timeoutMinutes: number;
   hasDeepseekKey: boolean;
   detected: {
@@ -63,11 +90,19 @@ export interface PublicSettings {
   };
 }
 
+export interface RuntimeInfo {
+  activeCount: number;
+  maxConcurrency: number;
+  queuedCount: number;
+  activeJobIds: string[];
+}
+
 export interface WorkbenchState {
   projects: ProjectItem[];
   jobs: JobItem[];
   roles: RoleDefinition[];
   settings: PublicSettings;
+  runtime?: RuntimeInfo;
 }
 
 export interface SseJobUpdatedPayload {
@@ -84,7 +119,8 @@ export interface CreateJobPayload {
   projectId: string;
   goal: string;
   allowWrite: boolean;
-  steps: Array<{ roleId: string; provider: ProviderId }>;
+  useWorktree?: boolean;
+  steps: Array<{ roleId: string; provider: ProviderId; stage?: number; lane?: string }>;
 }
 
 export interface CreateProjectPayload {
@@ -100,5 +136,6 @@ export interface UpdateSettingsPayload {
   codexPath: string;
   geminiPath: string;
   codexReasoningEffort: CodexReasoningEffort;
+  maxConcurrency: number;
   timeoutMinutes: number;
 }
