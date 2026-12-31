@@ -1,8 +1,12 @@
 import type {
+  CarbonFactorsResponse,
   DataIngestPayload,
   DataIngestResponse,
+  EnterpriseAnalyticsResponse,
   EnterprisePlantsResponse,
+  EnterprisePortfolioBridgeResponse,
   EnterpriseQualityReport,
+  PortfolioCandidatesRequest,
   QuarantineListResponse,
 } from '../types/enterpriseData';
 import type {
@@ -237,5 +241,39 @@ export const studioApi = {
   dataQuarantine: (plantId: string, limit = 50) =>
     fetchApi<QuarantineListResponse>(
       `/api/v2/decisions/data/quarantine/${encodeURIComponent(plantId)}?limit=${encodeURIComponent(String(limit))}`,
+    ),
+  dataCarbonFactors: () => fetchApi<CarbonFactorsResponse>('/api/v2/decisions/data/carbon-factors'),
+  dataAnalytics: (
+    plantId: string,
+    params?: {
+      region?: string;
+      carbon_price_yuan_per_tco2?: number;
+      block_hours?: number;
+      runs_per_year?: number;
+      meter_id?: string;
+      date_utc?: string;
+    },
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.region) query.set('region', params.region);
+    if (params?.carbon_price_yuan_per_tco2 != null) {
+      query.set('carbon_price_yuan_per_tco2', String(params.carbon_price_yuan_per_tco2));
+    }
+    if (params?.block_hours != null) query.set('block_hours', String(params.block_hours));
+    if (params?.runs_per_year != null) query.set('runs_per_year', String(params.runs_per_year));
+    if (params?.meter_id) query.set('meter_id', params.meter_id);
+    if (params?.date_utc) query.set('date_utc', params.date_utc);
+    const qs = query.toString();
+    return fetchApi<EnterpriseAnalyticsResponse>(
+      `/api/v2/decisions/data/analytics/${encodeURIComponent(plantId)}${qs ? `?${qs}` : ''}`,
+    );
+  },
+  dataPortfolioCandidates: (plantId: string, payload?: PortfolioCandidatesRequest) =>
+    fetchApi<EnterprisePortfolioBridgeResponse>(
+      `/api/v2/decisions/data/portfolio-candidates/${encodeURIComponent(plantId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      },
     ),
 };

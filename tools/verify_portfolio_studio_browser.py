@@ -26,7 +26,7 @@ def main() -> None:
             "admin": {
                 "subject": "studio_admin",
                 "role": "plant_admin",
-                "allowed_plant_ids": ["REAL_OPSD_DE", "P01"],
+                "allowed_plant_ids": ["REAL_OPSD_DE", "P01", "cn_plant_demo"],
                 "password_hash": auth.hash_password("StudioPass!2026", iterations=100_000),
             }
         }
@@ -35,6 +35,7 @@ def main() -> None:
             "ENERGY_DATA_BACKEND": "csv",
             "ENERGY_DECISIONS_DB": str(tmp / "decisions.sqlite3"),
             "ENERGY_DIAGNOSTICS_DB": str(tmp / "feedback.sqlite3"),
+            "ENERGY_ENTERPRISE_DB": str(tmp / "enterprise_data.db"),
             "ENERGY_AUTH_MODE": "jwt",
             "ENERGY_JWT_SECRET": "EnergyTrace-Studio-Browser-JWT-Secret-Key-2026-Strong!",
             "ENERGY_JWT_USERS_JSON": json.dumps(users),
@@ -117,10 +118,43 @@ def main() -> None:
                 page.get_by_role("button", name="全部实测日").click()
                 expect(page.get_by_text("全部实测日 (UTC)")).to_be_visible(timeout=10000)
 
+                # 7. Switch to Tab 2 (Execution Replan) -> verify dispatched proposal loads & preview works
+                page.get_by_role("tab", name="执行偏差与重排").click()
+                expect(page.get_by_role("button", name="预览重排方案")).to_be_visible(timeout=10000)
+                page.get_by_role("button", name="预览重排方案").click()
+                expect(page.get_by_role("heading", name="重排前后对比预览")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("当前安排仍然可行，无需重复保存")).to_be_visible(timeout=10000)
+
+                # 8. Switch to Tab 5 (Portfolio Uncertainty) -> verify Monte Carlo & 7x3 stress test matrix
+                page.get_by_role("tab", name="收益不确定性").click()
+                expect(page.get_by_text("7 × 3 联合压力测试矩阵")).to_be_visible(timeout=10000)
+
+                # 9. Switch to Tab 6 (Enterprise Data & Carbon/Shift Closed Loop)
+                page.get_by_role("tab", name="企业数据与质量").click()
+                page.get_by_role("button", name="载入 24h 示例 CSV").click()
+                page.get_by_role("button", name="提交增量入库").click()
+                expect(page.get_by_text("5 维数据质量评分卡 · 华东示范工厂")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("用能画像 · 碳排核算 · 移峰优化闭环")).to_be_visible(timeout=10000)
+                expect(page.get_by_role("img", name="企业 24 小时用能与移峰对比图")).to_be_visible(timeout=10000)
+                page.get_by_label("电网区域").select_option("CN_EAST")
+                expect(page.get_by_text("排放因子 0.5580 kg/kWh")).to_be_visible(timeout=10000)
+
+                # 10. Closed-Loop Bridge A: Send enterprise plant candidates -> Tab 5 Uncertainty Stress-Test
+                page.get_by_role("button", name="一键送入收益不确定性压测").click()
+                expect(page.get_by_text("当前分析来源：华东示范工厂 (cn_plant_demo)（企业遥测闭环导入）")).to_be_visible(timeout=10000)
+                expect(page.get_by_text("7 × 3 联合压力测试矩阵")).to_be_visible(timeout=10000)
+                page.get_by_role("button", name="切回 OPSD / 已立项方案").click()
+
+                # 11. Closed-Loop Bridge B: Import enterprise plant candidates -> Tab 1 Portfolio 0-1 MILP
+                page.get_by_role("tab", name="企业数据与质量").click()
+                expect(page.get_by_role("button", name="一键导入跨厂投资组合优化 (MILP)")).to_be_visible(timeout=10000)
+                page.get_by_role("button", name="一键导入跨厂投资组合优化 (MILP)").click()
+                expect(page.get_by_text("华东示范工厂").first).to_be_visible(timeout=10000)
+
                 ls_len_end = page.evaluate("() => window.localStorage.length + window.sessionStorage.length")
                 assert ls_len_end == 0, f"Tokens must NEVER be stored in Web Storage, found {ls_len_end} keys"
 
-                # 7. Logout clears memory token & re-shows login dialog
+                # 12. Logout clears memory token & re-shows login dialog
                 page.get_by_role("button", name="退出登录").click()
                 expect(page.get_by_role("dialog", name="能迹 JWT 身份登录")).to_be_visible(timeout=10000)
             finally:

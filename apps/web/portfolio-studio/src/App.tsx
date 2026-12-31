@@ -7,6 +7,7 @@ import { LoginDialog } from './components/LoginDialog';
 import { MvSummaryTab } from './components/MvSummaryTab';
 import { ReplanTab } from './components/ReplanTab';
 import { UncertaintyTab } from './components/UncertaintyTab';
+import type { EnterprisePortfolioBridgeResponse } from './types/enterpriseData';
 import type {
   AuthUser,
   CustomProject,
@@ -15,6 +16,7 @@ import type {
   PortfolioResult,
   ProposalsResponse,
 } from './types/portfolio';
+import type { UncertaintyItemInput } from './types/uncertainty';
 
 type StudioTab = 'portfolio' | 'replan' | 'equipment' | 'mv' | 'uncertainty' | 'data';
 
@@ -52,6 +54,12 @@ export function App() {
   const [maxLeadDays, setMaxLeadDays] = useState<number>(14);
   const [maxRiskHours, setMaxRiskHours] = useState<number>(24);
   const [customProjects, setCustomProjects] = useState<CustomProject[]>([]);
+  const [customPolicy, setCustomPolicy] = useState<Record<string, unknown> | null>(null);
+  const [externalUncertainty, setExternalUncertainty] = useState<{
+    label: string;
+    items: UncertaintyItemInput[];
+  } | null>(null);
+  const [enterpriseBanner, setEnterpriseBanner] = useState<string | null>(null);
   const [lastRequest, setLastRequest] = useState<Record<string, unknown> | null>(null);
   const [result, setResult] = useState<PortfolioResult | null>(null);
   const [proposals, setProposals] = useState<ProposalsResponse | null>(null);
@@ -148,11 +156,36 @@ export function App() {
     if (!defaults) return;
     setSource(nextSource);
     if (nextSource === 'opsd') {
+      setEnterpriseBanner(null);
       void runOptimize({ ...defaults.opsd_policy, source: 'opsd' });
     } else {
       const projs = customProjects.length ? customProjects : defaults.enterprise_demo.projects;
-      void runOptimize({ source: 'custom', ...defaults.enterprise_demo.policy, projects: projs });
+      const basePolicy = customPolicy ?? defaults.enterprise_demo.policy;
+      void runOptimize({ source: 'custom', ...basePolicy, projects: projs });
     }
+  }
+
+  function handleImportEnterprisePortfolio(bridge: EnterprisePortfolioBridgeResponse) {
+    setSource('custom');
+    setCustomProjects(bridge.projects);
+    setCustomPolicy(bridge.policy);
+    setEnterpriseBanner(
+      `已从企业遥测闭环导入「${bridge.plant_name} (${bridge.plant_id})」共 ${bridge.projects.length} 项候选方案（${bridge.region} · ${bridge.factor_kg_per_kwh.toFixed(4)} kg/kWh · 碳价 ¥${bridge.carbon_price_yuan_per_tco2}/tCO2 · 潜在位置法减排 ${bridge.total_potential_location_tco2_per_year.toFixed(2)} tCO2/年）。`,
+    );
+    setActiveTab('portfolio');
+    void runOptimize({
+      source: 'custom',
+      ...bridge.policy,
+      projects: bridge.projects,
+    });
+  }
+
+  function handleSendEnterpriseUncertainty(bridge: EnterprisePortfolioBridgeResponse) {
+    setExternalUncertainty({
+      label: `${bridge.plant_name} (${bridge.plant_id})`,
+      items: bridge.uncertainty_items,
+    });
+    setActiveTab('uncertainty');
   }
 
   function handleOptimizeSubmit(e: FormEvent, overrideBudget?: number) {
@@ -170,7 +203,7 @@ export function App() {
       });
     } else {
       void runOptimize({
-        ...defaults.enterprise_demo.policy,
+        ...(customPolicy ?? defaults.enterprise_demo.policy),
         source: 'custom',
         budget_yuan: targetBudget,
         staff_limit: staffLimit,
@@ -198,6 +231,8 @@ export function App() {
         max_payback_runs: 18,
       });
       setSource('custom');
+      setCustomPolicy(null);
+      setEnterpriseBanner(null);
       if (res.projects) setCustomProjects(res.projects);
       setResult(res);
       setLastRequest({
@@ -277,6 +312,9 @@ export function App() {
     setResult(null);
     setProposals(null);
     setExecMap({});
+    setExternalUncertainty(null);
+    setEnterpriseBanner(null);
+    setCustomPolicy(null);
     setNeedsLogin(true);
   }
 
@@ -344,6 +382,22 @@ export function App() {
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5">
         {activeTab === 'portfolio' && (
           <>
+            {enterpriseBanner && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-2.5 text-xs text-emerald-200"
+              >
+                <span>{enterpriseBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setEnterpriseBanner(null)}
+                  className="rounded-lg border border-emerald-500/40 px-2.5 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+                >
+                  关闭提示
+                </button>
+              </div>
+            )}
+
             {error && (
               <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
                 {error}
@@ -715,11 +769,18 @@ export function App() {
           <UncertaintyTab
             proposals={proposals?.items ?? []}
             onUnauthorized={() => setNeedsLogin(true)}
+            externalItems={externalUncertainty?.items ?? null}
+            externalLabel={externalUncertainty?.label ?? null}
+            onClearExternal={() => setExternalUncertainty(null)}
           />
         )}
 
         {activeTab === 'data' && user && !needsLogin && (
-          <EnterpriseDataTab onUnauthorized={() => setNeedsLogin(true)} />
+          <EnterpriseDataTab
+            onUnauthorized={() => setNeedsLogin(true)}
+            onImportToPortfolio={handleImportEnterprisePortfolio}
+            onSendToUncertainty={handleSendEnterpriseUncertainty}
+          />
         )}
       </main>
 

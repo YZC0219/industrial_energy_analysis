@@ -8,13 +8,17 @@ on:
       - "apps/web/portfolio-studio/**"
       - "apps/api/**"
       - "apps/platform.py"
+      - "apps/enterprise_analytics.py"
       - "apps/portfolio_*.py"
       - "apps/opsd_tasks.py"
+      - "domain/carbon/**"
       - "intelligence/optimization/portfolio_*.py"
+      - "pipelines/ingestion/enterprise_ingest.py"
       - "tests/test_replan_calendar.py"
       - "infrastructure/docker/fullstack/**"
       - "tests/test_jwt_auth.py"
       - "tests/test_portfolio_*.py"
+      - "tests/test_enterprise_*.py"
       - "tests/test_ops_observability.py"
       - "tools/verify_fullstack_e2e.py"
       - ".github/workflows/fullstack.yml"
@@ -24,13 +28,17 @@ on:
       - "apps/web/portfolio-studio/**"
       - "apps/api/**"
       - "apps/platform.py"
+      - "apps/enterprise_analytics.py"
       - "apps/portfolio_*.py"
       - "apps/opsd_tasks.py"
+      - "domain/carbon/**"
       - "intelligence/optimization/portfolio_*.py"
+      - "pipelines/ingestion/enterprise_ingest.py"
       - "tests/test_replan_calendar.py"
       - "infrastructure/docker/fullstack/**"
       - "tests/test_jwt_auth.py"
       - "tests/test_portfolio_*.py"
+      - "tests/test_enterprise_*.py"
       - "tests/test_ops_observability.py"
       - "tools/verify_fullstack_e2e.py"
       - ".github/workflows/fullstack.yml"
@@ -103,6 +111,9 @@ jobs:
             tests/test_portfolio_replan.py
             tests/test_replan_calendar.py
             tests/test_portfolio_robustness.py
+            tests/test_portfolio_uncertainty.py
+            tests/test_enterprise_data.py
+            tests/test_enterprise_analytics_carbon.py
           )
           if [ -f tests/test_ops_observability.py ]; then
             TESTS+=(tests/test_ops_observability.py)
@@ -139,6 +150,21 @@ jobs:
           backend_volumes = services["backend"].get("volumes") or []
           assert any("decisions_data:" in str(v) for v in backend_volumes), (
               "backend service must mount decisions_data volume"
+          )
+
+          backend_env = services["backend"].get("environment") or {}
+          if isinstance(backend_env, dict):
+              has_enterprise_db = bool(str(backend_env.get("ENERGY_ENTERPRISE_DB") or "").strip())
+          elif isinstance(backend_env, list):
+              has_enterprise_db = any(
+                  str(item).startswith("ENERGY_ENTERPRISE_DB=")
+                  and bool(str(item).split("=", 1)[1].strip())
+                  for item in backend_env
+              )
+          else:
+              has_enterprise_db = False
+          assert has_enterprise_db, (
+              "backend service environment must configure ENERGY_ENTERPRISE_DB"
           )
 
           networks = doc.get("networks")

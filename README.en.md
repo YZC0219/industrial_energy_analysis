@@ -106,14 +106,20 @@ For the [simulated factory](http://127.0.0.1:8020/decisions), choose **表面处
 
 ## Full-stack capabilities and container deployment
 
-Alongside the single-process local workbench, the repository includes a modular full-stack web, authentication, and container stack while keeping the existing `/decisions` UI and frozen v1 API intact:
+Alongside the single-process local workbench, the repository includes a modular full-stack web UI, authentication layer, uncertainty engine, enterprise telemetry/carbon closed-loop, and container deployment stack while keeping the existing `/decisions` UI and frozen 33-path v1 API intact:
 
-- **React 19 + TypeScript Portfolio Studio (`/studio`)**: Built under `apps/web/portfolio-studio/`, covering interactive budget frontiers, bulk CSV import, SHA-256 proposal approval, atomic dispatch, and separated tracking for locked estimates, replay comparisons, and verified field savings with in-memory access tokens. See [Cross-site portfolio optimization](docs/opsd-portfolio-optimization.md#english).
+- **React 19 + TypeScript 6-Tab Studio (`/studio`)**: Built under `apps/web/portfolio-studio/` with strictly in-memory access tokens across six integrated workspaces:
+  1. **Cross-Plant Portfolio MILP**: interactive budget frontiers, bulk CSV import, SHA-256 proposal approval, and atomic dispatch;
+  2. **Execution Replanning**: dynamic rescheduling and revision diffs on staffing, delay, or field-review changes;
+  3. **Equipment MILP Scheduling**: 24-hour unit commitment with minimum run rate, minimum downtime, and maintenance windows;
+  4. **Cross-Plant M&V Rollup**: site-level verification keeping locked estimates, replay comparisons, and verified field savings strictly separate;
+  5. **Monte Carlo Uncertainty Stress-Test**: powered by `intelligence/optimization/portfolio_uncertainty.py` for deterministic seeded simulations (`P05`–`P95`, `CVaR90`, break-even tariff shock, variance attribution, and 2D tariff × forecast shock grid, tagged `is_simulation: true`);
+  6. **Enterprise Data & Carbon/Shift Closed-Loop**: incremental telemetry ingestion with watermarks, quarantine, and 5-D quality scoring (`pipelines/ingestion/enterprise_ingest.py`), Scope 2 regional grid carbon accounting (`domain/carbon/emissions.py`, separating exact `0.0` location-based shift deltas from peak/valley marginal estimates), and 24h peak-shift simulation bridged directly into Portfolio MILP & Uncertainty stress tests. See [Enterprise telemetry, carbon & portfolio closed-loop](docs/enterprise-closed-loop.md#english).
 - **Node.js + SSE + React Multi-Agent Workbench (`apps/agent-workbench/`)**: Standard `GET /api/events` Server-Sent Events streaming (32-client cap, heartbeat cleanup, multi-secret scrubbing, graceful shutdown) paired with a React 19 + TypeScript + Tailwind frontend and `/legacy` fallback.
-- **HS256 JWT authentication & atomic refresh rotation (`ENERGY_AUTH_MODE=jwt`)**: Python stdlib HS256 signing and PBKDF2-SHA256 password hashes with HttpOnly `SameSite=Lax` refresh cookie atomic rotation (in-memory or Redis `SET NX EX`) and live permission reload, preserving existing `disabled` and `token` modes.
-- **Docker Compose + Nginx deployment stack (`infrastructure/docker/fullstack/`)**: Non-root FastAPI backend and multi-stage Node-to-Nginx frontend (SSE unbuffered proxy, login rate limiting, TLS template), isolating MySQL, Redis, and FastAPI on an internal network with persistent `decisions_data` ledger storage.
+- **HS256 JWT authentication & atomic refresh rotation (`ENERGY_AUTH_MODE=jwt`)**: Python stdlib HS256 signing and PBKDF2-SHA256 password hashes with HttpOnly `SameSite=Lax` refresh cookie atomic rotation (in-memory or Redis `SET NX EX`), plant-scoped RBAC isolation, and live permission reload, preserving existing `disabled` and `token` modes.
+- **Production hardening & Docker Compose + Nginx stack (`infrastructure/docker/fullstack/`)**: Unauthenticated readiness probe `GET /api/v2/decisions/ops/health`, authenticated Prometheus `GET /api/v2/decisions/ops/metrics` (including `energytrace_enterprise_plants_total` and `energytrace_enterprise_telemetry_rows_total`), strict query-parameter bounds, and a non-root FastAPI + multi-stage Node-to-Nginx stack isolating MySQL, Redis, and FastAPI on an internal network while persisting both decision ledgers and `ENERGY_ENTERPRISE_DB` on the `decisions_data` volume.
 
-Run `python -m tools.verify_fullstack_e2e --skip-npm` for a repeatable full-stack health check (Compose/CI YAML validation, Node workbench tests, and JWT/dispatch pytest suites). See the [Full-stack deployment guide](docs/fullstack-deployment.md#english) for build and container instructions.
+Run `python -m tools.verify_fullstack_e2e --skip-npm` for a repeatable full-stack health check (Compose/CI YAML validation, Node workbench tests, and JWT, observability, portfolio dispatch/replan/uncertainty, and enterprise telemetry/carbon pytest suites). See the [Full-stack deployment guide](docs/fullstack-deployment.md#english) for build and container instructions.
 
 ## What’s in the simulated report?
 
@@ -140,6 +146,7 @@ The [application](apps/) runs as one Python process. [Pipelines](pipelines/) pre
 | From public meter readings to a flagged day | [Audit readings](tools/opsd_meter_audit.py) → [Backtest](domain/energy/meter_forecast.py) → [Check other meters](domain/energy/meter_attribution.py) → [Inspect hourly changes](apps/web/decision_ui/electricity.js) |
 | How plans are ranked | [Generate alternatives](apps/opsd_priorities.py) → [Check historical constraints, net savings and payback](intelligence/optimization/plan_priority.py) → [Audit the results](tools/audit_opsd_priorities.py) |
 | Projected and observed savings | [Meter tasks](apps/opsd_tasks.py) → [One-day](domain/energy/grid_review.py) / [Multi-day](domain/energy/grid_window.py) → [Site totals](apps/opsd_portfolio.py) |
+| From enterprise meters to Scope 2 carbon, shift & stress-testing | [Ingest & 5-D quality](pipelines/ingestion/enterprise_ingest.py) → [Scope 2 carbon](domain/carbon/emissions.py) → [24h analytics & bridge](apps/enterprise_analytics.py) → [Uncertainty engine](intelligence/optimization/portfolio_uncertainty.py) |
 | From an alert to a follow-up | [Application](apps/platform.py) → [Energy analysis](domain/energy/decision_analysis.py) → [Tasks and reviews](domain/energy/remediation.py) |
 
 The original `python src/make_report.py` and `src.api:app` entry points still work. Add functionality under [apps/report](apps/report/) or [API routes](apps/api/routers/).

@@ -2,7 +2,8 @@
 
 Validates Docker Compose & Nginx deployment files, GitHub Actions full-stack CI YAML,
 Agent Workbench Node regression tests, optional frontend TypeScript typechecks, and
-backend JWT + portfolio dispatch pytest suites.
+backend JWT, observability, portfolio dispatch/replan/uncertainty, and enterprise
+telemetry/carbon pytest suites.
 
 Usage:
     python -m tools.verify_fullstack_e2e [--skip-npm]
@@ -140,6 +141,26 @@ def check_docker_fullstack(root: Path = ROOT) -> dict[str, Any]:
                             f"backend service does not mount {REQUIRED_COMPOSE_VOLUME} volume"
                         )
 
+                    backend_env = (
+                        backend_cfg.get("environment") if isinstance(backend_cfg, dict) else None
+                    )
+                    if isinstance(backend_env, dict):
+                        raw_ent_db = backend_env.get("ENERGY_ENTERPRISE_DB")
+                        has_enterprise_db = raw_ent_db is not None and bool(str(raw_ent_db).strip())
+                    elif isinstance(backend_env, list):
+                        has_enterprise_db = any(
+                            str(item).startswith("ENERGY_ENTERPRISE_DB=")
+                            and bool(str(item).split("=", 1)[1].strip())
+                            for item in backend_env
+                        )
+                    else:
+                        has_enterprise_db = False
+                    details["backend_sets_enterprise_db"] = has_enterprise_db
+                    if not has_enterprise_db:
+                        errors.append(
+                            "backend service environment does not configure ENERGY_ENTERPRISE_DB"
+                        )
+
                 volumes = doc.get("volumes")
                 if not isinstance(volumes, dict) or REQUIRED_COMPOSE_VOLUME not in volumes:
                     errors.append(
@@ -154,6 +175,14 @@ def check_docker_fullstack(root: Path = ROOT) -> dict[str, Any]:
             if f"{REQUIRED_COMPOSE_VOLUME}:" not in raw_text:
                 errors.append(
                     f"Missing required volume (fallback check): {REQUIRED_COMPOSE_VOLUME}"
+                )
+            has_enterprise_db = (
+                "ENERGY_ENTERPRISE_DB:" in raw_text or "ENERGY_ENTERPRISE_DB=" in raw_text
+            )
+            details["backend_sets_enterprise_db"] = has_enterprise_db
+            if not has_enterprise_db:
+                errors.append(
+                    "backend service environment does not configure ENERGY_ENTERPRISE_DB (fallback check)"
                 )
 
     passed = not errors
@@ -265,9 +294,13 @@ def check_backend_pytest(root: Path = ROOT) -> dict[str, Any]:
         "pytest",
         "-q",
         "tests/test_jwt_auth.py",
+        "tests/test_ops_observability.py",
         "tests/test_portfolio_dispatch.py",
         "tests/test_portfolio_replan.py",
         "tests/test_replan_calendar.py",
+        "tests/test_portfolio_uncertainty.py",
+        "tests/test_enterprise_data.py",
+        "tests/test_enterprise_analytics_carbon.py",
     ]
     outcome = _run_subprocess(cmd, cwd=root)
     return {"name": "backend_pytest_jwt_and_dispatch", **outcome}

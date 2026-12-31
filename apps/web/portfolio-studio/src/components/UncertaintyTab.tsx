@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, studioApi } from '../api/client';
 import type { ProposalSummary } from '../types/portfolio';
-import type { UncertaintyParams, UncertaintyResponse } from '../types/uncertainty';
+import type {
+  UncertaintyItemInput,
+  UncertaintyParams,
+  UncertaintyResponse,
+} from '../types/uncertainty';
 
 interface Props {
   proposals: ProposalSummary[];
   onUnauthorized: () => void;
+  externalItems?: UncertaintyItemInput[] | null;
+  externalLabel?: string | null;
+  onClearExternal?: () => void;
 }
 
 const RISK_GRADE_LABELS: Record<'low' | 'medium' | 'high', { label: string; cls: string }> = {
@@ -43,7 +50,13 @@ function fmtShock(shock: number): string {
   return pct > 0 ? `+${pct}%` : `${pct}%`;
 }
 
-export function UncertaintyTab({ proposals, onUnauthorized }: Props) {
+export function UncertaintyTab({
+  proposals,
+  onUnauthorized,
+  externalItems,
+  externalLabel,
+  onClearExternal,
+}: Props) {
   const [sourceMode, setSourceMode] = useState<string>('opsd_demo');
   const [tariffVolatility, setTariffVolatility] = useState<number>(0.15);
   const [forecastErrorStd, setForecastErrorStd] = useState<number>(0.1);
@@ -56,8 +69,31 @@ export function UncertaintyTab({ proposals, onUnauthorized }: Props) {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const isExternalMode = Boolean(externalItems && externalItems.length > 0);
+  const reqSeqRef = useRef<number>(0);
+  const sourceModeRef = useRef<string>(sourceMode);
+  sourceModeRef.current = sourceMode;
+
+  const paramsRef = useRef<UncertaintyParams>({
+    tariff_volatility: tariffVolatility,
+    forecast_error_std: forecastErrorStd,
+    forecast_bias: forecastBias,
+    tariff_correlation: tariffCorrelation,
+    simulations: Math.round(simulations),
+    seed: Math.round(seed),
+  });
+  paramsRef.current = {
+    tariff_volatility: tariffVolatility,
+    forecast_error_std: forecastErrorStd,
+    forecast_bias: forecastBias,
+    tariff_correlation: tariffCorrelation,
+    simulations: Math.round(simulations),
+    seed: Math.round(seed),
+  };
+
   const runAnalysis = useCallback(
     async (targetSource: string, params: UncertaintyParams) => {
+      const seq = ++reqSeqRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -65,41 +101,75 @@ export function UncertaintyTab({ proposals, onUnauthorized }: Props) {
           targetSource === 'opsd_demo'
             ? await studioApi.uncertaintyDemo(params)
             : await studioApi.uncertaintyProposal(targetSource, params);
+        if (seq !== reqSeqRef.current) return;
         setData(res);
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         if (err instanceof ApiError && err.status === 401) {
           onUnauthorized();
           return;
         }
         setError(err instanceof Error ? err.message : '运行收益不确定性模拟失败');
       } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [onUnauthorized],
+  );
+
+  const runExternalAnalysis = useCallback(
+    async (items: UncertaintyItemInput[], params: UncertaintyParams) => {
+      const seq = ++reqSeqRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await studioApi.uncertaintyAnalyze({
+          items,
+          ...params,
+        });
+        if (seq !== reqSeqRef.current) return;
+        setData(res);
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return;
+        if (err instanceof ApiError && err.status === 401) {
+          onUnauthorized();
+          return;
+        }
+        setError(err instanceof Error ? err.message : '运行企业遥测收益不确定性模拟失败');
+      } finally {
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [onUnauthorized],
   );
 
   useEffect(() => {
-    void runAnalysis('opsd_demo', {
-      tariff_volatility: 0.15,
-      forecast_error_std: 0.1,
-      forecast_bias: 0.0,
-      tariff_correlation: 0.65,
-      simulations: 2000,
-      seed: 42,
-    });
-  }, [runAnalysis]);
+    if (externalItems && externalItems.length > 0) {
+      void runExternalAnalysis(externalItems, paramsRef.current);
+    } else {
+      void runAnalysis(sourceModeRef.current, paramsRef.current);
+    }
+  }, [externalItems, runAnalysis, runExternalAnalysis]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runAnalysis(sourceMode, {
+    const currentParams: UncertaintyParams = {
       tariff_volatility: tariffVolatility,
       forecast_error_std: forecastErrorStd,
       forecast_bias: forecastBias,
       tariff_correlation: tariffCorrelation,
       simulations: Math.round(simulations),
       seed: Math.round(seed),
-    });
+    };
+    if (externalItems && externalItems.length > 0) {
+      void runExternalAnalysis(externalItems, currentParams);
+    } else {
+      void runAnalysis(sourceMode, currentParams);
+    }
   }
 
   const stressMatrix = useMemo(() => {
@@ -146,6 +216,32 @@ export function UncertaintyTab({ proposals, onUnauthorized }: Props) {
         )}
       </div>
 
+      {/* External Enterprise Closed-Loop Source Banner */}
+      {isExternalMode && externalItems && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-200"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+              企业遥测闭环
+            </span>
+            <span>
+              当前分析来源：{externalLabel || '企业遥测候选组合'}（企业遥测闭环导入）· 共 {externalItems.length} 项候选方案
+            </span>
+          </div>
+          {onClearExternal && (
+            <button
+              type="button"
+              onClick={onClearExternal}
+              className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-medium text-emerald-100 hover:bg-emerald-500/25"
+            >
+              切回 OPSD / 已立项方案
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Parameter Form */}
       <form
         onSubmit={handleSubmit}
@@ -156,8 +252,9 @@ export function UncertaintyTab({ proposals, onUnauthorized }: Props) {
             分析对象（OPSD 默认组合 / 已保存立项）
             <select
               value={sourceMode}
+              disabled={isExternalMode}
               onChange={e => setSourceMode(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               <option value="opsd_demo">德国三厂冻结最优组合（OPSD Demo）</option>
               {proposals.map(p => (

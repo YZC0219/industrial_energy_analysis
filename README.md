@@ -108,14 +108,20 @@ Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd
 
 ## 全栈能力与容器化部署
 
-在原有单进程演示工作台之外，仓库补充了独立前后端、认证与生产部署栈，均保持对既有 `/decisions` 页面与冻结 v1 API 的兼容：
+在原有单进程演示工作台之外，仓库补充了独立前后端、认证、不确定性压测、企业数据碳排闭环与生产部署栈，均保持对既有 `/decisions` 页面与冻结 v1 API（33 条路径）的兼容：
 
-- **React 19 + TypeScript 跨厂投资组合工作台（`/studio`）**：位于 `apps/web/portfolio-studio/`，提供预算有效前沿交互图、CSV 批量导入、SHA-256 立项审批、原子下发与三口径（锁定预计 / 历史演练 / 现场实测）执行追踪，Access Token 仅驻留运行内存。详见[跨厂投资组合优化](docs/opsd-portfolio-optimization.md)。
+- **React 19 + TypeScript 6 页签投资组合工作台（`/studio`）**：位于 `apps/web/portfolio-studio/`，Access Token 仅驻留运行内存，覆盖 6 个完整业务页签：
+  1. **跨厂投资组合优化（0-1 MILP）**：预算有效前沿交互图、CSV 批量导入、SHA-256 立项审批与原子下发；
+  2. **执行偏差与重排**：人手/延期/核验触发动态重排与版本对照；
+  3. **设备级 MILP 排程**：24 小时启停、最低负荷、最短停机与检修窗口约束；
+  4. **跨厂 M&V 实测汇总**：分厂核验与锁定预计 / 历史演练 / 现场实测严格分口径；
+  5. **收益不确定性压测**：接入 `intelligence/optimization/portfolio_uncertainty.py`，以固定种子确定性执行蒙特卡洛模拟，输出 P05–P95 分位、CVaR90、盈亏平衡电价冲击、方差归因与电价 × 预测二维压力矩阵（标明 `is_simulation: true`）；
+  6. **企业数据、碳核算与移峰闭环**：企业电表增量接入、5 维质量监控与隔离区（`pipelines/ingestion/enterprise_ingest.py`）、区域电网 Scope 2 碳核算（`domain/carbon/emissions.py`，严格区分位置法直接减排与峰谷边际估算），以及 24h 移峰仿真直连投资组合 MILP 与不确定性压测，详见[企业遥测、碳核算与组合闭环文档](docs/enterprise-closed-loop.md)。
 - **Node.js + SSE + React 多 Agent 协作台（`apps/agent-workbench/`）**：提供标准 `GET /api/events` 实时流推送（32 连接上限、心跳清理、双密钥脱敏与优雅关闭），配套 React 19 + TypeScript + Tailwind 前端并保留 `/legacy` 原版回退。
-- **HS256 JWT 认证与原子刷新轮换（`ENERGY_AUTH_MODE=jwt`）**：纯标准库实现 HS256 签名与 PBKDF2-SHA256 口令哈希，支持 HttpOnly `SameSite=Lax` Refresh Cookie 原子轮换（内存锁或 Redis `SET NX EX`）与权限实时重载，完整保留既有 `disabled` / `token` 模式。
-- **Docker Compose + Nginx 生产部署栈（`infrastructure/docker/fullstack/`）**：非 root FastAPI 容器与多阶段构建前端 Nginx（SSE 禁缓冲、登录限流与 TLS 模板），MySQL / Redis / FastAPI 隔离在内网，审批与任务账本由 `decisions_data` 持久卷保存。
+- **HS256 JWT 认证与原子刷新轮换（`ENERGY_AUTH_MODE=jwt`）**：纯标准库实现 HS256 签名与 PBKDF2-SHA256 口令哈希，支持 HttpOnly `SameSite=Lax` Refresh Cookie 原子轮换（内存锁或 Redis `SET NX EX`）、工厂级 RBAC 隔离与权限实时重载，完整保留既有 `disabled` / `token` 模式。
+- **生产加固与 Docker Compose + Nginx 部署栈（`infrastructure/docker/fullstack/`）**：提供免鉴权就绪探针 `GET /api/v2/decisions/ops/health`、受鉴权保护的 Prometheus 指标 `GET /api/v2/decisions/ops/metrics`（含 `energytrace_enterprise_plants_total` 与 `energytrace_enterprise_telemetry_rows_total`）、严格查询参数边界校验，以及非 root FastAPI 容器 + 多阶段构建 Nginx 前端；审批账本与企业遥测库（`ENERGY_ENTERPRISE_DB`）均持久化在 `decisions_data` 卷中，MySQL / Redis / FastAPI 隔离在内网。
 
-可运行 `python -m tools.verify_fullstack_e2e --skip-npm` 执行一键全栈体检（YAML 校验、Node 回归与后端 JWT / 下发回归），完整构建与容器部署步骤见[全栈部署指南](docs/fullstack-deployment.md)。
+可运行 `python -m tools.verify_fullstack_e2e --skip-npm` 执行一键全栈体检（Compose/CI YAML 校验、Node 回归与 JWT / 可观测性 / 组合下发与重排 / 不确定性 / 企业遥测与碳核算回归），完整构建与容器部署步骤见[全栈部署指南](docs/fullstack-deployment.md)。
 
 ## 模拟工厂报告里有什么
 
@@ -142,6 +148,7 @@ Windows 装好依赖后也可以双击 [start_decisions.cmd](start_decisions.cmd
 | 每周怎么选模型，分表怎么核对？ | [分钟对账](tools/opsd_meter_audit.py) → [逐周回测](domain/energy/meter_forecast.py) → [核对分表](domain/energy/meter_attribution.py) → [工作台](apps/web/decision_ui/electricity.js) |
 | 移峰方案为什么这样排？ | [生成候选方案](apps/opsd_priorities.py) → [核对历史限制、计算净收益和回收期](intelligence/optimization/plan_priority.py) → [独立复算](tools/audit_opsd_priorities.py) |
 | 怎么区分预计、历史对比和实际收益？ | [电表任务](apps/opsd_tasks.py) → [单日](domain/energy/grid_review.py) / [多日校正](domain/energy/grid_window.py) → [跨厂汇总](apps/opsd_portfolio.py) |
+| 企业电表如何闭环到碳核算、移峰与投资压测？ | [增量入库与 5 维质量](pipelines/ingestion/enterprise_ingest.py) → [Scope 2 碳核算](domain/carbon/emissions.py) → [24h 分析与桥接](apps/enterprise_analytics.py) → [不确定性压测](intelligence/optimization/portfolio_uncertainty.py) |
 | 一条预警怎么变成整改记录？ | [工作台入口](apps/platform.py) → [用能分析](domain/energy/decision_analysis.py) → [任务与复核](domain/energy/remediation.py) |
 
 原来的 `python src/make_report.py` 和 `src.api:app` 仍可用。要扩展功能，请从 [apps/report](apps/report/) 和 [API 路由](apps/api/routers/) 开始。
