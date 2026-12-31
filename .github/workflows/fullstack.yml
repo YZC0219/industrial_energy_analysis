@@ -8,6 +8,10 @@ on:
       - "apps/web/portfolio-studio/**"
       - "apps/api/**"
       - "apps/platform.py"
+      - "apps/portfolio_*.py"
+      - "apps/opsd_tasks.py"
+      - "intelligence/optimization/portfolio_*.py"
+      - "tests/test_replan_calendar.py"
       - "infrastructure/docker/fullstack/**"
       - "tests/test_jwt_auth.py"
       - "tests/test_portfolio_*.py"
@@ -20,6 +24,10 @@ on:
       - "apps/web/portfolio-studio/**"
       - "apps/api/**"
       - "apps/platform.py"
+      - "apps/portfolio_*.py"
+      - "apps/opsd_tasks.py"
+      - "intelligence/optimization/portfolio_*.py"
+      - "tests/test_replan_calendar.py"
       - "infrastructure/docker/fullstack/**"
       - "tests/test_jwt_auth.py"
       - "tests/test_portfolio_*.py"
@@ -92,6 +100,8 @@ jobs:
             tests/test_opsd_portfolio_opt.py
             tests/test_portfolio_ledger.py
             tests/test_portfolio_dispatch.py
+            tests/test_portfolio_replan.py
+            tests/test_replan_calendar.py
             tests/test_portfolio_robustness.py
           )
           if [ -f tests/test_ops_observability.py ]; then

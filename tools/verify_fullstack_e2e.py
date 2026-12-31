@@ -63,7 +63,10 @@ def _run_subprocess(cmd: list[str], cwd: Path) -> dict[str, Any]:
         }
 
     duration_ms = round((time.perf_counter() - started) * 1000, 1)
-    passed = proc.returncode == 0
+    # On Windows a native fault can be reported even when pytest exits with code zero.
+    fatal = any(line.startswith(("Windows fatal exception:", "Fatal Python error:"))
+                for line in proc.stderr.splitlines())
+    passed = proc.returncode == 0 and not fatal
     result: dict[str, Any] = {
         "passed": passed,
         "status": "passed" if passed else "failed",
@@ -73,6 +76,8 @@ def _run_subprocess(cmd: list[str], cwd: Path) -> dict[str, Any]:
         "duration_ms": duration_ms,
         "stdout_tail": _tail_lines(proc.stdout),
     }
+    if fatal:
+        result["error"] = "Native fault reported on stderr"
     stderr_tail = _tail_lines(proc.stderr)
     if stderr_tail:
         result["stderr_tail"] = stderr_tail
@@ -261,6 +266,8 @@ def check_backend_pytest(root: Path = ROOT) -> dict[str, Any]:
         "-q",
         "tests/test_jwt_auth.py",
         "tests/test_portfolio_dispatch.py",
+        "tests/test_portfolio_replan.py",
+        "tests/test_replan_calendar.py",
     ]
     outcome = _run_subprocess(cmd, cwd=root)
     return {"name": "backend_pytest_jwt_and_dispatch", **outcome}
