@@ -443,3 +443,22 @@ def test_limited_staff_without_overlapping_bookings_is_not_a_shortage(client):
     assert trial["deviations"]["first_shortage_day"] is None
     assert trial["deviations"]["late_count"] == 2
     assert trial["after"]["net_yuan"] == 27.36
+
+
+def test_jwt_replan_uses_authenticated_subject_in_both_ledgers(client, monkeypatch):
+    from apps.api import auth
+    s, _ = client
+    path = approved(s)
+    assigned = tasks(s, path)
+    _, req = simulate(s, path, staff_limit=0)
+    monkeypatch.setenv("ENERGY_AUTH_MODE", "jwt")
+    monkeypatch.setenv("ENERGY_JWT_SECRET", "replan-test-only-" + "x" * 40)
+    monkeypatch.setenv("ENERGY_JWT_USERS_JSON", json.dumps({"planner": {
+        "subject": "shift-manager", "role": "plant_admin", "allowed_plant_ids": ["REAL_OPSD_DE"],
+        "password_hash": auth.hash_password("test-password", iterations=100_000),
+    }}))
+    token = post(s, "/api/v2/decisions/auth/login", {"username": "planner", "password": "test-password"})
+    headers = {"Authorization": "Bearer " + token["access_token"]}
+    post(s, path + "/replan", req, headers=headers)
+    for url in (path, *assigned.values()):
+        assert s.get(url, headers=headers).json()["events"][-1]["actor"] == "shift-manager"

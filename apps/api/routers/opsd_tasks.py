@@ -112,7 +112,7 @@ def _writer(principal: Principal = Depends(_reader)) -> Principal:
 
 
 def _subject(principal):
-    return principal.subject if auth_mode() == "token" else None
+    return principal.subject if auth_mode() in {"token", "jwt"} else None
 
 
 Reader = Annotated[Principal, Depends(_reader)]
