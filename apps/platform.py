@@ -16,9 +16,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from apps.api.routers.auth import router as auth_router
 from apps.api.routers.decisions import router
+from apps.api.routers.enterprise_data import router as enterprise_data_router
 from apps.api.routers.equipment_schedule import router as equipment_schedule
 from apps.api.routers.ops import normalize_path_group, record_http_request, router as ops_router
 from apps.api.routers.opsd_tasks import router as meter_tasks
+from apps.api.routers.portfolio_uncertainty import router as portfolio_uncertainty_router
 from apps.decisions import is_demo
 from apps.api.app import app as legacy, entry_page as application_entry_page
 
@@ -120,6 +122,8 @@ app = FastAPI(
 app.add_middleware(ObservabilityMiddleware)
 app.include_router(router)
 app.include_router(meter_tasks)
+app.include_router(portfolio_uncertainty_router)
+app.include_router(enterprise_data_router)
 app.include_router(equipment_schedule)
 app.include_router(auth_router)
 app.include_router(ops_router)

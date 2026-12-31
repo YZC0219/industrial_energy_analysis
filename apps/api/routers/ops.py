@@ -50,6 +50,7 @@ _DYNAMIC_ROUTE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(/assets/(?:equipment|lines|meters|plants|workshops))/([^/]+)"), r"\1/{id}"),
     (re.compile(r"(/bindings)/([^/]+)"), r"\1/{id}"),
     (re.compile(r"(/semantic/(?:definitions|metrics|queries))/([^/]+)"), r"\1/{id}"),
+    (re.compile(r"(/api/v2/decisions/data/(?:quality|quarantine))/([^/]+)"), r"\1/{plant_id}"),
     (re.compile(r"(/api/v2/decisions/opsd)/(?!portfolio(?:/|$))([^/]+)"), r"\1/{site}"),
     (re.compile(r"\A(/decisions)/(?!openapi\.json$|docs$)([^/]+)\Z"), r"\1/{asset}"),
     (re.compile(r"\A(/studio)/(.+)\Z"), r"\1/{asset_path}"),
