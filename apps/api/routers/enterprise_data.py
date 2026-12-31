@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
+from apps import enterprise_analytics
 from apps.api.auth import (
     Principal,
     auth_mode,
@@ -14,6 +15,12 @@ from apps.api.auth import (
     require_writer,
 )
 from apps.api.routers.decisions import DecisionRoute, Input
+from domain.carbon.emissions import (
+    DEFAULT_CARBON_PRICE_YUAN_PER_TCO2,
+    DEFAULT_REGION,
+    list_carbon_factors,
+)
+from intelligence.optimization.grid_shift import WINDOWS
 from pipelines.ingestion.enterprise_ingest import EnterpriseDataStore, csv_template
 
 PlantId = Annotated[
@@ -21,6 +28,29 @@ PlantId = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"),
 ]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+class PortfolioCandidatesRequest(Input):
+    region: ShortText = DEFAULT_REGION
+    custom_factor_kg_per_kwh: float | None = Field(
+        default=None, ge=0.0, le=2.5, strict=True, allow_inf_nan=False
+    )
+    carbon_price_yuan_per_tco2: float = Field(
+        default=DEFAULT_CARBON_PRICE_YUAN_PER_TCO2,
+        ge=0.0,
+        le=10_000.0,
+        strict=True,
+        allow_inf_nan=False,
+    )
+    block_hours: int = Field(default=6, strict=True)
+    runs_per_year: int = Field(default=260, ge=1, le=366, strict=True)
+    upfront_scale: float = Field(default=1.0, gt=0.0, le=10.0, strict=True, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_block_hours(self) -> PortfolioCandidatesRequest:
+        if self.block_hours not in WINDOWS:
+            raise ValueError(f"block_hours must be one of {WINDOWS}")
+        return self
 
 
 class IngestRequest(Input):
@@ -134,3 +164,60 @@ def get_quarantine(
     authorize_plant(principal, plant_id)
     items = _store().list_quarantine(plant_id, limit=limit)
     return {"plant_id": plant_id, "items": items}
+
+
+@router.get("/carbon-factors")
+def get_carbon_factors(principal: Reader):
+    """Return supported regional grid Scope 2 emission factors."""
+    return {
+        "default_region": DEFAULT_REGION,
+        "default_carbon_price_yuan_per_tco2": DEFAULT_CARBON_PRICE_YUAN_PER_TCO2,
+        "items": list_carbon_factors(),
+    }
+
+
+@router.get("/analytics/{plant_id}")
+def get_plant_analytics(
+    plant_id: PlantId,
+    principal: Reader,
+    region: str = Query(DEFAULT_REGION, min_length=1, max_length=64),
+    custom_factor_kg_per_kwh: float | None = Query(None, ge=0.0, le=2.5),
+    carbon_price_yuan_per_tco2: float = Query(DEFAULT_CARBON_PRICE_YUAN_PER_TCO2, ge=0.0, le=10_000.0),
+    block_hours: int = Query(6, ge=3, le=24),
+    runs_per_year: int = Query(260, ge=1, le=366),
+    meter_id: str | None = Query(None, min_length=1, max_length=64),
+    date_utc: str | None = Query(None, min_length=10, max_length=10),
+):
+    """Compute 24h load profile, TOU tiers, Scope 2 carbon, and peak-shift scenarios from ingested telemetry."""
+    authorize_plant(principal, plant_id)
+    return enterprise_analytics.analyze_enterprise_plant(
+        plant_id,
+        region=region,
+        custom_factor_kg_per_kwh=custom_factor_kg_per_kwh,
+        carbon_price_yuan_per_tco2=carbon_price_yuan_per_tco2,
+        block_hours=block_hours,
+        runs_per_year=runs_per_year,
+        meter_id=meter_id,
+        date_utc=date_utc,
+        store=_store(),
+    )
+
+
+@router.post("/portfolio-candidates/{plant_id}")
+def export_portfolio_candidates(
+    plant_id: PlantId,
+    body: PortfolioCandidatesRequest,
+    principal: Reader,
+):
+    """Export quantified enterprise shift & efficiency opportunities as CustomProject[] for MILP & Uncertainty."""
+    authorize_plant(principal, plant_id)
+    return enterprise_analytics.build_portfolio_candidates(
+        plant_id,
+        region=body.region,
+        custom_factor_kg_per_kwh=body.custom_factor_kg_per_kwh,
+        carbon_price_yuan_per_tco2=body.carbon_price_yuan_per_tco2,
+        block_hours=body.block_hours,
+        runs_per_year=body.runs_per_year,
+        upfront_scale=body.upfront_scale,
+        store=_store(),
+    )
